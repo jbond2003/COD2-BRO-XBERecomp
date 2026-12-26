@@ -1013,12 +1013,6 @@ DECOMP_FUNC(0031F6E0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the manager in ecx; the button and the pad on the stack (ret 8)
-DECOMP_FUNC(0031F770) {
-    decomp::DialogMgr_OnButtonUp(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    ctx.esp += 4 + 8;
-}
-
 // the manager in ecx; the time on the stack (ret 4)
 DECOMP_FUNC(00331C50) {
     ctx.eax = decomp::DialogMgr_Update(ctx.ecx, decomp::Arg(ctx, 0));
@@ -2051,14 +2045,6 @@ uint32_t UIDialog_DeletingDtor(uint32_t dialog, uint32_t flags) {
     return dialog;
 }
 
-// a menu item: its sub-element (+0x10) deleted when it owns it (+0x17)
-uint32_t UIMenuItem_DeletingDtor(uint32_t item, uint32_t flags) {
-    at<uint32_t>(item, 0) = kMenuItemVtable;
-    if (at<uint8_t>(item, 0x17) && at<uint32_t>(item, 0x10)) Delete(at<uint32_t>(item, 0x10));
-    if (flags & 1) Call(kFree, {item});
-    return item;
-}
-
 // an option item (stdcall): its choice strings released (an array at +0x20, its count in the word before it, from the
 // last) and the array freed, its sound (+0x24) stopped while it plays, then a menu item's destruction. eax: the
 // sub-element's delete, else the sound's result with its low byte the owns flag (+0x17). The delete is the game's tail
@@ -2081,12 +2067,6 @@ uint32_t UIOptionItem_Dtor(uint32_t item, uint32_t arg_slot) {
         eax = Delete(at<uint32_t>(item, 0x10));
     }
     return eax;
-}
-
-uint32_t UIOptionItem_DeletingDtor(uint32_t item, uint32_t flags) {
-    UIOptionItem_Dtor(item, 0);
-    if (flags & 1) Call(kFree, {item});
-    return item;
 }
 
 // a screen manager: its screens deleted (all but slot 0x10) and their array freed
@@ -2163,12 +2143,6 @@ uint32_t UIRoot_Dtor(uint32_t root, uint32_t eax) {
     return eax;
 }
 
-uint32_t UIRoot_DeletingDtor(uint32_t root, uint32_t flags, uint32_t eax) {
-    UIRoot_Dtor(root, eax);
-    if (flags & 1) Call(kFree, {root});
-    return root;
-}
-
 // the dialog manager's contents (the manager's data in edi): its six pictures and texts (+0x28, +0x2c, +0, +4, +8,
 // +0xc) deleted, its panel (+0x30) deleted, then +0x24; eax the last call's, else the caller's
 uint32_t DialogMgr_DestroyContents(uint32_t data, uint32_t eax) {
@@ -2190,12 +2164,6 @@ uint32_t DialogMgr_Dtor(uint32_t mgr, uint32_t eax) {
     for (uint32_t i = 0; i < 2; i++)
         if (const uint32_t dialog = at<uint32_t>(at<uint32_t>(mgr, 4), i * 4)) Delete(dialog);
     return UIScreenMgr_Dtor(mgr);
-}
-
-uint32_t DialogMgr_DeletingDtor(uint32_t mgr, uint32_t flags, uint32_t eax) {
-    DialogMgr_Dtor(mgr, eax);
-    if (flags & 1) Call(kFree, {mgr});
-    return mgr;
 }
 
 // the dialog manager's current dialog (+4, the second while +0xc is set): its default button (+0x22) set and its
@@ -2368,25 +2336,6 @@ uint32_t UIMenu_SetSelection(uint32_t menu, int32_t index, uint32_t eax) {
     return eax;
 }
 
-// a menu item made (the item in esi): UIMenuItem's vtable, its text (+0x10, edi) and menu (+4, ecx), the menu's flag
-// from its vtable +0xa4 at +0x14, +0x15 and its hidden flag (+0x16) cleared, its four neighbours (+8 .. +0xe)
-// -1; its text told (vtable +0x40, 1) when there is one, then its colour updated (+0x94), and whether it owns its
-// text (+0x17) set. Returns the item
-uint32_t UIMenuItem_Ctor(uint32_t item, uint32_t text, uint32_t menu, uint8_t owns) {
-    at<uint32_t>(item, 0) = kMenuItemVtable;
-    at<uint32_t>(item, 0x10) = text;
-    at<uint32_t>(item, 4) = menu;
-    const uint32_t flag = VCallEax(menu, 0xA4, at<uint32_t>(menu, 0));
-    at<uint8_t>(item, 0x14) = uint8_t(flag);
-    at<uint8_t>(item, 0x15) = 0;
-    at<uint8_t>(item, 0x16) = 0;
-    for (uint32_t d = 0; d < 4; d++) at<int16_t>(item, 8 + d * 2) = -1;
-    if (text) VCallEax(text, 0x40, 0xFFFFFFFFu, {1});
-    VCallEax(item, 0x94, at<uint32_t>(item, 0));
-    at<uint8_t>(item, 0x17) = owns;
-    return item;
-}
-
 // a button added to the dialog manager's (eax) current dialog (+4: the first, or the second when +0xc is set): the
 // next button (the dialog's items at +4, the count so far +0x34) given its text (vtable +0x30) and shown (+0x20, 0),
 // its callback stored (+0x38, 4 bytes a button), the count raised. eax the show's
@@ -2399,23 +2348,6 @@ uint32_t UI_DialogAddButton(uint32_t mgr, uint32_t text, uint32_t callback) {
     return eax;
 }
 
-// a font of the UI's font names (0x95f7e8, 32 bytes a name; the index in edi) loaded into a font table (+4, 4 bytes
-// a font): the name hashed into a fixed string in the game's frame (0x20 below the return address), its texture
-// looked up (nglFindTexture), then hashed again and the font found with a reference (nglFindFontAddRef); the calls
-// at the game's depth. eax the font
-uint32_t UIFontTable_AcquireFont(uint32_t index, uint32_t table) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t name = 0x0095F7E8 + index * 32;
-    const uint32_t entry = ctx.esp, fixed = entry - 0x20;
-    ctx.esp = entry - 0x24;
-    CallReg(&X86Context::ecx, fixed, kFixedString, {name});
-    Call(kFindTexture, {fixed});
-    CallReg(&X86Context::ecx, fixed, kFixedString, {name});
-    const uint32_t font = Call(kFindFontAddRef, {fixed});
-    ctx.esp = entry;
-    at<uint32_t>(table, index * 4 + 4) = font;
-    return font;
-}
 }  // namespace
 
 DECOMP_FUNC(0032EAB0) {
@@ -2434,19 +2366,9 @@ DECOMP_FUNC(000122E0) {
     ctx.esp += 4 + 4;
 }
 
-DECOMP_FUNC(00011E70) {
-    ctx.eax = decomp::UIMenuItem_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
-
 // stdcall: the item on the stack (ret 4)
 DECOMP_FUNC(0032E5E0) {
     ctx.eax = decomp::UIOptionItem_Dtor(decomp::Arg(ctx, 0), ctx.esp + 4);
-    ctx.esp += 4 + 4;
-}
-
-DECOMP_FUNC(000136C0) {
-    ctx.eax = decomp::UIOptionItem_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
     ctx.esp += 4 + 4;
 }
 
@@ -2498,16 +2420,6 @@ DECOMP_FUNC(00012590) {
     ctx.esp += 4 + 4;
 }
 
-DECOMP_FUNC(0030F470) {
-    ctx.eax = decomp::UIRoot_Dtor(ctx.ecx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00013670) {
-    ctx.eax = decomp::UIRoot_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), ctx.eax);
-    ctx.esp += 4 + 4;
-}
-
 // the manager's data in edi
 DECOMP_FUNC(0032A5C0) {
     ctx.eax = decomp::DialogMgr_DestroyContents(ctx.edi, ctx.eax);
@@ -2517,11 +2429,6 @@ DECOMP_FUNC(0032A5C0) {
 DECOMP_FUNC(0032DF40) {
     ctx.eax = decomp::DialogMgr_Dtor(ctx.ecx, ctx.eax);
     decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(000137A0) {
-    ctx.eax = decomp::DialogMgr_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), ctx.eax);
-    ctx.esp += 4 + 4;
 }
 
 // the manager in eax, the button on the stack (ret 4)
@@ -2536,27 +2443,9 @@ DECOMP_FUNC(00012390) {
     ctx.esp += 4 + 4;
 }
 
-// the menu in ecx, one unused stack argument (ret 4)
-DECOMP_FUNC(0030EF20) {
-    ctx.eax = decomp::UIMenu_OnAccept(ctx.ecx, ctx.eax);
-    ctx.esp += 4 + 4;
-}
-
 DECOMP_FUNC(0030EF50) {
     ctx.eax = decomp::UIMenu_SelectFirst(ctx.ecx, ctx.eax);
     decomp::ReturnCdecl(ctx);
-}
-
-// the menu in ecx, two stack arguments (ret 8)
-DECOMP_FUNC(0030EF90) {
-    ctx.eax = decomp::UIMenu_SetItemsLayer(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.eax);
-    ctx.esp += 4 + 8;
-}
-
-// the menu in ecx, the scale on the stack (ret 4)
-DECOMP_FUNC(0030EFD0) {
-    ctx.eax = decomp::UIMenu_SetItemsScale(ctx.ecx, decomp::Arg(ctx, 0), ctx.eax);
-    ctx.esp += 4 + 4;
 }
 
 // the manager in ecx, the argument on the stack (ret 4)
@@ -2577,12 +2466,6 @@ DECOMP_FUNC(0030EED0) {
 
 DECOMP_FUNC(00314750) {
     ctx.eax = decomp::UIScreenMgr_ReadStickDirections(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the table in edi, the name in eax, the font in esi
-DECOMP_FUNC(0030F380) {
-    ctx.eax = decomp::UIFontTable_SetByName(ctx.edi, ctx.eax, ctx.esi);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -2625,23 +2508,10 @@ DECOMP_FUNC(0030F020) {
     ctx.esp += 4 + 8;
 }
 
-// the item in esi, its text in edi, its menu in ecx, whether it owns the text on the stack (ret 4)
-DECOMP_FUNC(00011BA0) {
-    ctx.eax = decomp::UIMenuItem_Ctor(ctx.esi, ctx.edi, ctx.ecx, uint8_t(decomp::Arg(ctx, 0)));
-    ctx.ecx = (ctx.ecx & ~0xFFu) | (decomp::Arg(ctx, 0) & 0xFF);
-    ctx.esp += 4 + 4;
-}
-
 // the manager in eax, the text and the callback on the stack (ret 8)
 DECOMP_FUNC(00012320) {
     ctx.eax = decomp::UI_DialogAddButton(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     ctx.esp += 4 + 8;
-}
-
-// the index in edi, the table on the stack (ret 4)
-DECOMP_FUNC(00320120) {
-    ctx.eax = decomp::UIFontTable_AcquireFont(ctx.edi, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
 }
 
 // ---- from ui_small.cpp ----

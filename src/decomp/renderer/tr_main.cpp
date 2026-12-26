@@ -1520,18 +1520,6 @@ uint32_t R_AddViewModelRefEntity(uint32_t ent, uint32_t& last) {
     return node;
 }
 
-// an entity put last on the frame's scene list in a cell, while the renderer is up; its type (+0) must be below 16
-// (ri.Error at 0x0095e634 otherwise). Returns the node, 0 when the renderer is down; `last` the old last node
-uint32_t R_AddRefEntityToScene(uint32_t ent, uint32_t cell, uint32_t& last) {
-    if (!title_global<uint32_t>(0x0095E390)) return 0;
-    const int32_t type = at<int32_t>(ent, 0);
-    if (type < 0 || type >= 0x10) Call(title_global<uint32_t>(0x0095E634), {1, 0x0083BEF8, uint32_t(type)});
-    const uint32_t node = ent - 0x80;
-    const uint32_t be = title_global<uint32_t>(kBackEnd);
-    last = LinkEntity(node, cell, be + 4, be);
-    return node;
-}
-
 // an entity's orientation: the model types 0, 1 and 2 (+0x80) get it worked out by R_RotateForEntity (0x237120:
 // eax the entity, esi the out, edi the view); any other has the view's own (0x7c bytes at +0x7c) copied. Returns
 // the eax R_RotateForEntity leaves, the entity after a copy
@@ -1718,51 +1706,6 @@ int32_t CM_CellForPoint(uint32_t point, CellWalk& w) {
         }
     }
     return at<int16_t>(node, 2);
-}
-
-// the fog of the frame's view (when on, 0x008db100) handed to the current scene: its start (0x0095f698), end
-// (0x008db104), 0x0095f69c and half its density (0x008db108), then its color (0x008db10c..0x008db114). Returns the
-// eax the game's code leaves: the fog switch when off, else the last call's
-uint32_t R_SetupFog() {
-    X86Context& ctx = *t_ctx;
-    if (!title_global<uint32_t>(0x008DB100)) return 0;
-    const float half = g(0x008DB108) * g(0x0083EB24);
-    ctx.eax = title_global<uint32_t>(0x0095F69C);
-    ctx.edx = title_global<uint32_t>(0x0095F698);
-    ctx.ecx = title_global<uint32_t>(0x008DB104);
-    SetXmm_tr_main(ctx, 0, Bits(half));
-    Call(0x0005E4D0, {ctx.edx, ctx.ecx, ctx.eax, Bits(half)});
-    {
-        StackDepth pushed(0x10);
-        ctx.eax = title_global<uint32_t>(0x008DB114);
-        ctx.ecx = title_global<uint32_t>(0x008DB110);
-        ctx.edx = title_global<uint32_t>(0x008DB10C);
-        return Call(0x0005EB60, {ctx.edx, ctx.ecx, ctx.eax});
-    }
-}
-
-// a font's text height at a scale: the font (by the call at 0x0095e6b4, given the font and the scale times the
-// screen scale 0x008db12c) measured on "M"-like text 0x0083c4d4 by nglGetTextSizef (0x66310). The game's code keeps
-// the scaled size in the scale's own argument slot (`scale_slot`). Returns the height's bits
-uint32_t RE_TextHeight(uint32_t font, uint32_t scale_slot) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp;
-    const float scaled = g(0x008DB12C) * at<float>(scale_slot, 0);
-    uint32_t handle;
-    {
-        StackDepth locals(8);
-        ctx.eax = font;
-        SetXmm_tr_main(ctx, 0, Bits(scaled));
-        handle = Call(title_global<uint32_t>(0x0095E6B4), {font, Bits(scaled)});
-    }
-    at<float>(scale_slot, 0) = float(X87(double(g(0x008DB12C)) * double(at<float>(scale_slot, 0))));
-    const uint32_t size = at<uint32_t>(scale_slot, 0);
-    {
-        StackDepth locals(0x10);
-        ctx.eax = handle, ctx.ecx = entry - 8, ctx.edx = entry - 4;
-        Call(0x00066310, {handle, entry - 4, entry - 8, size, size, 0x0083C4D4});
-    }
-    return at<uint32_t>(entry - 8, 0);
 }
 
 // a 2D picture added to the current scene (when there is one, 0x0090259c) as a quad of the frame: (x, y) to
@@ -2140,19 +2083,6 @@ DECOMP_FUNC(002387E0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// R_AddRefEntityToScene (esi the entity, the cell on the stack; cdecl): eax the node, ecx the back end data, edx
-// the old last node; eax 0 when the renderer is down
-DECOMP_FUNC(00238820) {
-    uint32_t last = 0;
-    const uint32_t node = decomp::R_AddRefEntityToScene(ctx.esi, decomp::Arg(ctx, 0), last);
-    if (!node) {
-        ctx.eax = 0;
-    } else {
-        ctx.eax = node, ctx.ecx = decomp::title_global<uint32_t>(decomp::kBackEnd), ctx.edx = last;
-    }
-    decomp::ReturnCdecl(ctx);
-}
-
 // R_SetupEntityOrientation (eax the entity, ecx the view, edx the out): ecx 0 after a copy, eax as R_RotateForEntity
 // leaves it
 DECOMP_FUNC(00238880) {
@@ -2282,12 +2212,6 @@ DECOMP_FUNC(0023CD30) {
     decomp::ReturnCdecl(ctx);
 }
 
-// R_SetupFog: eax as the game's code leaves it
-DECOMP_FUNC(002369C0) {
-    ctx.eax = decomp::R_SetupFog();
-    decomp::ReturnCdecl(ctx);
-}
-
 // RE_DrawText (font, x, y, text, color, scale, a6, a7, a8; cdecl): RE_DrawTextExt (0x23f570) with -1 and 0 put
 // before the last three; eax as it leaves it
 DECOMP_FUNC(0023FC30) {
@@ -2295,12 +2219,6 @@ DECOMP_FUNC(0023FC30) {
     for (uint32_t i = 0; i < 9; i++) a[i] = decomp::Arg(ctx, i);
     ctx.eax = a[2], ctx.ecx = a[1], ctx.edx = a[0];
     ctx.eax = decomp::Call(0x0023F570, {a[0], a[1], a[2], a[3], a[4], a[5], 0xFFFFFFFF, 0, a[6], a[7], a[8]});
-    decomp::ReturnCdecl(ctx);
-}
-
-// RE_TextHeight (font, scale; cdecl): eax the height's bits
-DECOMP_FUNC(00237770) {
-    ctx.eax = decomp::RE_TextHeight(decomp::Arg(ctx, 0), ctx.esp + 8);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -3012,57 +2930,12 @@ float HalfFovRadians(uint32_t fov) {
     return float(X87(d * double(g(0x0083ED0C))));
 }
 
-// tan of a field of view as the x87 code takes it (fptan of the angle times 0x0083ecf0)
-float FovTan(uint32_t fov) {
-    const double a = X87(double(title_global<float>(fov)) * double(g(0x0083ECF0)));
-    return float(std::tan(a));
-}
-
 // a * b, then + c, rounded at each step (two statements: no fused multiply-add)
 float Mad(float a, float b, float c) {
     const float p = a * b;
     return p + c;
 }
 }  // namespace
-
-// R_SetupProjection: the projection matrix (0x0095e4d4..0x0095e510) from the fields of view (0x0095e5f8 x,
-// 0x0095e5f4 y); the far plane at 0x0095e514 (0x0083eb7c with bit 0 of 0x0095e600 set, else the far-plane cvar
-// 0x0095e378's value, 0x0083eb78 for 0), the near value the cvar 0x0095e7e0 times 0x0083ec5c. Returns the near cvar
-uint32_t R_SetupProjection(uint32_t& ecx) {
-    float zfar;
-    if (title_global<uint8_t>(0x0095E600) & 1) {
-        zfar = g(0x0083EB7C);
-    } else {
-        ecx = title_global<uint32_t>(0x0095E378);
-        zfar = at<float>(ecx, 0x1C);
-        if (zfar == 0.0f) zfar = g(0x0083EB78);
-    }
-    const uint32_t near_cvar = title_global<uint32_t>(0x0095E7E0);
-    const float tx = FovTan(0x0095E5F8);
-    title_global<float>(0x0095E514) = zfar;
-    const float zn = at<float>(near_cvar, 0x1C) * g(0x0083EC5C);
-    for (uint32_t a : {0x0095E4E4u, 0x0095E504u, 0x0095E4D8u, 0x0095E508u, 0x0095E4DCu, 0x0095E4ECu})
-        title_global<float>(a) = 0.0f;
-    title_global<float>(0x0095E50C) = zn;
-    for (uint32_t a : {0x0095E4E0u, 0x0095E4F0u, 0x0095E510u}) title_global<float>(a) = 0.0f;
-    float xmin = 0.0f - tx;
-    const float width = tx - xmin;
-    xmin = xmin + tx;
-    const float ty = FovTan(0x0095E5F4);
-    float ymin = 0.0f - ty;
-    const float height = ty - ymin;
-    ymin = ymin + ty;
-    const float ih = g(kOne) / height;
-    const float two = g(0x0083EBA8);
-    title_global<float>(0x0095E4F4) = ymin * ih;
-    const float iw = g(kOne) / width;
-    title_global<float>(0x0095E4F8) = xmin * iw;
-    title_global<float>(0x0095E4D4) = ih * two;
-    title_global<float>(0x0095E4E8) = iw * two;
-    title_global<float>(0x0095E4FC) = g(0x0083EB34);
-    title_global<float>(0x0095E500) = g(0x0083EB34);
-    return near_cvar;
-}
 
 // R_SetupFrustum: the four side planes of the view frustum (0x0095e518, each 0x14 bytes): each normal the view's
 // forward axis times the sine of half the field of view plus a side axis times its cosine (left and right from the
@@ -3225,65 +3098,7 @@ void R_SetupPortalBevels() {
             title_global<uint32_t>(0x0095E2D8 + col * 16 + row * 4) = at<uint32_t>(gm, row * 16 + col * 4);
 }
 namespace {
-// a cull plane's type byte: 0 for a component that is +0 or reads negative as an integer, else 0xc; plus `add`
-uint8_t PlaneType(float v, uint8_t add) { return uint8_t((int32_t(Bits(v)) > 0 ? 0xC : 0) + add); }
 }  // namespace
-
-// R_SetupCullPlanes: the cull planes when the cull cvar (0x0095e6cc, +0x20) is off or a reset is pending
-// (0x008ff018): the view's planes set up again (0x237940), the near plane at 0x0095e29c (the forward axis, its
-// distance the axis dot the origin less 0x0083ebf8 and 0x0083eb88; the origin kept at 0x0095e240), the far plane at
-// 0x0095e2b0 (the negated axis, at the larger of the far cvar and 0x0095e2cc; none at or below 0x0083eafc), the
-// near plane's pointer 0x0095e2c4 (0x0095e4b0 with 0x0095e4a8 set). With the portal cvar (0x0095e6e0) above
-// 0x0083eafc, the portal bevels
-void R_SetupCullPlanes() {
-    if (title_global<uint32_t>(0x008FF018) == 0 && at<uint32_t>(title_global<uint32_t>(0x0095E6CC), 0x20) != 0) return;
-    title_global<uint32_t>(0x008FF018) = 0;
-    Call(0x00237940, {});
-    auto f = [](uint32_t a) { return title_global<float>(a); };
-    const float f0 = f(0x0095E3AC), f1 = f(0x0095E3B0), f2 = f(0x0095E3B4);
-    title_global<float>(0x0095E29C) = f0;
-    title_global<uint8_t>(0x0095E2AC) = PlaneType(f0, 0);
-    title_global<float>(0x0095E2A0) = f1;
-    title_global<float>(0x0095E244) = f(0x0095E3A4);
-    title_global<uint8_t>(0x0095E2AD) = PlaneType(f1, 4);
-    title_global<float>(0x0095E2A4) = f2;
-    float d = f2 * f(0x0095E3A8);
-    float t = f1 * f(0x0095E3A4);
-    d = d + t;
-    t = f0 * f(0x0095E3A0);
-    d = d + t;
-    d = d - g(0x0083EBF8);
-    d = d - g(0x0083EB88);
-    title_global<uint8_t>(0x0095E2AE) = PlaneType(f2, 8);
-    title_global<float>(0x0095E248) = f(0x0095E3A8);
-    title_global<float>(0x0095E240) = f(0x0095E3A0);
-    title_global<float>(0x0095E2A8) = d;
-    title_global<uint32_t>(0x0095E2C4) = title_global<uint32_t>(0x0095E4A8) ? 0x0095E4B0 : 0x0095E29C;
-    float zfar = at<float>(title_global<uint32_t>(0x0095E378), 0x1C);
-    if (f(0x0095E2CC) > zfar) zfar = f(0x0095E2CC);
-    if (zfar > g(0x0083EAFC)) {
-        const float m1 = g(0x0083EB34);
-        const float b0 = f0 * m1, b1 = f1 * m1, b2 = f2 * m1;
-        title_global<float>(0x0095E2B0) = b0;
-        title_global<float>(0x0095E2B4) = b1;
-        title_global<float>(0x0095E2B8) = b2;
-        float e = b2 * f(0x0095E3A8);
-        float u = b1 * f(0x0095E3A4);
-        e = e + u;
-        u = b0 * f(0x0095E3A0);
-        e = e + u;
-        e = e - zfar;
-        e = e - g(0x0083EB88);
-        title_global<uint8_t>(0x0095E2C0) = PlaneType(b0, 0);
-        title_global<uint8_t>(0x0095E2C1) = PlaneType(b1, 4);
-        title_global<uint8_t>(0x0095E2C2) = PlaneType(b2, 8);
-        title_global<float>(0x0095E2BC) = e;
-        title_global<uint32_t>(0x0095E2C8) = 0x0095E2B0;
-    } else {
-        title_global<uint32_t>(0x0095E2C8) = 0;
-    }
-    if (at<float>(title_global<uint32_t>(0x0095E6E0), 0x1C) > g(0x0083EAFC)) R_SetupPortalBevels();
-}
 
 // R_ClipPolygonToPlane: a polygon (`points`, 16 bytes each, `count` points at the pointer) clipped to a plane's front
 // (`plane`: the normal and the distance): each point's distance, its side (1 below 0x0083eef4, 0 above
@@ -3348,12 +3163,6 @@ uint32_t R_ClipPolygonToPlane(uint32_t plane, uint32_t points, uint32_t count, u
 }
 }  // namespace
 
-// R_SetupProjection (no arguments): eax the near cvar, ecx the far cvar when it was read
-DECOMP_FUNC(00236FB0) {
-    ctx.eax = decomp::R_SetupProjection(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
 // R_SetupFrustum (no arguments)
 DECOMP_FUNC(0023F130) {
     decomp::R_SetupFrustum(ctx.eax, ctx.ecx, ctx.edx);
@@ -3378,11 +3187,6 @@ DECOMP_FUNC(002377D0) {
     decomp::R_SetupPortalBevels();
     decomp::ReturnCdecl(ctx);
 }
-DECOMP_FUNC(002388C0) {
-    decomp::R_SetupCullPlanes();
-    decomp::ReturnCdecl(ctx);
-}
-
 // R_ClipPolygonToPlane (eax the plane; points, count, out; cdecl): eax the points kept
 DECOMP_FUNC(0023BB70) {
     using decomp::Arg;

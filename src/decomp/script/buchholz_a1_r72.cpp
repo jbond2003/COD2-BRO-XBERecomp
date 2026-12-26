@@ -169,15 +169,6 @@ void BroLvl_buchholz_PlayerTriggerBarn3_RunOn_7851D0(X86Context& c) {
     return Jump(c, 0x00784A60);  // 007851DC jmp 0x00784A60
 }
 
-// BroLvl_liberator_WaitExactLoop_7649D0_BUCHHOLZ (007649D0): a piece of FUN_00566c80 (+0x480); calls Scr_WaitExact; a loop; no return of its own (runs on or jumps on) (the same code as BroLvl_liberator_WaitExactLoop_567100, 0x00567100, of LIBEATOR)
-void BroLvl_liberator_WaitExactLoop_7649D0_BUCHHOLZ(X86Context& c) {
-loc_007649D0:
-    Push(c, 0x42200000u);  // 007649D0 push 0x42200000
-    CallAt(c, 0x0011E4F0, 0x007649DA);  // 007649D5 call 0x0011E4F0
-    c.esp = c.esp + 0x4u;  // 007649DA add esp, 0x04
-    return Jump(c, 0x007629F0);  // 007649DD jmp 0x007629F0
-}
-
 // BroLvl_buchholz_RunOn_765270 (00765270): a piece of FUN_007650d0 (+0x180); calls FUN_00762140 (the same code as BroLvl_buchholz_RunOn_765250, 0x00765250, of BUCHHOLZ)
 void BroLvl_buchholz_RunOn_765270(X86Context& c) {
     Push(c, c.ecx);  // 00765270 push ecx
@@ -243,7 +234,6 @@ DECOMP_FUNC(00766FA0) { decomp::BroLvl_buchholz_RunOn_766FA0(ctx); }
 DECOMP_FUNC(00773000) { decomp::BroLvl_buchholz_RunOn_773000(ctx); }
 DECOMP_FUNC(00773020) { decomp::BroLvl_buchholz_RunOn_773020(ctx); }
 DECOMP_FUNC(007851D0) { decomp::BroLvl_buchholz_PlayerTriggerBarn3_RunOn_7851D0(ctx); }
-DECOMP_FUNC(007649D0) { decomp::BroLvl_liberator_WaitExactLoop_7649D0_BUCHHOLZ(ctx); }
 DECOMP_FUNC(00765270) { decomp::BroLvl_buchholz_RunOn_765270(ctx); }
 DECOMP_FUNC(007652B0) { decomp::BroLvl_buchholz_RunOn_7652B0(ctx); }
 DECOMP_FUNC(00787AC0) { decomp::BroLvl_liberator_BomberDamageZones_RunOn_787AC0_BUCHHOLZ(ctx); }

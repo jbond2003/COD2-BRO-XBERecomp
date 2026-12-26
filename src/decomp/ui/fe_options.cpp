@@ -194,61 +194,7 @@ uint32_t DrawMovieFrame(uint32_t eax) {
     return CallRegs(kListAddQuad, {{&X86Context::ecx, quad}, {&X86Context::eax, eax}}, {quad});
 }
 
-// the advanced options: the texts +0x98, +0x9c (from row 10 on) and +0xa0, the panel, the items
-uint32_t AdvancedOptionsMenu_Draw(uint32_t menu) {
-    uint32_t eax;
-    {
-        Depth depth(8);
-        eax = at<uint32_t>(menu, 0x98);
-        if (eax) eax = Method_fe_draw(eax, 0x3C);
-        if (at<int16_t>(menu, 0x22) >= 10) {
-            eax = at<uint32_t>(menu, 0x9C);
-            if (eax) eax = MethodEdx(eax, 0x3C, eax);
-        }
-        eax = at<uint32_t>(menu, 0xA0);
-        if (eax) eax = Method_fe_draw(eax, 0x3C);
-        if (const uint32_t panel = at<uint32_t>(menu, 0x34)) eax = CallPanelDraw(panel);
-    }
-    return UIMenu_Draw(menu, eax);
-}
-
-// the options screens: the panel, the help bar +0x38 (back above the given row, else the options help) drawn (when
-// there is one, for the gameplay menu), the items, then the background movie's frame
-uint32_t OptionsScreen_Draw(uint32_t menu, int16_t row, bool check_bar, uint32_t eax) {
-    {
-        Depth depth(8);
-        if (const uint32_t panel = at<uint32_t>(menu, 0x34)) eax = CallPanelDraw(panel);
-        const uint32_t bar = at<uint32_t>(menu, 0x38);
-        if (at<int16_t>(menu, 0x22) < row) eax = Method_fe_draw(bar, 0x6C, {kHelpBack});
-        else eax = MethodEdx(bar, 0x6C, eax, {kHelpOptions});
-        eax = at<uint32_t>(menu, 0x38);
-        if (eax || !check_bar) eax = Method_fe_draw(eax, 0x3C);
-        eax = CallMenuDraw(menu, eax);
-    }
-    return DrawMovieFrame(eax);
-}
 }  // namespace
-
-DECOMP_FUNC(0031F3E0) {
-    ctx.eax = decomp::AdvancedOptionsMenu_Draw(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// ScreenMenu_Draw (back above row 1), ControllerConfigMenu_Draw (row 5), GameplayMenu_Draw (row 5, the bar checked)
-DECOMP_FUNC(0031E790) {
-    ctx.eax = decomp::OptionsScreen_Draw(ctx.ecx, 1, false, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(0031EB90) {
-    ctx.eax = decomp::OptionsScreen_Draw(ctx.ecx, 5, false, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(0031EC10) {
-    ctx.eax = decomp::OptionsScreen_Draw(ctx.ecx, 5, true, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from fe_input.cpp ----
 // The front end's menus answering the pad: up, down, left, right, A and back on the bonus, special, gameplay,
@@ -1778,26 +1724,61 @@ namespace {
 using namespace regs;
 }  // namespace
 
-// FE_AspectOptionToggle (00313900): the aspect option item esi selected (unless locked, +0x22): its 16:9 flag (+0x50) flipped and its label (+0x3c, method +0x6c) set to FEMENU_COP_4X3 or FEMENU_COP_16X9; runs on into the rest of the handler (0x313931, ret 4)
+// FE_AspectOptionToggle (00313900): the aspect option item esi selected (unless locked, +0x22): its 16:9 flag (+0x50) flipped and its label (+0x3c, method +0x6c) set to FEMENU_COP_4X3 or FEMENU_COP_16X9
 void FE_AspectOptionToggle(X86Context& c) {
     uint32_t ua = 0;
     Push(c, c.ecx);  // 00313900 push ecx
-    if (uint32_t(R16(c.esi + 0x22u)) == 0x0u) {  // 00313906 jnz 0x003139A2
-        SetLow8(c.edx, uint32_t(R8(c.esi + 0x50u)));  // 0031390C mov dl, byte ptr [esi+0x50]
-        SetLow8(c.eax, ((c.edx & 0xFF) == 0) ? 1u : 0u);  // 00313911 setz al
-        W8(c.esi + 0x50u, uint8_t((c.eax & 0xFF)));  // 00313914 mov byte ptr [esi+0x50], al
-        ua = (c.eax & 0xFF);
-        c.eax = 0x82BD44u;  // 00313919 mov eax, 0x82BD44
-        if (ua == 0) {  // 0031391E jnz 0x00313925
-            c.eax = 0x82BD34u;  // 00313920 mov eax, 0x82BD34
-        }
-        c.ecx = R32(c.esi + 0x3Cu);  // 00313925 mov ecx, [esi+0x3C]
-        c.edx = R32(c.ecx);  // 00313928 mov edx, [ecx]
-        Push(c, c.eax);  // 0031392A push eax
-        CallAt(c, R32(c.edx + 0x6Cu), 0x0031392E);  // 0031392B call [edx+0x6C]
-        c.eax = R32(c.esi + 0x4u);  // 0031392E mov eax, [esi+0x04]
-        return Jump(c, 0x00313931);  // 0031392E runs on into 00313931
+    if (uint32_t(R16(c.esi + 0x22u)) != 0x0u) goto loc_003139A2;  // 00313906 jnz 0x003139A2
+    SetLow8(c.edx, uint32_t(R8(c.esi + 0x50u)));  // 0031390C mov dl, byte ptr [esi+0x50]
+    SetLow8(c.eax, ((c.edx & 0xFF) == 0) ? 1u : 0u);  // 00313911 setz al
+    W8(c.esi + 0x50u, uint8_t((c.eax & 0xFF)));  // 00313914 mov byte ptr [esi+0x50], al
+    ua = (c.eax & 0xFF);
+    c.eax = 0x82BD44u;  // 00313919 mov eax, 0x82BD44
+    if (ua == 0) {  // 0031391E jnz 0x00313925
+        c.eax = 0x82BD34u;  // 00313920 mov eax, 0x82BD34
     }
+    c.ecx = R32(c.esi + 0x3Cu);  // 00313925 mov ecx, [esi+0x3C]
+    c.edx = R32(c.ecx);  // 00313928 mov edx, [ecx]
+    Push(c, c.eax);  // 0031392A push eax
+    CallAt(c, R32(c.edx + 0x6Cu), 0x0031392E);  // 0031392B call [edx+0x6C]
+    c.eax = R32(c.esi + 0x4u);  // 0031392E mov eax, [esi+0x04]
+    c.ecx = R32(c.eax);  // 00313931 mov ecx, [eax]
+    c.edx = R32(c.ecx);  // 00313933 mov edx, [ecx]
+    c.eax = c.esp;  // 00313935 lea eax, [esp]
+    Push(c, c.eax);  // 00313938 push eax
+    CallAt(c, R32(c.edx + 0x84u), 0x0031393F);  // 00313939 call [edx+0x84]
+    c.ecx = R32(c.esi + 0x3Cu);  // 0031393F mov ecx, [esi+0x3C]
+    c.eax = R32(c.eax);  // 00313942 mov eax, [eax]
+    c.edx = R32(c.ecx);  // 00313944 mov edx, [ecx]
+    Push(c, c.eax);  // 00313946 push eax
+    CallAt(c, R32(c.edx + 0x90u), 0x0031394D);  // 00313947 call [edx+0x90]
+    c.edx = R32(c.esi);  // 0031394D mov edx, [esi]
+    c.ecx = c.esi;  // 0031394F mov ecx, esi
+    CallAt(c, R32(c.edx + 0x10u), 0x00313954);  // 00313951 call [edx+0x10]
+    SetLow8(c.edx, uint32_t(R8(c.esp + 0x8u)));  // 00313954 mov dl, byte ptr [esp+0x08]
+    c.eax = uint32_t(int32_t(int16_t(uint32_t(R16(c.esi + 0x22u)))));  // 00313958 movsx eax, word ptr [esi+0x22]
+    LoadSS(c, 0, R32(0x83EBF8u));  // 0031395C movss xmm0, dword ptr [0x0083EBF8]
+    c.ecx = 0u;  // 00313964 xor ecx, ecx
+    SetLow8(c.ecx, ((c.edx & 0xFF) != 0) ? 1u : 0u);  // 00313968 setnz cl
+    W32(c.esi + 0x58u, c.eax);  // 0031396B mov [esi+0x58], eax
+    W32(c.esi + 0x54u, c.xmm[0].u[0]);  // 0031396E movss [esi+0x54], xmm0
+    c.eax = c.ecx + c.eax * 2;  // 00313973 lea eax, [ecx+eax*2]
+    c.ecx = R32(c.esi + c.eax * 4 + 0x44u);  // 00313976 mov ecx, [esi+eax*4+0x44]
+    ua = c.ecx;
+    c.eax = c.esi + c.eax * 4 + 0x44u;  // 0031397C lea eax, [esi+eax*4+0x44]
+    if (ua == 0) goto loc_003139A2;  // 00313980 jz 0x003139A2
+    c.eax = R32(c.eax);  // 00313982 mov eax, [eax]
+    c.edx = R32(c.eax);  // 00313984 mov edx, [eax]
+    SetLow8(c.ecx, 0xFFu);  // 00313986 mov cl, 0xFF
+    W8(c.esp + 0x8u, uint8_t((c.ecx & 0xFF)));  // 00313988 mov byte ptr [esp+0x08], cl
+    W8(c.esp + 0x9u, uint8_t((c.ecx & 0xFF)));  // 0031398C mov byte ptr [esp+0x09], cl
+    W8(c.esp + 0xAu, uint8_t((c.ecx & 0xFF)));  // 00313990 mov byte ptr [esp+0x0A], cl
+    W8(c.esp + 0xBu, uint8_t((c.ecx & 0xFF)));  // 00313994 mov byte ptr [esp+0x0B], cl
+    c.ecx = R32(c.esp + 0x8u);  // 00313998 mov ecx, [esp+0x08]
+    Push(c, c.ecx);  // 0031399C push ecx
+    c.ecx = c.eax;  // 0031399D mov ecx, eax
+    CallAt(c, R32(c.edx + 0x70u), 0x003139A2);  // 0031399F call [edx+0x70]
+loc_003139A2:
     c.ecx = Pop(c);  // 003139A2 pop ecx
     return Ret(c, 0x4);  // 003139A3 ret 0x04
 }
@@ -2452,7 +2433,7 @@ loc_003318D9:
     c.eax = R32(c.ebp + 0x14u);  // 003318F1 mov eax, [ebp+0x14]
     c.esi = 0u;  // 003318F4 xor esi, esi
     if (int32_t(c.eax) <= int32_t(c.ebx)) goto loc_00331913;  // 003318F8 jle 0x00331913
-    c.ebx = c.ebx;  // 003318FA lea ebx, [ebx]
+    // 003318FA lea ebx, [ebx] (filler)
 loc_00331900:
     c.ecx = R32(c.ebp + 0x4u);  // 00331900 mov ecx, [ebp+0x04]
     c.ecx = R32(c.ecx + c.esi * 4);  // 00331903 mov ecx, [ecx+esi*4]

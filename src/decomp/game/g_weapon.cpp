@@ -162,12 +162,6 @@ void Bullet_RandomSpreadFixed(uint32_t out, uint32_t axis) {
 }
 }  // namespace
 
-// the end in esi, the axis and start in edi; the spread in degrees on the stack
-DECOMP_FUNC(002D5BF0) {
-    decomp::Bullet_RandomSpreadFixed(ctx.esi, ctx.edi);
-    decomp::ReturnCdecl(ctx);
-}
-
 // ---- from eng_small4.cpp ----
 // Small stream, zone, FX/sound component, network, path node, entity and client helpers in 0x270000-0x2F3FFF, decompiled from drafts of tools/decomp/draft.py.
 // Checked against the original with made-up cases (tools/decomp/tests/eng_small4.h) and in play.

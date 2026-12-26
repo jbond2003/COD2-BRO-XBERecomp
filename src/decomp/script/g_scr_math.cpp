@@ -169,23 +169,6 @@ float Scr_Distance(uint32_t a, uint32_t b, uint32_t slot, uint32_t& eax) {
 // |b - a|^2
 double Scr_DistanceSquared(uint32_t a, uint32_t b) { return DistanceSquared(a, b); }
 
-// whether c is farther from a than b is: |a - c|^2 > |a - b|^2 (SSE; false when either is not a number)
-bool Scr_Closer(uint32_t a, uint32_t b, uint32_t c) {
-    const auto dist2 = [a](uint32_t p) {
-        const float dx = at<float>(a, 0) - at<float>(p, 0);
-        const float dy = at<float>(a, 4) - at<float>(p, 4);
-        const float dz = at<float>(a, 8) - at<float>(p, 8);
-        const float xx = dx * dx;
-        const float yy = dy * dy;
-        float sum = dz * dz;
-        sum = sum + yy;
-        return sum + xx;
-    };
-    const float to_b = dist2(b);
-    const float to_c = dist2(c);
-    return to_c > to_b;
-}
-
 // out = v / |v|: v copied to out first, its length on the x87 rounded to a float (kept in v's argument slot, slot),
 // then each part times 1 / length in SSE
 void Scr_VectorNormalize(uint32_t out, uint32_t v, uint32_t slot) {
@@ -232,48 +215,9 @@ float Scr_RandomFloatRange(float a, float b) {
     return RandomBetween(a, b, r);
 }
 
-// atan2(y, x) without the C library: 0 when |y| + |x| is 0; otherwise the smaller of |y|, |x| over their length,
-// a series below 0.5 and the half-angle form above, turned into the right quadrant
-float Scr_Atan2(float y, float x) {
-    const float ay = std::fabs(y), ax = std::fabs(x);
-    const double sum = X87(double(ay) + double(ax));
-    if (g(0x0083ED20) == sum) return g(0x0083EAFC);
-    double len = X87(double(y) * double(y));
-    const double xx = X87(double(x) * double(x));
-    len = X87(len + xx);
-    len = X87(std::sqrt(len));
-    const float inverse = float(X87(double(g(0x0083EB20)) / len));
-    float v;
-    if (ay > ax) {
-        // closer to the y axis: pi/2 less the angle from it
-        const float s = inverse * ax;
-        v = g(0x0083ED0C) - (g(0x0083EB24) > s ? AtanSmall(s) : AtanLarge(s));
-    } else {
-        const float s = inverse * ay;
-        v = g(0x0083EB24) > s ? AtanSmall(s) : AtanLarge(s);
-    }
-    if (0.0f > x) v = g(0x0083ED00) - v;
-    if (0.0f > y) v = 0.0f - v;
-    return v;
-}
-
-// acos and asin of x through the game's C library (the result stays on the x87 stack)
-void Scr_Acos(float x) {
-    x87_push(*t_ctx, double(x));
-    Call(kCrtAcos, {});
-}
 void Scr_Asin(float x) {
     x87_push(*t_ctx, double(x));
     Call(kCrtAsin, {});
-}
-
-// a script float as an int, truncated; the script's undefined float becomes its undefined int
-int32_t Scr_FloatToInt(uint32_t out, float value) {
-    int32_t v;
-    if (value == g(kUndefinedFloat)) v = title_global<int32_t>(kUndefinedInt);
-    else v = sse_cvtt(value);
-    at<int32_t>(out, 0) = v;
-    return v;
 }
 
 // a script int as a float; the script's undefined int becomes its undefined float. The game keeps a converted value
@@ -414,14 +358,6 @@ DECOMP_FUNC(00013F50) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the answer in eax
-DECOMP_FUNC(00013FA0) {
-    const uint32_t a = decomp::Arg(ctx, 0);
-    ctx.ecx = decomp::Arg(ctx, 2);
-    ctx.eax = decomp::Scr_Closer(a, decomp::Arg(ctx, 1), ctx.ecx) ? 1 : 0;
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(00014030) {
     ctx.eax = decomp::Arg(ctx, 0);
     const uint32_t v = decomp::Arg(ctx, 1);
@@ -468,26 +404,9 @@ DECOMP_FUNC(000143B0) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(00013A10) {
-    const float v = decomp::Scr_Atan2(decomp::ArgF(ctx, 0), decomp::ArgF(ctx, 1));
-    PushX87(ctx, v);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(000139E0) {
-    decomp::Scr_Acos(decomp::ArgF(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(000139F0) {
     decomp::Scr_Asin(decomp::ArgF(ctx, 0));
     decomp::ReturnCdecl(ctx);
-}
-
-// out in ecx, the value on the stack (the function pops it); the answer in eax
-DECOMP_FUNC(0011A750) {
-    ctx.eax = uint32_t(decomp::Scr_FloatToInt(ctx.ecx, decomp::ArgF(ctx, 0)));
-    ctx.esp += 8;
 }
 
 // out in ecx, the value on the stack (the function pops it); the answer on the x87 stack and in xmm0

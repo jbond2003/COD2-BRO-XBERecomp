@@ -23,19 +23,7 @@ uint32_t DeleteIf(uint32_t self, uint32_t flags) {
 }
 }  // namespace
 
-// deleting destructors that only put the base back (vtable 0x00832634 and 0x0083261c); this in eax
-uint32_t AnimScriptNode_DeletingDtor(uint32_t self, uint32_t vtable, uint32_t flags) {
-    at<uint32_t>(self, 0) = vtable;
-    CallRegs(kBaseDtor, {{&X86Context::ecx, self}, {&X86Context::esi, self}}, {});
-    return DeleteIf(self, flags);
-}
 }  // namespace
-
-// this in ecx, the flags popped by the callee
-DECOMP_FUNC(0001D880) {
-    ctx.eax = decomp::AnimScriptNode_DeletingDtor(ctx.ecx, 0x00832634, decomp::Arg(ctx, 0));
-    ctx.esp += 8;
-}
 
 // ---- from r_init.cpp ----
 // The renderer's setup: the refexport table handed to the client, and the resource manager built (put on the registry

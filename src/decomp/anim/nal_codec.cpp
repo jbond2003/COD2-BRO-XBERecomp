@@ -551,55 +551,11 @@ void Quat_ToByte3(uint32_t out, uint32_t quat) {
     for (int i = 0; i < 3; i++) at<uint8_t>(out, uint32_t(i)) = uint8_t(sse_cvtt(x[1].f[i]));
 }
 
-// NAL_EntropyReader_DecodeShorts: count (third argument) values decoded by the reader (ecx,
-// NAL_EntropyReader_DecodeFloats into the floats at the seventh argument, with the fourth), each (value + bias) *
-// scale (sixth, fifth) saturated to a short ([0x007c240c] and [0x0083f258]) at dst (first), stride (second) apart
-uint32_t NAL_EntropyReader_DecodeShorts(uint32_t reader, uint32_t args) {
-    auto& x = t_ctx->xmm;
-    auto arg = [&](uint32_t i) { return at<uint32_t>(args, i * 4); };
-    const uint32_t floats = arg(6), count = arg(2);
-    uint32_t eax = CallRegs(0x0007CB10, {{&X86Context::ecx, reader}, {&X86Context::eax, floats}}, {floats, 4, count, arg(3)});
-    if (count == 0) return eax;
-    x[1].f[0] = at<float>(args, 0x14);
-    ClearUpper(1);
-    x[2].f[0] = at<float>(args, 0x10);
-    ClearUpper(2);
-    const uint32_t stride = arg(1);
-    x[3].f[0] = g(0x007C240C);
-    ClearUpper(3);
-    x[4].f[0] = g(0x0083F258);
-    ClearUpper(4);
-    eax = arg(0);
-    uint32_t src = floats;
-    for (uint32_t n = count; n != 0; n--, src += 4, eax += stride) {
-        x[0].f[0] = at<float>(src, 0);
-        ClearUpper(0);
-        const float s = x[0].f[0] + x[1].f[0];
-        x[0].f[0] = s;
-        const float m = x[0].f[0] * x[2].f[0];
-        x[0].f[0] = m;
-        if (x[3].f[0] > m) at<uint16_t>(eax, 0) = 0x8001;
-        else if (m > x[4].f[0]) at<uint16_t>(eax, 0) = 0x7FFF;
-        else at<uint16_t>(eax, 0) = uint16_t(sse_cvtt(m));
-    }
-    return eax;
-}
 namespace {
 // the channels of the context's group {anim, group, &stream A, &stream B} that the anim's bit table (+0x54, from
 // bit +0x24 of the group) marks: each runs decode(channel A cursor) and stream A moves 12 bytes for every channel;
 // the count (+0x28) read again each time. The channels gone through
 template <typename Decode>
-uint32_t ForMarkedChannels(uint32_t context, Decode decode) {
-    int32_t i = 0;
-    for (; i < int32_t(at<uint32_t>(at<uint32_t>(context, 4), 0x28)); i++) {
-        const int32_t bit = int32_t(at<uint32_t>(at<uint32_t>(context, 4), 0x24) + uint32_t(i));
-        const int32_t word = (bit + ((bit >> 31) & 31)) >> 5;  // the division by 32 rounding to zero
-        if (at<uint32_t>(at<uint32_t>(at<uint32_t>(context, 0), 0x54), uint32_t(word) * 4) & (1u << (bit & 31))) decode();
-        at<uint32_t>(at<uint32_t>(context, 8), 0) += 0x0C;
-    }
-    return uint32_t(i);
-}
-
 // a stream cursor in its slot aligned up to 4; the aligned cursor
 uint32_t Align4(uint32_t slot) {
     at<uint32_t>(slot, 0) = (at<uint32_t>(slot, 0) + 3) & ~3u;
@@ -607,54 +563,6 @@ uint32_t Align4(uint32_t slot) {
 }
 }  // namespace
 
-// NAL_Packed8EntropyFloat4_DecodeBlock: a block of the packed 8-bit entropy coded float4 channels of the context
-// (first argument {anim, group, &stream A, &stream B}): stream B aligned to 4 is the block's base and moves 4, stream
-// A aligned to 4 (its cursor before that kept); each marked channel decoded (0x00080590: the output (*second
-// argument), the third to fifth arguments, the old A cursor, the base, the A and B cursors) and the output moved 4.
-// The game's esp at the return address
-uint32_t NAL_Packed8EntropyFloat4_DecodeBlock(uint32_t esp) {
-    const uint32_t context = at<uint32_t>(esp, 4), out = at<uint32_t>(esp, 8);
-    const uint32_t b = at<uint32_t>(context, 0x0C), a = at<uint32_t>(context, 0x08);
-    const uint32_t base = Align4(b);
-    const uint32_t old_a = at<uint32_t>(a, 0);
-    at<uint32_t>(b, 0) = base + 4;
-    Align4(a);
-    const uint32_t saved = t_ctx->esp;
-    t_ctx->esp = esp - 0x1C;
-    ForMarkedChannels(context, [&] {
-        Call(0x00080590, {at<uint32_t>(out, 0), at<uint32_t>(esp, 0x0C), at<uint32_t>(esp, 0x10), at<uint32_t>(esp, 0x14), old_a,
-                          base, at<uint32_t>(a, 0), at<uint32_t>(b, 0)});
-        at<uint32_t>(out, 0) += 4;
-    });
-    t_ctx->esp = saved;
-    return at<uint32_t>(context, 4);
-}
-
-// NAL_Packed16EntropyFloat3_DecodeFrames: the same for packed 16-bit entropy coded float3 channels, seven arguments:
-// the outputs *second (aligned to 2, moved 6 a channel) and *third (aligned to 4, moved 0x30), the fourth to seventh
-// passed on (0x0007ecd0); the second argument's slot keeps the base and the third's counts the channels
-uint32_t NAL_Packed16EntropyFloat3_DecodeFrames(uint32_t esp) {
-    const uint32_t context = at<uint32_t>(esp, 4), out = at<uint32_t>(esp, 8), frames = at<uint32_t>(esp, 0x0C);
-    const uint32_t b = at<uint32_t>(context, 0x0C), a = at<uint32_t>(context, 0x08);
-    Align4(frames);
-    at<uint32_t>(out, 0) = (at<uint32_t>(out, 0) + 1) & ~1u;
-    const uint32_t base = Align4(b);
-    const uint32_t old_a = at<uint32_t>(a, 0);
-    at<uint32_t>(esp, 8) = base;
-    at<uint32_t>(b, 0) = base + 4;
-    Align4(a);
-    at<uint32_t>(esp, 0x0C) = 0;  // the channel counter
-    const uint32_t saved = t_ctx->esp;
-    t_ctx->esp = esp - 0x18;
-    at<uint32_t>(esp, 0x0C) = ForMarkedChannels(context, [&] {
-        Call(0x0007ECD0, {at<uint32_t>(frames, 0), at<uint32_t>(out, 0), at<uint32_t>(esp, 0x10), at<uint32_t>(esp, 0x14),
-                          at<uint32_t>(esp, 0x18), at<uint32_t>(esp, 0x1C), old_a, at<uint32_t>(esp, 8), at<uint32_t>(a, 0), at<uint32_t>(b, 0)});
-        at<uint32_t>(frames, 0) += 0x30;
-        at<uint32_t>(out, 0) += 6;
-    });
-    t_ctx->esp = saved;
-    return at<uint32_t>(context, 4);
-}
 namespace {
 // the stack pointer set for the calls in a scope (the game's own depth, words it left there for a later call)
 struct EspScope {
@@ -721,28 +629,10 @@ uint32_t NAL_Trajectory_AccumulateRoot(uint32_t esp, uint32_t eax) {
 }
 }  // namespace
 
-// eight arguments (cdecl), eax as the caller left it
-DECOMP_FUNC(0008D2D0) {
-    ctx.eax = decomp::NAL_Trajectory_AccumulateRoot(ctx.esp, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the same code again
 DECOMP_FUNC(0008D3F0) {
     ctx.eax = decomp::NAL_Trajectory_AccumulateRoot(ctx.esp, ctx.eax);
     decomp::ReturnCdecl(ctx);
-}
-
-// five arguments popped by the callee
-DECOMP_FUNC(000804C0) {
-    ctx.eax = decomp::NAL_Packed8EntropyFloat4_DecodeBlock(ctx.esp);
-    ctx.esp += 0x18;
-}
-
-// seven arguments popped by the callee
-DECOMP_FUNC(0007EBD0) {
-    ctx.eax = decomp::NAL_Packed16EntropyFloat3_DecodeFrames(ctx.esp);
-    ctx.esp += 0x20;
 }
 
 // type tag of the position+orientation class
@@ -890,12 +780,6 @@ DECOMP_FUNC(00086010) {
     decomp::Quat_ToByte3(out, decomp::Arg(ctx, 0));
     ctx.eax = out;
     ctx.esp += 4 + 4;
-}
-
-// the reader in ecx, seven arguments popped by the callee
-DECOMP_FUNC(0008D6B0) {
-    ctx.eax = decomp::NAL_EntropyReader_DecodeShorts(ctx.ecx, ctx.esp + 4);
-    ctx.esp += 4 + 0x1C;
 }
 
 // the channel classes' small slots: type tags and value sizes (no arguments)
@@ -2813,43 +2697,6 @@ uint32_t NAL_PackedEntropyFloat_DecodeChannelFrames(uint32_t esp, uint32_t n, bo
     return eax;
 }
 
-// NAL_Packed16EntropyIKSpin_DecodeChannel (cdecl: readers, out, deltas, -, count, stride, -, &block scale, ranges,
-// &flag): flag set: the quaternion (out + 8: NAL_QuatReader_DecodeFrames at the readers, scale ranges[4] * block)
-// and three position words (out + 0x10/0x12/0x14: NAL_EntropyReader_DecodeShorts at readers + 0x80/0x90/0xa0, scale
-// block * ranges[0], ranges[2] and ranges[1]); flag clear: two quaternions (out, out + 8: readers + 0/0x40). Both:
-// the word at out + 0x16 from the next reader (+0xb0 / +0x80), scale ranges[3] * block, 5215.1 and 9.6e-5. eax as
-// the game leaves it (the last decoder's)
-uint32_t NAL_Packed16EntropyIKSpin_DecodeChannel(uint32_t readers, uint32_t out, uint32_t deltas, uint32_t count,
-                                                 uint32_t stride, uint32_t block, uint32_t ranges, uint32_t flag) {
-    auto& x = t_ctx->xmm;
-    auto scale = [&](uint32_t first, uint32_t second) {
-        x[0].f[0] = at<float>(first, 0);
-        x[0].u[1] = x[0].u[2] = x[0].u[3] = 0;
-        const float v = x[0].f[0] * at<float>(second, 0);
-        x[0].f[0] = v;
-        return Bits(v);
-    };
-    const bool set = at<uint8_t>(flag, 0) != 0;
-    const uint32_t q = scale(ranges + 0x10, block);
-    uint32_t last;
-    if (set) {
-        CallRegs(0x00086280, {{&X86Context::ecx, readers}}, {out + 8, stride, count, q, deltas});
-        for (uint32_t k = 0; k < 3; k++) {
-            const uint32_t r1 = at<uint32_t>(ranges, 4), r2 = at<uint32_t>(ranges, 8);
-            const uint32_t v = scale(block, ranges);
-            CallRegs(0x0008D6B0, {{&X86Context::ecx, readers + 0x80 + k * 0x10}}, {out + 0x10 + k * 2, stride, count, v, r2, r1, deltas});
-        }
-        last = readers + 0xB0;
-    } else {
-        CallRegs(0x00086280, {{&X86Context::ecx, readers}}, {out, stride, count, q, deltas});
-        const uint32_t q2 = scale(ranges + 0x10, block);
-        CallRegs(0x00086280, {{&X86Context::ecx, readers + 0x40}}, {out + 8, stride, count, q2, deltas});
-        last = readers + 0x80;
-    }
-    const uint32_t w = scale(ranges + 0x0C, block);
-    return CallRegs(0x0008D6B0, {{&X86Context::ecx, last}}, {out + 0x16, stride, count, w, 0x45A2F8E0, 0x38C910A4, deltas});
-}
-
 // NAL_Packed16EntropyIKSpin_BeginChannel (cdecl: reader, &stream, frames, -, &scale, block, &flag): byte-length-prefixed
 // streams at the stream cursor, each length kept in the flag's argument slot. The first goes to NAL_QuatReader_Init
 // (when the reader is not null: frames, the block's +0x10 times the scale, the data and 0); with the flag set, four
@@ -3232,12 +3079,6 @@ DECOMP_FUNC(00082EE0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// NAL_EntropyFloat3_DecodeChannelBlock (cdecl: dst, &stream, count, stride, -, block_scale, channel_scale, -)
-DECOMP_FUNC(0007DE50) {
-    ctx.eax = decomp::NAL_EntropyFloat3_DecodeChannelBlock(ctx.esp, 3);
-    decomp::ReturnCdecl(ctx);
-}
-
 // NAL_Packed16EntropyFloat4_DecodeFrames: the Float4 one with dst aligned to 2, the int16 decoder and dst 8 apart
 DECOMP_FUNC(00080E20) {
     ctx.eax = decomp::NAL_PackedEntropyFloat3_DecodeFrames(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
@@ -3392,14 +3233,6 @@ DECOMP_FUNC(00080F20) {  // NAL_Packed16EntropyFloat4_DecodeChannelFrames
     decomp::ReturnCdecl(ctx);
 }
 
-// NAL_Packed16EntropyIKSpin_DecodeChannel (cdecl: readers, out, deltas, -, count, stride, -, &block scale, ranges, &flag)
-DECOMP_FUNC(0008D510) {
-    ctx.eax = decomp::NAL_Packed16EntropyIKSpin_DecodeChannel(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
-                                                              decomp::Arg(ctx, 4), decomp::Arg(ctx, 5), decomp::Arg(ctx, 7),
-                                                              decomp::Arg(ctx, 8), decomp::Arg(ctx, 9));
-    decomp::ReturnCdecl(ctx);
-}
-
 // NAL_Packed16EntropyIKSpin_BeginChannel (cdecl: reader, &stream, frames, -, &scale, block, &flag)
 DECOMP_FUNC(00086920) {
     ctx.eax = decomp::NAL_Packed16EntropyIKSpin_BeginChannel(ctx.esp, ctx.ebp);
@@ -3466,32 +3299,6 @@ DECOMP_FUNC(0008B950) {
 // code is rebuilt from the game's own code.
 namespace decomp {
 
-// NAL_EntropyReader_Decode: count values (words, stride bytes apart) to dst: the reader's pending zero run (+6)
-// first, the rest from its mode's decoder (+5, the table at 0x008bb4a0; cdecl: reader, dst, stride, count), which
-// returns the new zero run. eax as the game leaves it
-uint32_t NAL_EntropyReader_Decode(uint32_t reader, uint32_t dst, uint32_t stride, uint32_t count) {
-    uint32_t rest = count, eax = dst;
-    const uint32_t run = at<uint16_t>(reader, 6);
-    if (run != 0) {
-        uint32_t n = run;
-        if (count < run) {
-            n = count;
-            rest = 0;
-            at<uint16_t>(reader, 6) = uint16_t(run - count);
-        } else {
-            rest = count - run;
-            at<uint16_t>(reader, 6) = 0;
-        }
-        for (uint32_t k = n & 0xFFFF; k != 0; k--, eax += stride) at<uint32_t>(eax, 0) = 0;
-    }
-    if (rest != 0) {
-        const uint32_t decoder = title_global<uint32_t>(0x008BB4A0 + uint32_t(at<uint8_t>(reader, 5)) * 4);
-        eax = Call(decoder, {reader, eax, stride, rest});
-        at<uint16_t>(reader, 6) = uint16_t(eax);
-    }
-    return eax;
-}
-
 // NAL_EntropyReader_DecodeFloats' header reader: the game's registers (cur edi, next esi, the word pointer ebp, the
 // bits left in cur eax), each read as the game does it. Shifts are x86 shifts (count & 31)
 struct HeaderBits {
@@ -3542,150 +3349,6 @@ struct HeaderBits {
     }
     uint32_t Peek(uint32_t n) const { return (left >= n ? cur : (next << (left & 31)) | cur) & ((1u << n) - 1); }
 };
-
-// NAL_EntropyReader_DecodeFloats (reader in ecx; stdcall: dst, stride, count, scale): count floats, stride bytes
-// apart. A fresh reader (mode 0xff) reads its header: five bits of mode (+0x20 when the scale is negative, which is
-// then negated in its slot), a base value (a flag bit, then 32 bits or 16 - 0x8000) kept at +8, and a delta to the
-// second value at +0xc (with +0x20: the same form; else a 12-bit prefix code); the base is the first float and the
-// second the next, or, for a count of 1, kept pending (mode | 0x80) for the next call. The rest are decoded as ints
-// by NAL_EntropyReader_Decode and turned into second differences from +8 and +0xc, times the scale. The count slot
-// counts what is left; eax as the game leaves it
-uint32_t NAL_EntropyReader_DecodeFloats(uint32_t reader, uint32_t esp) {
-    auto& x = t_ctx->xmm;
-    auto set = [&](int r, float v) {
-        x[r].f[0] = v;
-        x[r].u[1] = x[r].u[2] = x[r].u[3] = 0;
-    };
-    uint32_t count = at<uint32_t>(esp, 0x0C);
-    if (count == 0) return 0;
-    const uint32_t dst = at<uint32_t>(esp, 4), stride = at<uint32_t>(esp, 8);
-    uint32_t cur = dst;
-    // the scale made positive in its slot; xmm1 the positive scale
-    auto positive = [&]() {
-        set(0, 0.0f);
-        set(1, at<float>(esp, 0x10));
-        if (x[0].f[0] > x[1].f[0]) {
-            const float m = x[0].f[0] - x[1].f[0];
-            x[0].f[0] = m;
-            at<float>(esp, 0x10) = m;
-            set(1, m);
-            return true;
-        }
-        return false;
-    };
-    const uint8_t mode = at<uint8_t>(reader, 5);
-    if ((mode & 0x80) == 0) {
-        set(0, 0.0f);
-        set(1, at<float>(esp, 0x10));
-        if (x[0].f[0] > x[1].f[0]) {
-            const float m = x[0].f[0] - x[1].f[0];
-            x[0].f[0] = m;
-            at<float>(esp, 0x10) = m;
-        }
-    } else if (mode != 0xFF) {
-        positive();
-        x[0].f[0] = float(int32_t(at<uint32_t>(reader, 0x0C)));
-        const float v = x[0].f[0] * x[1].f[0];
-        x[0].f[0] = v;
-        at<float>(cur, 0) = v;
-        at<uint8_t>(reader, 5) = mode & 0x7F;
-        cur += stride;
-        count--;
-        at<uint32_t>(esp, 0x0C) = count;
-        if (count == 0) return 0;
-    } else {
-        HeaderBits b(reader);
-        uint8_t m = uint8_t(b.Read(5));
-        at<uint8_t>(reader, 5) = m;
-        set(0, 0.0f);
-        set(1, at<float>(esp, 0x10));
-        if (x[0].f[0] > x[1].f[0]) {
-            m = uint8_t(m + 0x20);
-            const float s = x[0].f[0] - x[1].f[0];
-            x[0].f[0] = s;
-            at<uint8_t>(reader, 5) = m;
-            at<float>(esp, 0x10) = s;
-            set(1, s);
-        }
-        uint32_t base;
-        if (b.Read(1)) base = b.Read32();
-        else base = b.Read(16) - 0x8000;
-        at<uint32_t>(reader, 8) = base;
-        uint32_t delta;
-        if ((at<uint8_t>(reader, 5) & 0x20) != 0) {
-            if (b.Read(1)) {
-                if (b.left == 32) {
-                    delta = b.cur;
-                    b.left = 0;
-                } else {
-                    delta = (b.next << (b.left & 31)) | b.cur;
-                    b.ptr += 4;
-                }
-            } else {
-                delta = b.Peek(16) - 0x8000;
-                b.Skip(16);
-            }
-        } else {
-            const uint32_t c = b.Peek(12);
-            if ((c & 0x1F) == 0) {
-                const uint32_t sh = ((c >> 5) & 0x0F) + 0x11;
-                int32_t t = int32_t(c) >> 9;
-                if ((t & 4) == 0) t -= 7;
-                delta = uint32_t(t) << (sh & 31);
-                b.Skip(12);
-            } else if ((c & 1) != 0) {
-                const uint32_t sh = ((c >> 1) & 0x0F) + 1;
-                int32_t t = int32_t((c >> 5) & 7);
-                if ((t & 4) == 0) t -= 7;
-                delta = uint32_t(t) << sh;
-                b.Skip(8);
-            } else {
-                delta = ((c >> 1) & 0x0F) - 8;
-                b.Skip(5);
-            }
-        }
-        const uint32_t base2 = at<uint32_t>(reader, 8);
-        at<uint32_t>(reader, 0x0C) = delta + base2;
-        at<uint32_t>(reader, 0) = ((32 - b.left) >> 3) + b.ptr - 8;
-        at<uint8_t>(reader, 4) = uint8_t(-uint8_t(b.left)) & 7;
-        x[0].f[0] = float(int32_t(base2));
-        const float v0 = x[0].f[0] * x[1].f[0];
-        x[0].f[0] = v0;
-        at<float>(cur, 0) = v0;
-        if (count == 1) {
-            const uint8_t pending = at<uint8_t>(reader, 5) | 0x80;
-            at<uint8_t>(reader, 5) = pending;
-            return pending;
-        }
-        x[0].f[0] = float(int32_t(at<uint32_t>(reader, 0x0C)));
-        const float v1 = x[0].f[0] * x[1].f[0];
-        x[0].f[0] = v1;
-        cur += stride;
-        at<float>(cur, 0) = v1;
-        cur += stride;
-        count -= 2;
-        at<uint32_t>(esp, 0x0C) = count;
-        if (count == 0) return 0;
-    }
-    const uint32_t saved = t_ctx->esp;
-    t_ctx->esp = esp - 0x10;
-    CallRegs(0x0007CEA0, {{&X86Context::ecx, reader}, {&X86Context::ebx, reader}, {&X86Context::esi, cur}, {&X86Context::edi, stride},
-                          {&X86Context::eax, count}}, {cur, stride, count});
-    t_ctx->esp = saved;
-    uint32_t n = at<uint32_t>(esp, 0x0C), prev = at<uint32_t>(reader, 8), last = at<uint32_t>(reader, 0x0C), eax = 0;
-    for (; n != 0; n--, cur += stride) {
-        eax = last + last - prev + at<uint32_t>(cur, 0);
-        x[0].f[0] = float(int32_t(eax));
-        const float v = x[0].f[0] * at<float>(esp, 0x10);
-        x[0].f[0] = v;
-        at<float>(cur, 0) = v;
-        prev = last;
-        last = eax;
-    }
-    at<uint32_t>(reader, 8) = prev;
-    at<uint32_t>(reader, 0x0C) = last;
-    return eax;
-}
 
 // NAL_QuatReader_Init (reader in ecx; stdcall: frames, scale, data, bit offset; `esp` the entry esp): three 8-byte
 // entropy readers at +0x10 (fresh: mode 0xff, no run), the first at the data and bit offset. Per reader a header:
@@ -4264,18 +3927,6 @@ uint32_t NAL_QuatReader_DecodeFixedFrames(uint32_t q, uint32_t esp, uint32_t eax
 }
 }  // namespace
 
-// the reader in ecx, dst, stride and count popped by the callee
-DECOMP_FUNC(0007CEA0) {
-    ctx.eax = decomp::NAL_EntropyReader_Decode(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
-    ctx.esp += 4 + 0x0C;
-}
-
-// NAL_EntropyReader_DecodeFloats: the reader in ecx; dst, stride, count and scale popped by the callee
-DECOMP_FUNC(0007CB10) {
-    ctx.eax = decomp::NAL_EntropyReader_DecodeFloats(ctx.ecx, ctx.esp);
-    ctx.esp += 4 + 0x10;
-}
-
 // NAL_QuatReader_Init: the reader in ecx; frames, scale, data and bit offset popped by the callee
 DECOMP_FUNC(000843C0) {
     ctx.eax = decomp::NAL_QuatReader_Init(ctx.ecx, ctx.esp);
@@ -4514,7 +4165,141 @@ loc_0007F075:
     W32(c.esi, c.ebx);  // 0007F07E mov [esi], ebx
     c.eax = c.ebx;  // 0007F080 mov eax, ebx
     SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 0007F082 mov cl, byte ptr [eax]
-    return Jump(c, 0x0007F084);  // 0007F082 runs on into 0007F084
+    c.edx = c.ebx;  // 0007F084 mov edx, ebx
+    c.ebx = R32(c.esp + 0x4Cu);  // 0007F086 mov ebx, [esp+0x4C]
+    c.edx = c.edx + 1u;  // 0007F08A inc edx
+    W32(c.esi, c.edx);  // 0007F08B mov [esi], edx
+    LoadSS(c, 0, R32(c.edi + 0x4u));  // 0007F08D movss xmm0, dword ptr [edi+0x04]
+    W32(c.esp + 0x54u, c.xmm[0].u[0]);  // 0007F092 movss [esp+0x54], xmm0
+    LoadSS(c, 0, R32(c.edi + 0x8u));  // 0007F098 movss xmm0, dword ptr [edi+0x08]
+    c.eax = c.edx;  // 0007F09D mov eax, edx
+    c.edx = R32(c.esp + 0x60u);  // 0007F09F mov edx, [esp+0x60]
+    Push(c, c.ecx);  // 0007F0A3 push ecx
+    W32(c.esp + 0x18u, c.xmm[0].u[0]);  // 0007F0A4 movss [esp+0x18], xmm0
+    LoadSS(c, 0, R32(c.edx));  // 0007F0AA movss xmm0, dword ptr [edx]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.edi);  // 0007F0AE mulss xmm0, [edi]
+    W32(c.esp, c.xmm[0].u[0]);  // 0007F0B2 movss [esp], xmm0
+    Push(c, c.ebp);  // 0007F0B7 push ebp
+    Push(c, 0x4u);  // 0007F0B8 push 0x04
+    W8(c.esp + 0x5Cu, uint8_t((c.ecx & 0xFF)));  // 0007F0BA mov byte ptr [esp+0x5C], cl
+    Push(c, 0x906820u);  // 0007F0BE push 0x906820
+    c.ecx = c.esp + 0x38u;  // 0007F0C3 lea ecx, [esp+0x38]
+    W32(c.esp + 0x38u, c.eax);  // 0007F0C7 mov [esp+0x38], eax
+    W8(c.esp + 0x3Cu, uint8_t(0x0u));  // 0007F0CB mov byte ptr [esp+0x3C], 0x00
+    W8(c.esp + 0x3Du, uint8_t(0xFFu));  // 0007F0D0 mov byte ptr [esp+0x3D], 0xFF
+    W16(c.esp + 0x3Eu, uint16_t(0x0u));  // 0007F0D5 mov word ptr [esp+0x3E], 0x00
+    c.ebx = c.ebx + 0x2u;  // 0007F0DC add ebx, 0x02
+    W32(c.esp + 0x74u, 0x906820u);  // 0007F0DF mov dword ptr [esp+0x74], 0x906820
+    CallAt(c, 0x0007CB10, 0x0007F0EC);  // 0007F0E7 call 0x0007CB10
+    if (c.ebp == 0) goto loc_0007F145;  // 0007F0EE jz 0x0007F145
+    c.eax = c.ebp;  // 0007F0F0 mov eax, ebp
+loc_0007F0F2:
+    c.ecx = R32(c.esp + 0x64u);  // 0007F0F2 mov ecx, [esp+0x64]
+    LoadSS(c, 0, R32(c.ecx));  // 0007F0F6 movss xmm0, dword ptr [ecx]
+    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x54u);  // 0007F0FA addss xmm0, [esp+0x54]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x14u);  // 0007F100 mulss xmm0, [esp+0x14]
+    LoadSS(c, 1, R32(0x7C240Cu));  // 0007F106 movss xmm1, dword ptr [0x007C240C]
+    if (c.xmm[1].f[0] > c.xmm[0].f[0]) {  // 0007F111 jbe 0x0007F11A
+        W16(c.ebx, uint16_t(0x8001u));  // 0007F113 mov word ptr [ebx], 0x8001
+        goto loc_0007F131;  // 0007F118 jmp 0x0007F131
+    }
+    if (c.xmm[0].f[0] > F(0x83F258u)) {  // 0007F121 jbe 0x0007F12A
+        W16(c.ebx, uint16_t(0x7FFFu));  // 0007F123 mov word ptr [ebx], 0x7FFF
+        goto loc_0007F131;  // 0007F128 jmp 0x0007F131
+    }
+    c.edx = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 0007F12A cvttss2si edx, xmm0
+    W16(c.ebx, uint16_t((c.edx & 0xFFFF)));  // 0007F12E mov word ptr [ebx], dx
+loc_0007F131:
+    c.ecx = R32(c.esp + 0x64u);  // 0007F131 mov ecx, [esp+0x64]
+    c.edx = R32(c.esp + 0x58u);  // 0007F135 mov edx, [esp+0x58]
+    c.ecx = c.ecx + 0x4u;  // 0007F139 add ecx, 0x04
+    c.ebx = c.ebx + c.edx;  // 0007F13C add ebx, edx
+    c.eax = c.eax - 1u;  // 0007F13E dec eax
+    ua = c.eax;
+    W32(c.esp + 0x64u, c.ecx);  // 0007F13F mov [esp+0x64], ecx
+    if (ua != 0) goto loc_0007F0F2;  // 0007F143 jnz 0x0007F0F2
+loc_0007F145:
+    c.eax = uint32_t(R8(c.esp + 0x50u));  // 0007F145 movzx eax, byte ptr [esp+0x50]
+    c.edx = R32(c.esi);  // 0007F14A mov edx, [esi]
+    c.ebx = R32(c.esp + 0x4Cu);  // 0007F14C mov ebx, [esp+0x4C]
+    c.edx = c.edx + c.eax;  // 0007F150 add edx, eax
+    W32(c.esi, c.edx);  // 0007F152 mov [esi], edx
+    c.eax = c.edx;  // 0007F154 mov eax, edx
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 0007F156 mov cl, byte ptr [eax]
+    W8(c.esp + 0x50u, uint8_t((c.ecx & 0xFF)));  // 0007F158 mov byte ptr [esp+0x50], cl
+    c.ecx = c.edx;  // 0007F15C mov ecx, edx
+    c.edx = R32(c.esp + 0x60u);  // 0007F15E mov edx, [esp+0x60]
+    c.ecx = c.ecx + 1u;  // 0007F162 inc ecx
+    W32(c.esi, c.ecx);  // 0007F163 mov [esi], ecx
+    LoadSS(c, 0, R32(c.edi + 0x4u));  // 0007F165 movss xmm0, dword ptr [edi+0x04]
+    W32(c.esp + 0x64u, c.xmm[0].u[0]);  // 0007F16A movss [esp+0x64], xmm0
+    LoadSS(c, 0, R32(c.edi + 0x8u));  // 0007F170 movss xmm0, dword ptr [edi+0x08]
+    Push(c, c.ecx);  // 0007F175 push ecx
+    W32(c.esp + 0x58u, c.xmm[0].u[0]);  // 0007F176 movss [esp+0x58], xmm0
+    LoadSS(c, 0, R32(c.edx));  // 0007F17C movss xmm0, dword ptr [edx]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.edi);  // 0007F180 mulss xmm0, [edi]
+    W32(c.esp, c.xmm[0].u[0]);  // 0007F184 movss [esp], xmm0
+    Push(c, c.ebp);  // 0007F189 push ebp
+    c.edi = 0x4u;  // 0007F18A mov edi, 0x04
+    c.eax = c.ecx;  // 0007F18F mov eax, ecx
+    Push(c, c.edi);  // 0007F191 push edi
+    Push(c, 0x906820u);  // 0007F192 push 0x906820
+    c.ecx = c.esp + 0x48u;  // 0007F197 lea ecx, [esp+0x48]
+    W32(c.esp + 0x48u, c.eax);  // 0007F19B mov [esp+0x48], eax
+    W8(c.esp + 0x4Cu, uint8_t(0x0u));  // 0007F19F mov byte ptr [esp+0x4C], 0x00
+    W8(c.esp + 0x4Du, uint8_t(0xFFu));  // 0007F1A4 mov byte ptr [esp+0x4D], 0xFF
+    W16(c.esp + 0x4Eu, uint16_t(0x0u));  // 0007F1A9 mov word ptr [esp+0x4E], 0x00
+    c.ebx = c.ebx + 0x4u;  // 0007F1B0 add ebx, 0x04
+    W32(c.esp + 0x5Cu, 0x906820u);  // 0007F1B3 mov dword ptr [esp+0x5C], 0x906820
+    CallAt(c, 0x0007CB10, 0x0007F1C0);  // 0007F1BB call 0x0007CB10
+    if (c.ebp == 0) goto loc_0007F235;  // 0007F1C2 jz 0x0007F235
+    goto loc_0007F1D0;  // 0007F1C4 jmp 0x0007F1D0
+loc_0007F1D0:
+    c.eax = R32(c.esp + 0x4Cu);  // 0007F1D0 mov eax, [esp+0x4C]
+    LoadSS(c, 0, R32(c.eax));  // 0007F1D4 movss xmm0, dword ptr [eax]
+    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x64u);  // 0007F1D8 addss xmm0, [esp+0x64]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x54u);  // 0007F1DE mulss xmm0, [esp+0x54]
+    LoadSS(c, 1, R32(0x7C240Cu));  // 0007F1E4 movss xmm1, dword ptr [0x007C240C]
+    if (c.xmm[1].f[0] > c.xmm[0].f[0]) {  // 0007F1EF jbe 0x0007F1F8
+        W16(c.ebx, uint16_t(0x8001u));  // 0007F1F1 mov word ptr [ebx], 0x8001
+        goto loc_0007F20F;  // 0007F1F6 jmp 0x0007F20F
+    }
+    if (c.xmm[0].f[0] > F(0x83F258u)) {  // 0007F1FF jbe 0x0007F208
+        W16(c.ebx, uint16_t(0x7FFFu));  // 0007F201 mov word ptr [ebx], 0x7FFF
+        goto loc_0007F20F;  // 0007F206 jmp 0x0007F20F
+    }
+    c.ecx = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 0007F208 cvttss2si ecx, xmm0
+    W16(c.ebx, uint16_t((c.ecx & 0xFFFF)));  // 0007F20C mov word ptr [ebx], cx
+loc_0007F20F:
+    c.edx = R32(c.esp + 0x4Cu);  // 0007F20F mov edx, [esp+0x4C]
+    c.ecx = R32(c.esp + 0x58u);  // 0007F213 mov ecx, [esp+0x58]
+    c.edx = c.edx + c.edi;  // 0007F217 add edx, edi
+    c.ebx = c.ebx + c.ecx;  // 0007F219 add ebx, ecx
+    c.ebp = c.ebp - 1u;  // 0007F21B dec ebp
+    ua = c.ebp;
+    W32(c.esp + 0x4Cu, c.edx);  // 0007F21C mov [esp+0x4C], edx
+    if (ua != 0) goto loc_0007F1D0;  // 0007F220 jnz 0x0007F1D0
+    c.edx = uint32_t(R8(c.esp + 0x50u));  // 0007F222 movzx edx, byte ptr [esp+0x50]
+    c.eax = R32(c.esi);  // 0007F227 mov eax, [esi]
+    c.edi = Pop(c);  // 0007F229 pop edi
+    c.eax = c.eax + c.edx;  // 0007F22A add eax, edx
+    W32(c.esi, c.eax);  // 0007F22C mov [esi], eax
+    c.esi = Pop(c);  // 0007F22E pop esi
+    c.ebp = Pop(c);  // 0007F22F pop ebp
+    c.ebx = Pop(c);  // 0007F230 pop ebx
+    c.esp = c.esp + 0x38u;  // 0007F231 add esp, 0x38
+    return Ret(c);  // 0007F234 ret
+loc_0007F235:
+    c.eax = uint32_t(R8(c.esp + 0x50u));  // 0007F235 movzx eax, byte ptr [esp+0x50]
+    c.ecx = R32(c.esi);  // 0007F23A mov ecx, [esi]
+    c.edi = Pop(c);  // 0007F23C pop edi
+    c.ecx = c.ecx + c.eax;  // 0007F23D add ecx, eax
+    W32(c.esi, c.ecx);  // 0007F23F mov [esi], ecx
+    c.esi = Pop(c);  // 0007F241 pop esi
+    c.ebp = Pop(c);  // 0007F242 pop ebp
+    c.ebx = Pop(c);  // 0007F243 pop ebx
+    c.esp = c.esp + 0x38u;  // 0007F244 add esp, 0x38
+    return Ret(c);  // 0007F247 ret
 }
 
 // AnimManager_SkipListClear (00083C60): (ecx list): removes every node of the animation manager's skip list (0x7BED0) and frees its head

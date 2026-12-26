@@ -670,6 +670,27 @@ def names():
         return {}
 
 
+def snap_targets(path, lines):
+    """the functions that the memory places named in these lines ([0xADDR]) hold in the snapshot"""
+    if not path or not os.path.exists(path):
+        return set()
+    slots = {int(x, 16) for l in lines if INSN_RE.match(l) for x in re.findall(r'\[0x([0-9A-F]{8})\]', l)}
+    out = set()
+    with open(path, 'rb') as f:
+        f.seek(8 + 0x180)
+        while len(h := f.read(8)) == 8:
+            a, n = struct.unpack('<II', h)
+            at = f.tell()
+            if not n or n > 0x10000000:
+                break
+            for v in slots:
+                if a <= v and v + 4 <= a + n:
+                    f.seek(at + v - a)
+                    out.add(struct.unpack('<I', f.read(4))[0])
+            f.seek(at + n)
+    return {x for x in out if x and listing(x)}
+
+
 def icall_sites(lines, pops_all):
     """{return address: what the callee of this indirect call pops | its stack arguments << 8 | 1 << 16 when it may read
     ecx | 1 << 17}. A function behind a pointer has the standard calling convention: no register but ecx, and the
@@ -885,7 +906,9 @@ def main():
         if 'decompiled in ' in k and k.split('decompiled in ', 1)[1].split(';')[0] not in target_files:
             src.append('        dt::StandD().insert(0x%08X);  // decompiled in another file: reached through its stand-in' % c)
     # and what those call in turn, for a decompiled callee that runs as it is
-    deeper, level = set(all_calls), list(all_calls)
+    # (and the functions that the pointers a function names point at in the snapshot)
+    named = snap_targets(snap, [l for a in addrs for l in found[a][2]])
+    deeper, level = set(all_calls) | named, list(all_calls) + sorted(named)
     for _ in range(4):
         level = sorted({int(m.group(1), 16) for c in level for l in listing(c) or [] for m in [re.search(r'// [0-9A-F]{8} (?:call|jmp) 0x([0-9A-F]+)$', l)] if m} - deeper)
         level = [c for c in level if listing(c)]

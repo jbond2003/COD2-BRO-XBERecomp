@@ -523,29 +523,11 @@ float Atan2X87(float y, float x) {
     return angle;
 }
 
-// a random float from -1 to 1 (rand() / 16383.5 - 1)
-float Random() {
-    const float r = float(int32_t(Call(kRand, {}))) * g(0x0083ECF8);
-    return r - g(0x0083EB20);
-}
-
 // a value kept from 0 to 1 (not a number stays as it is)
 float Clamp01(float x) {
     if (0.0f > x) return 0.0f;
     if (x > 1.0f) return 1.0f;
     return x;
-}
-
-// a cvar's seconds as milliseconds, rounded
-int32_t Ms(uint32_t value) {
-    const float ms = g(value) * g(0x0083EB9C);
-    return sse_cvtt(ms + g(0x0083EB24));
-}
-
-// the same, at least 1 ms
-int32_t MsAtLeast1(uint32_t value) {
-    const int32_t ms = Ms(value);
-    return ms < 1 ? 1 : ms;
 }
 
 // AngleVectors of the view's angles (0x00972bf0): forward, right, up, 3 floats each from addr
@@ -680,190 +662,6 @@ bool WeaponLagAxis(float& angle, float& velocity, float max, float dt, float pus
 void CG_ShellShockScreenParams(int32_t elapsed, uint32_t params, int32_t duration);
 void CG_OffsetThirdPersonView();
 
-// the shell shock parameters from the shellshock cvars (their values read straight from the cvars' value fields):
-// times in ms, the blends kept from 0 to 1, the sound alias name (14 characters at most)
-void CG_ReadShellShockCvars(uint32_t out) {
-    at<int32_t>(out, 0x0C) = MsAtLeast1(0x0094A580);
-    at<int32_t>(out, 0x10) = MsAtLeast1(0x0094AFA8);
-    at<int32_t>(out, 0x00) = MsAtLeast1(0x009480C0);
-    const float least = g(0x0083EB4C);
-    const float rate = g(0x0094A610);
-    at<float>(out, 0x04) = least / (least > rate ? least : rate);
-    at<float>(out, 0x08) = g(0x0094B6F8);
-    at<int32_t>(out, 0x14) = title_global<int32_t>(0x00949114) != 0;
-    at<int32_t>(out, 0x18) = MsAtLeast1(0x009484B0);
-    at<int32_t>(out, 0x1C) = MsAtLeast1(0x0094C680);
-    at<int32_t>(out, 0x60) = MsAtLeast1(0x0094B038);
-    at<int32_t>(out, 0x64) = Ms(0x0094AE80);
-    Call(0x001EED80, {out + 0x24, 0x0094C2D0, 0x0F});  // strncpy
-    at<uint8_t>(out, 0x33) = 0;
-    at<float>(out, 0x20) = Clamp01(g(0x00948D20));
-    at<int32_t>(out, 0x5C) = Ms(0x009498F0);
-    static constexpr uint32_t kBlends[][2] = {{0x34, 0x00948420}, {0x38, 0x0094B398}, {0x44, 0x00947BB0},
-                                              {0x48, 0x00947C40}, {0x40, 0x0094BED8}, {0x3C, 0x0094A850},
-                                              {0x4C, 0x0094A730}, {0x50, 0x0094B0C8}, {0x54, 0x00948270},
-                                              {0x58, 0x00948150}};
-    for (const auto& blend : kBlends) at<float>(out, blend[0]) = Clamp01(g(blend[1]));
-    at<int32_t>(out, 0x68) = title_global<int32_t>(0x0094C35C) != 0;
-    at<int32_t>(out, 0x6C) = MsAtLeast1(0x00948B70);
-    at<float>(out, 0x74) = g(0x0094B4B8);
-    at<float>(out, 0x78) = g(0x00947B20);
-    at<float>(out, 0x70) = g(0x0094C710);
-}
-
-// shell shock's view kick (0x00973a5c sideways, 0x00973a60 up): a smooth random wander through the kick table
-// (0x0082f4a0, 2 floats a step; Catmull-Rom between steps) at params +0x04 steps a ms and params +0x08 strength,
-// easing out (3 - 2 s) s s over the last params +0x00 ms
-void CG_ShellShockViewKick(int32_t duration, uint32_t params, int32_t elapsed) {
-    const int32_t remaining = Wrap(uint32_t(duration) - uint32_t(elapsed));
-    if (remaining <= 0) {
-        Call(kSetSceneCallback, {2, 0, 0});
-        title_global<float>(0x00973A5C) = 0.0f;
-        title_global<float>(0x00973A60) = 0.0f;
-        return;
-    }
-    float s = g(0x0083EB20);
-    const int32_t fade = at<int32_t>(params, 0x00);
-    if (remaining < fade) s = float(remaining) / float(fade);
-    const float twice = s * g(0x0083EBA8);
-    float amplitude = g(0x0083EC9C) - twice;
-    amplitude = amplitude * s;
-    amplitude = amplitude * s;
-    amplitude = amplitude * at<float>(params, 0x08);
-    const float t = float(elapsed) * at<float>(params, 0x04);
-    const int32_t whole = sse_cvtt(t);
-    const float f = t - float(whole);
-    const uint32_t step = (uint32_t(duration) * 0x3D + uint32_t(whole)) & 0x7F;
-    const uint32_t table = 0x0082F4A0 + step * 8;
-    for (uint32_t axis = 0; axis < 2; axis++) {
-        const float p0 = at<float>(table, axis * 4);
-        const float p1 = at<float>(table, 0x08 + axis * 4);
-        const float p2 = at<float>(table, 0x10 + axis * 4);
-        const float p3 = at<float>(table, 0x18 + axis * 4);
-        const float c3 = ((p3 - p2) + p1) - p0;
-        const float c2 = (p0 - p1) - c3;
-        const float c3f = c3 * f;
-        float v = c2 + c3f;
-        v = v * f;
-        v = v + (p2 - p0);
-        v = v * f;
-        v = v + p1;
-        title_global<float>(0x00973A5C + axis * 4) = v * amplitude;
-    }
-}
-
-// shell shock this frame, for a shock that started at start (0: none) and lasts duration ms: its sound, the screen's
-// blur and blend, the view kick, and whether it is still on (0x00961770); outside it, all of them reset
-void CG_UpdateShellShock(int32_t start, int32_t duration, uint32_t params) {
-    const int32_t elapsed = Wrap(title_global<uint32_t>(0x0097253C) - uint32_t(start));
-    if (start != 0 && elapsed >= 0 && elapsed <= duration) {
-        CallReg(&X86Context::ebx, params, kUpdateShellShockSound, {uint32_t(elapsed), uint32_t(duration)});
-        CG_ShellShockScreenParams(elapsed, params, duration);
-        CG_ShellShockViewKick(duration, params, elapsed);
-        title_global<uint32_t>(0x00961770) = elapsed < duration;
-        return;
-    }
-    Call(kStopShellShockSound, {});
-    title_global<float>(0x00973A58) = g(0x0083EB20);
-    title_global<float>(0x00961778) = 0.0f;
-    title_global<float>(0x0096177C) = 0.0f;
-    Call(kSetSceneCallback, {2, 0, 0});
-    title_global<float>(0x00973A5C) = 0.0f;
-    title_global<float>(0x00973A60) = 0.0f;
-    title_global<uint32_t>(0x00961770) = 0;
-}
-
-// a point given in view space (forward, left, up) to the world: turned by the view's angles and moved to the view's
-// origin (0x00972bb0)
-void CG_ViewToWorld(uint32_t v) {
-    const float v0 = at<float>(v, 0), v1 = at<float>(v, 4), v2 = at<float>(v, 8);
-    GuestArray<float, 9> axes({});
-    ViewVectors(axes.addr());
-    const auto axis = [&](int i) { return at<float>(axes.addr(), i * 4); };  // forward 0-2, right 3-5, up 6-8
-    const float minus1 = 0.0f - v1;
-    for (int i = 0; i < 3; i++) at<float>(v, i * 4) = g(0x00972BB0 + i * 4);
-    for (int i = 0; i < 3; i++) {
-        const float r = minus1 * axis(3 + i);
-        const float u = axis(6 + i) * v2;
-        const float f = axis(i) * v0;
-        const float ru = r + u;
-        const float ruf = ru + f;
-        at<float>(v, i * 4) = ruf + at<float>(v, i * 4);
-    }
-}
-
-// where the direction of the angles at 0x00972fa0 (pitch, yaw) falls on the 640x480 screen, from its middle (x to
-// out_x, y to out_y); 0, 0 when it points behind the view
-void CG_ProjectViewDirToScreen(uint32_t out_x, uint32_t out_y) {
-    const float to_radians = g(0x0083EDD8);
-    GuestArray<float, 4> sc({});  // sin yaw, cos yaw, sin pitch, cos pitch
-    const float yaw = g(0x00972FA4) * to_radians;
-    CallRegs(kSinCos, {{&X86Context::eax, sc.addr()}, {&X86Context::ecx, sc.addr() + 4}}, {Bits(yaw)});
-    const float pitch = g(0x00972FA0) * to_radians;
-    CallRegs(kSinCos, {{&X86Context::eax, sc.addr() + 8}, {&X86Context::ecx, sc.addr() + 12}}, {Bits(pitch)});
-    const float sin_yaw = at<float>(sc.addr(), 0), cos_yaw = at<float>(sc.addr(), 4);
-    const float sin_pitch = at<float>(sc.addr(), 8), cos_pitch = at<float>(sc.addr(), 12);
-    const float dir1 = cos_pitch * sin_yaw;
-    const float dir0 = cos_pitch * cos_yaw;
-    const float dir2 = 0.0f - sin_pitch;
-    const float d2 = g(0x00972BC8) * dir2;
-    const float d1 = g(0x00972BC4) * dir1;
-    const float d0 = g(0x00972BC0) * dir0;
-    const float d21 = d2 + d1;
-    const float depth = d21 + d0;
-    if (0.0f >= depth || 0.0f >= g(0x00972BA0) || 0.0f >= g(0x00972BA4)) {
-        at<float>(out_x, 0) = 0.0f;
-        at<float>(out_y, 0) = 0.0f;
-        return;
-    }
-    // x87: (axis row . dir) / (tan(fov * pi / 360) * depth) * -320 (x) or -240 (y)
-    const auto project = [&](uint32_t row, uint32_t fov, uint32_t size) {
-        double dot = X87(double(g(row + 8)) * double(dir2));
-        dot = X87(dot + X87(double(g(row + 4)) * double(dir1)));
-        dot = X87(dot + X87(double(g(row)) * double(dir0)));
-        double t = std::tan(X87(double(g(fov)) * double(g(0x0083ECF0))));
-        t = X87(t * double(depth));
-        return float(X87(X87(dot / t) * double(g(size))));
-    };
-    at<float>(out_x, 0) = project(0x00972BCC, 0x00972BA0, 0x0083F084);
-    at<float>(out_y, 0) = project(0x00972BD8, 0x00972BA4, 0x0083F080);
-}
-
-// angles given relative to the view turned into world angles: their axis (forward, left, up) times the view's axis
-void CG_RotateAnglesByView(uint32_t angles) {
-    GuestArray<float, 9> a1({});
-    CallRegs(kAngleVectors, {{&X86Context::edi, a1.addr() + 12}, {&X86Context::esi, a1.addr() + 24}},
-             {angles, a1.addr()});
-    float w1[3], left1[3], u1[3];
-    for (int i = 0; i < 3; i++) {
-        w1[i] = at<float>(a1.addr(), i * 4);
-        left1[i] = 0.0f - at<float>(a1.addr(), 12 + i * 4);
-        u1[i] = at<float>(a1.addr(), 24 + i * 4);
-    }
-    GuestArray<float, 9> a2({});
-    ViewVectors(a2.addr());
-    float w2[3], l[3], u2[3];
-    for (int i = 0; i < 3; i++) {
-        w2[i] = at<float>(a2.addr(), i * 4);
-        l[i] = 0.0f - at<float>(a2.addr(), 12 + i * 4);
-        u2[i] = at<float>(a2.addr(), 24 + i * 4);
-    }
-    // each sum in the game's order
-    const auto sum3 = [](float a, float b, float c) {
-        const float ab = a + b;
-        return ab + c;
-    };
-    GuestArray<float, 9> axis({});
-    float* m = static_cast<float*>(kernel::HostPtr(axis.addr()));
-    for (int k = 0; k < 3; k++) {
-        m[k] = sum3(u2[k] * w1[2], w1[1] * l[k], w1[0] * w2[k]);
-        m[3 + k] = k == 0 ? sum3(u2[0] * left1[2], l[0] * left1[1], w2[0] * left1[0])
-                          : sum3(u2[k] * left1[2], w2[k] * left1[0], l[k] * left1[1]);
-        m[6 + k] = k == 0 ? sum3(u1[2] * u2[0], u1[1] * l[0], u1[0] * w2[0])
-                          : sum3(u1[2] * u2[k], u1[0] * w2[k], u1[1] * l[k]);
-    }
-    CallRegs(kAxisToAngles, {{&X86Context::eax, angles}, {&X86Context::ecx, axis.addr()}}, {});
-}
 float BobAmplitude(float speed, float cap);
 double CG_BobCycleLateral(float cycle, float speed, float cap);
 
@@ -1089,42 +887,6 @@ bool CG_CalcCameraShakeSlot(uint32_t shake) {
     return true;
 }
 
-// this frame's camera shake: the strongest shake now (or the scripts' earthquake at 0x009730a0), at most 1, moves
-// the view's origin (0x00972bb0) at random and swings its angles (0x00972bf0) on three sine waves; with no shake a
-// new random phase (0x0097309c) is picked
-void CG_ShakeCamera() {
-    if (title_global<uint32_t>(0x0094C7A4) || !title_global<uint32_t>(0x009496B4)) return;
-    const float time = float(title_global<int32_t>(0x0097253C)) * g(0x0083F07C);
-    float scale = 0.0f;
-    for (uint32_t shake = kShakes; shake < kShakes + 4 * 0x24; shake += 0x24) {
-        if (CG_CalcCameraShakeSlot(shake) && at<float>(shake, 0x04) > scale) scale = at<float>(shake, 0x1C);
-    }
-    if (g(0x009730A0) > scale) scale = g(0x009730A0);
-    if (!(0.0f < scale || scale != scale)) {
-        title_global<float>(0x0097309C) = Random() * g(0x0083ED00);
-        return;
-    }
-    const float one = g(0x0083EB20);
-    if (scale > one) scale = one;
-    const float amplitude = scale * g(0x0083ECA0);
-    float offset[3];
-    for (float& o : offset) o = Random() * amplitude;
-    for (int i = 0; i < 3; i++) title_global<float>(0x00972BB0 + i * 4) = g(0x00972BB0 + i * 4) + offset[i];
-    // x87: sin(time * speed + phase) * scale * scale * size, added to each angle
-    static constexpr uint32_t kWaves[3][2] = {{0x0083F078, 0x0083EB00}, {0x0083F074, 0x0083EBB8},
-                                              {0x0083F070, 0x0083EB98}};
-    for (int i = 0; i < 3; i++) {
-        double v = X87(double(time) * double(g(kWaves[i][0])));
-        v = X87(v + double(g(0x0097309C)));
-        v = std::sin(v);
-        v = X87(v * double(scale));
-        v = X87(v * double(scale));
-        v = X87(v * double(g(kWaves[i][1])));
-        v = X87(v + double(g(0x00972BF0 + i * 4)));
-        title_global<float>(0x00972BF0 + i * 4) = float(v);
-    }
-}
-
 // shell shock's screen blend (0x00973a58) and the two blurs (0x00961778, 0x0096177c) from the shell shock parameters:
 // full strength until the last +0x6c ms of duration, then easing back to none; nothing without +0x68
 void CG_ShellShockScreenParams(int32_t elapsed, uint32_t params, int32_t duration) {
@@ -1154,41 +916,6 @@ void CG_ShellShockScreenParams(int32_t elapsed, uint32_t params, int32_t duratio
     blur0 = at<float>(params, 0x74) * inverse;
     blur1 = at<float>(params, 0x78) * inverse;
 }
-
-// a new camera shake at origin: {start, scale, duration, radius, origin, strength, ...}; it takes a free slot (not
-// started yet or finished), else the weakest one if that is weaker than this shake
-void CG_StartShakeCamera(uint32_t origin, float scale, int32_t duration, float radius) {
-    if (0.0f >= scale) return;
-    if (!title_global<uint32_t>(0x009496B4)) return;
-    const int32_t now = title_global<int32_t>(0x0097253C);
-    GuestArray<uint32_t, 9> shake({uint32_t(now), Bits(scale), Bits(float(duration)), Bits(radius),
-                                   at<uint32_t>(origin, 0), at<uint32_t>(origin, 4), at<uint32_t>(origin, 8)});
-    CG_CalcCameraShakeSlot(shake.addr());
-    int32_t slot = 0;
-    for (; slot < 4; slot++) {
-        const uint32_t s = kShakes + slot * 0x24;
-        const int32_t start = at<int32_t>(s, 0);
-        if (start > now) break;
-        const float end = float(start) + at<float>(s, 8);
-        if (float(now) >= end) break;
-    }
-    if (slot == 4) {
-        float strength = at<float>(shake.addr(), 0x1C);
-        for (int32_t i = 0; i < 3; i++) {
-            const float other = at<float>(kShakes + i * 0x24, 0x1C);
-            if (strength > other) {
-                strength = other;
-                slot = i;
-            }
-        }
-        if (strength > at<float>(kShakes + 3 * 0x24, 0x1C))
-            slot = 3;
-        else if (slot == 4)
-            return;
-    }
-    std::memcpy(kernel::HostPtr(kShakes + slot * 0x24), kernel::HostPtr(shake.addr()), 0x24);
-}
-
 
 // the gun's turn as the player moves: a target from the speed over the stance's threshold (weapon +0x56c standing,
 // +0x570 crouched, +0x574 prone, plus a cvar) times the stance's weights and the cvars, less while zoomed; the
@@ -1252,17 +979,6 @@ void CG_CalcGunMoveOffset(uint32_t out) {
     }
     ApproachGunOffset(0x00972AB4, target, 0x548, 0x54C, 0x0094A2A0);
     AddGunOffset(out, 0x00972AB4);
-}
-
-// CG_CalcGunMoveOffset on its own, kept at 0x00972a98 and added to origin
-void CG_AddGunMoveOffset(uint32_t origin) {
-    GuestArray<float, 3> offset({0.0f, 0.0f, 0.0f});
-    CG_CalcGunMoveOffset(offset.addr());
-    for (uint32_t i = 0; i < 3; i++) {
-        const float o = at<float>(offset.addr(), i * 4);
-        title_global<float>(0x00972A98 + i * 4) = o;
-        at<float>(origin, i * 4) = at<float>(origin, i * 4) + o;
-    }
 }
 
 // the gun kick's springs (angles 0x00972f94, velocities 0x00972f88) stepped in pieces of at most 5 ms of the frame:
@@ -1675,121 +1391,6 @@ void CG_CalcCubemapViewValues() {
     for (uint32_t i = 0; i < 9; i++) title_global<float>(0x00972BC0 + i * 4) = axes[face][i];
 }
 
-// the damage direction arrows: each recent hit (8 records at 0x00972f00: when, how long, from which yaw) draws the
-// arrow (material 0x00975c58) around the screen's middle, or the aim point while aiming, turned towards the hit and
-// fading over the second half of its time
-void CG_DrawDamageDirectionIcons() {
-    const float one = g(0x0083EB20);
-    GuestArray<float, 4> color({one, one, one, 0.0f});
-    if (!title_global<uint32_t>(0x00971AA8)) return;
-    GuestArray<float, 1> aimed({});
-    float x, y;
-    if (CallReg(&X86Context::ecx, aimed.addr(), 0x002765F0, {})) {
-        if (!title_global<uint32_t>(0x0094B1EC)) return;
-        GuestArray<float, 2> screen({});
-        CallRegs(0x0027FF20, {{&X86Context::edi, screen.addr()}, {&X86Context::esi, screen.addr() + 4}}, {});
-        x = at<float>(screen.addr(), 0) + g(0x0083EC64);
-        y = at<float>(screen.addr(), 4) + g(0x0083EED4);
-    } else {
-        x = g(0x0083EC64);
-        y = g(0x0083EED4);
-    }
-    const float half = g(0x00949230) * g(0x0083EB24);
-    const float left = 0.0f - half;
-    const float near = g(0x00948A50);
-    const float far = g(0x00948C00) + near;
-    GuestArray<float, 8> quad({left, near, half, near, half, far, left, far});
-    for (uint32_t hit = 0x00972F00; hit < 0x00972F60; hit += 12) {
-        const int32_t since = Wrap(title_global<uint32_t>(0x0097253C) - at<uint32_t>(hit, 0));
-        const int32_t duration = at<int32_t>(hit, 4);
-        if (since <= 0 || since >= duration) continue;
-        CallReg(&X86Context::ecx, 0x00972BC0, 0x002A1830, {});  // the view's yaw, in xmm0
-        const float angle = t_ctx->xmm[0].f[0] - at<float>(hit, 8);
-        const float twice = float(since) * g(0x0083EBA8);
-        const float fade = g(0x0083EBA8) - twice / float(duration);
-        at<float>(color.addr(), 12) = fade > one ? one : fade;
-        Call(title_global<uint32_t>(0x0092852C), {color.addr()});  // the renderer's colour
-        const uint32_t material = title_global<uint32_t>(0x00975C58);
-        t_ctx->xmm[0].f[0] = angle;
-        CallReg(&X86Context::esi, quad.addr(), 0x0027CDC0, {Bits(x), Bits(y), 0x00839A6C, material});
-    }
-}
-
-// a bullet tracer from start to end: a quad width wide (four times with 0x00947df4) turned to face the view, drawn
-// with the tracer shader (0x00975c4c); nothing when the line points at the view
-void CG_Tracer(uint32_t start, uint32_t end, float width) {
-    float s[3], e[3], d[3];
-    for (uint32_t i = 0; i < 3; i++) {
-        s[i] = at<float>(start, i * 4);
-        e[i] = at<float>(end, i * 4);
-        d[i] = e[i] - s[i];
-    }
-    // the game's 1 / sqrt by rsqrtss and one Newton step (the recompiled rsqrtss is exact, and so is this one)
-    const auto sum3 = [](float a, float b, float c) {
-        const float ab = a + b;
-        return ab + c;
-    };
-    float length2 = sum3(d[0] * d[0], d[1] * d[1], d[2] * d[2]);
-    float inverse = 0.0f;
-    if (!(length2 == 0.0f)) {
-        const float a = std::fabs(length2);
-        const float r = 1.0f / std::sqrt(a);
-        float rra = r * r;
-        rra = rra * a;
-        inverse = g(0x0082E660) - rra;
-        inverse = inverse * r;
-        inverse = inverse * g(0x0082E670);
-    }
-    float dir[3], v[3];
-    for (uint32_t i = 0; i < 3; i++) {
-        const float mid = (s[i] + e[i]) * g(0x0083EB24);
-        v[i] = mid - g(0x00972BB0 + i * 4);
-        dir[i] = d[i] * inverse;
-    }
-    // v cross dir
-    float side[3];
-    for (uint32_t i = 0; i < 3; i++) {
-        const uint32_t j = (i + 1) % 3, k = (i + 2) % 3;
-        const float p = v[j] * dir[k];
-        const float q = v[k] * dir[j];
-        side[i] = p - q;
-    }
-    length2 = sum3(side[0] * side[0], side[1] * side[1], side[2] * side[2]);
-    if (g(0x0083F050) > length2) return;
-    float length = length2;
-    if (!(length2 == 0.0f || length2 != length2)) {
-        const float r = 1.0f / std::sqrt(length2);
-        const float lr = length2 * r;
-        const float lrr = lr * r;
-        float t = g(0x0082E660) - lrr;
-        t = t * lr;
-        length = t * g(0x0082E670);
-    }
-    const float one = g(0x0083EB20);
-    const float scale = one / length;
-    for (float& c : side) c = c * scale;
-    if (title_global<uint32_t>(0x00947DF4)) width = width * g(0x0083100C);
-    const float minus = 0.0f - width;
-    GuestArray<uint32_t, 32> verts({});  // 4 vertices: position, 4 floats, colour
-    const auto vertex = [&](uint32_t n, float w, const float* p, float a, float b) {
-        const uint32_t at_v = verts.addr() + n * 0x20;
-        for (uint32_t i = 0; i < 3; i++) {
-            const float o = side[i] * w;
-            at<float>(at_v, i * 4) = o + p[i];
-        }
-        at<float>(at_v, 0x0C) = a;
-        at<float>(at_v, 0x10) = b;
-        at<float>(at_v, 0x14) = a;
-        at<float>(at_v, 0x18) = b;
-        at<uint32_t>(at_v, 0x1C) = 0xFFFFFFFF;
-    };
-    vertex(0, width, e, one, one);
-    vertex(1, minus, e, one, 0.0f);
-    vertex(2, minus, s, 0.0f, 0.0f);
-    vertex(3, width, s, 0.0f, one);
-    Call(title_global<uint32_t>(0x00928518), {title_global<uint32_t>(0x00975C4C), 4, verts.addr()});
-}
-
 // Quake III's CG_DrawSkyBoxPortal: with a sky portal (configstring 0x009606e0, after its 6-character prefix: x y z
 // and a number), when the cvar 0x009493e4 is on, the scene drawn from the portal's origin at the view's field of view;
 // otherwise with the portal flag off; the view's refdef (0x00972b90) is kept around it
@@ -1840,85 +1441,6 @@ void CG_DrawSkyBoxPortal(uint32_t entry_esp) {
     Call(title_global<uint32_t>(0x00928524), {0x00972B90});  // the renderer's RenderScene
     std::memcpy(kernel::HostPtr(0x00972B90), refdef, sizeof refdef);
     ctx.esp = saved_esp;
-}
-
-// Quake III's CG_CalcViewValues, as this game has it: the refdef (0x00972b90) cleared, then the cube map view, or the
-// view of a scripted camera (0x00935538: its matrix through the renderer's helpers), or the player's: the bob cycle and
-// speed, the vehicle's turn, the predicted origin and angles with the prediction error decaying, then the third person,
-// tank or first person view, the view axis from the angles and the field of view; the answer is CG_CalcFov's
-// (whether the view is under water)
-uint32_t CG_CalcViewValues() {
-    std::memset(kernel::HostPtr(0x00972B90), 0, 0x60);
-    if (title_global<uint32_t>(0x00971A8C)) {
-        CG_CalcCubemapViewValues();
-        return 0;
-    }
-    if (title_global<uint8_t>(0x00935538)) {
-        const float one = g(0x0083EB20), minus = g(0x0083EB34), zero = 0.0f;
-        // the four rows (0 0 0 1), (-1 0 0 0), (0 1 0 0), (0 0 -1 0); the matrix and the renderer's at 0x40, 0x80
-        GuestArray<float, 16> rows({zero, zero, zero, one, minus, zero, zero, zero, zero, one, zero, zero, zero, zero,
-                                    minus, zero});
-        GuestArray<float, 48> m({});
-        const uint32_t r = rows.addr();
-        CallReg(&X86Context::ecx, m.addr(), 0x000260D0, {r + 0x30, r + 0x10, r + 0x20, r});
-        CallRegs(0x0001CBE0, {{&X86Context::ecx, 0x00960040}, {&X86Context::eax, m.addr() + 0x40}}, {});
-        CallReg(&X86Context::ecx, m.addr(), 0x0001C5B0, {m.addr() + 0x80, m.addr() + 0x40});
-        for (uint32_t i = 0; i < 3; i++) {
-            for (uint32_t k = 0; k < 3; k++)
-                title_global<float>(0x00972BC0 + (i * 3 + k) * 4) = at<float>(m.addr(), i * 16 + k * 4);
-            title_global<float>(0x00972BB0 + i * 4) = at<float>(m.addr(), 0x30 + i * 4);
-        }
-        CallRegs(kAxisToAngles, {{&X86Context::eax, 0x00972BF0}, {&X86Context::ecx, 0x00972BC0}}, {});
-    }
-    Call(0x0027C3F0, {});  // CG_CalcVrect
-    const float cycle = float(int32_t(title_global<uint32_t>(0x00972578) & 0xFF)) / g(0x0083EB8C);
-    const float scaled = cycle * g(0x0083EDAC);
-    title_global<float>(0x00973A80) = scaled + g(0x0083EDAC);
-    if (title_global<uint8_t>(0x0097257C) & 0x10) {
-        const int32_t since = Wrap(title_global<uint32_t>(0x0097253C) - title_global<uint32_t>(0x009725C0));
-        title_global<float>(0x00973A84) = since < 500 ? 0.0f : g(0x00972568);
-    } else {
-        const float xx = g(0x00972560) * g(0x00972560);
-        const float yy = g(0x00972564) * g(0x00972564);
-        title_global<float>(0x00973A84) = CrtSqrt(xx + yy);
-    }
-    Call(0x002864A0, {});  // CG_CalcVehicleViewAngles
-    CG_ApplyVehicleTurnToView();
-    if (!title_global<uint8_t>(0x00935538)) {
-        for (uint32_t i = 0; i < 3; i++) {
-            title_global<float>(0x00972BB0 + i * 4) = g(0x00972550 + i * 4);
-            title_global<float>(0x00972BF0 + i * 4) = g(0x009725EC + i * 4);
-        }
-    }
-    // the prediction error (0x00972ad8, from 0x00972ad4) decaying over the cvar's ms
-    const int32_t pm_type = title_global<int32_t>(0x00972574);
-    const float decay = g(0x0094B9C8);
-    if (pm_type != 1 && pm_type != 5 && decay > 0.0f) {
-        const float since = float(Wrap(title_global<uint32_t>(0x0097253C) - title_global<uint32_t>(0x00972AD4)));
-        const float f = (decay - since) / decay;
-        if (f > 0.0f && g(0x0083EB20) > f) {
-            for (uint32_t i = 0; i < 3; i++) {
-                const float e = g(0x00972AD8 + i * 4) * f;
-                title_global<float>(0x00972BB0 + i * 4) = e + g(0x00972BB0 + i * 4);
-            }
-        } else {
-            title_global<uint32_t>(0x00972AD4) = 0;
-        }
-    }
-    Call(0x00286340, {});
-    if (!title_global<uint8_t>(0x00935538)) {
-        if (title_global<uint32_t>(0x00972548))
-            CG_OffsetThirdPersonView();
-        else if (title_global<uint32_t>(0x009481E4) && title_global<int32_t>(0x00972A38) == 2 &&
-                 (title_global<uint32_t>(0x00972610) & 0x100000) && title_global<uint32_t>(0x009729B8))
-            Call(0x00286DA0, {});  // CG_OffsetAltTankCamView
-        else
-            CG_OffsetFirstPersonView();
-    }
-    GuestArray<float, 3> right({});
-    CallRegs(kAngleVectors, {{&X86Context::edi, right.addr()}, {&X86Context::esi, 0x00972BD8}}, {0x00972BF0, 0x00972BC0});
-    for (uint32_t i = 0; i < 3; i++) title_global<float>(0x00972BCC + i * 4) = 0.0f - at<float>(right.addr(), i * 4);
-    return Call(0x002843E0, {});  // CG_CalcFov
 }
 
 // Quake III's CG_OffsetThirdPersonView, as this game has it: the eye raised by the view height, a focus point 512
@@ -2040,48 +1562,6 @@ DECOMP_FUNC(00278ED0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the origin in eax, the scale in xmm0; the duration and radius on the stack
-DECOMP_FUNC(0027FE10) {
-    decomp::CG_StartShakeCamera(ctx.eax, ctx.xmm[0].f[0], int32_t(decomp::Arg(ctx, 0)), decomp::ArgF(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the parameters' address in esi
-DECOMP_FUNC(002770F0) {
-    decomp::CG_ReadShellShockCvars(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the duration in eax, the parameters in edx, the time since the start in edi
-DECOMP_FUNC(00276F70) {
-    decomp::CG_ShellShockViewKick(int32_t(ctx.eax), ctx.edx, int32_t(ctx.edi));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the start in eax, the duration in esi, the parameters on the stack
-DECOMP_FUNC(0027E540) {
-    decomp::CG_UpdateShellShock(int32_t(ctx.eax), int32_t(ctx.esi), decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the screen position's x to edi, y to esi
-DECOMP_FUNC(0027FF20) {
-    decomp::CG_ProjectViewDirToScreen(ctx.edi, ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the point in ebx
-DECOMP_FUNC(002807A0) {
-    decomp::CG_ViewToWorld(ctx.ebx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the angles in ebx
-DECOMP_FUNC(00282EF0) {
-    decomp::CG_RotateAnglesByView(ctx.ebx);
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(00281AD0) {
     decomp::CG_OffsetFirstPersonView();
     decomp::ReturnCdecl(ctx);
@@ -2098,25 +1578,8 @@ DECOMP_FUNC(0027D2F0) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(0027FC40) {
-    decomp::CG_ShakeCamera();
-    decomp::ReturnCdecl(ctx);
-}
-
-// the output in esi
-DECOMP_FUNC(00275040) {
-    decomp::CG_CalcGunRotOffset(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(00275380) {
     decomp::CG_CalcGunMoveOffset(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the origin in edi
-DECOMP_FUNC(00276A30) {
-    decomp::CG_AddGunMoveOffset(ctx.edi);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -2175,26 +1638,9 @@ DECOMP_FUNC(0027B3C0) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(00282340) {
-    decomp::CG_DrawDamageDirectionIcons();
-    decomp::ReturnCdecl(ctx);
-}
-
-// the start in edx, the end in ecx, the width on the stack
-DECOMP_FUNC(0027D850) {
-    decomp::CG_Tracer(ctx.edx, ctx.ecx, decomp::ArgF(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
 // its frame from the entry esp
 DECOMP_FUNC(0027AFD0) {
     decomp::CG_DrawSkyBoxPortal(ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the answer in eax
-DECOMP_FUNC(002880A0) {
-    ctx.eax = decomp::CG_CalcViewValues();
     decomp::ReturnCdecl(ctx);
 }
 

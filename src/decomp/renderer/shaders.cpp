@@ -1247,14 +1247,6 @@ void Shader_AddOpaqueWater(uint32_t flags, uint8_t bit, uint32_t vtable, uint32_
     PushOpaque(node);
 }
 
-// the blended classes (simple alpha, propeller): sorted by depth on the translucent list
-void Shader_AddTranslucent(uint32_t flags, uint8_t bit, uint32_t vtable, uint32_t mesh_node, uint32_t section, uint32_t material) {
-    if (title_global<uint8_t>(flags) & bit) return;
-    const uint32_t node = NewDrawNode(vtable, mesh_node, section, material);
-    SetDepthKey(node);
-    PushTranslucent(node);
-}
-
 // a section of a mesh node in view: its bounding sphere (the center +0x10 through the node's matrix, the radius
 // +0x20) inside the current scene's frustum
 bool Section_InView(uint32_t mesh_node, uint32_t section) {
@@ -1289,12 +1281,6 @@ void cdWorld_AddToList(uint32_t mesh_node, uint32_t section, uint32_t material) 
     at<uint32_t>(node, 0x18) = 0;
     at<uint32_t>(node, 8) = at<uint32_t>(title_global<uint32_t>(0x00901F68), 8);
     PushOpaque(node);
-}
-
-// glass: as the blended classes, but nothing while the scene draws into the glass's own target (0x0095f6c8)
-void cdGlass_AddToList(uint32_t mesh_node, uint32_t section, uint32_t material) {
-    if (at<uint32_t>(title_global<uint32_t>(kScene), 0x2F8) == title_global<uint32_t>(0x0095F6C8)) return;
-    Shader_AddTranslucent(0x00901E8C, 0x40, 0x007B49BC, mesh_node, section, material);
 }
 
 // the sky: on the translucent list, its layers in order (the key 1 minus the material's layer, +0x30)
@@ -1500,30 +1486,6 @@ DECOMP_FUNC(00047650) {  // ShaderPCUV_GetName
     ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B4188);
     ctx.esp += 4 + 4;
 }
-DECOMP_FUNC(00047E80) {  // cdGunSight_GetName
-    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B4410);
-    ctx.esp += 4 + 4;
-}
-DECOMP_FUNC(000485C0) {  // cdGun_GetName
-    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B46EC);
-    ctx.esp += 4 + 4;
-}
-DECOMP_FUNC(000490D0) {  // cdGlass_GetName
-    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B49B4);
-    ctx.esp += 4 + 4;
-}
-DECOMP_FUNC(0004A940) {  // cdSimpleAlpha_GetName
-    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B4C9C);
-    ctx.esp += 4 + 4;
-}
-DECOMP_FUNC(0004B0C0) {  // cdPropeller_GetName
-    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B4F7C);
-    ctx.esp += 4 + 4;
-}
-DECOMP_FUNC(0004B880) {  // cdDecal_GetName
-    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B524C);
-    ctx.esp += 4 + 4;
-}
 DECOMP_FUNC(0004BFA0) {  // cdChar_GetName
     ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x008329A0);
     ctx.esp += 4 + 4;
@@ -1692,26 +1654,6 @@ DECOMP_FUNC(000479B0) {  // cdGunSight_AddToList
 }
 DECOMP_FUNC(000481C0) {  // cdGun_AddToList
     decomp::Shader_AddOpaqueByClass(0x00901E8D, 0x01, 0x007B46C0, 0x18, 0x00901EDC, 0, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
-    ctx.esp += 4 + 0xC;
-}
-DECOMP_FUNC(00049150) {  // cdGlass_AddToList
-    decomp::cdGlass_AddToList(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
-    ctx.esp += 4 + 0xC;
-}
-DECOMP_FUNC(0004A7E0) {  // cdSimpleAlpha_AddToList
-    decomp::Shader_AddTranslucent(0x00901E8E, 0x01, 0x007B4C70, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
-    ctx.esp += 4 + 0xC;
-}
-DECOMP_FUNC(0004B000) {  // cdPropeller_AddToList
-    decomp::Shader_AddTranslucent(0x00901E8D, 0x40, 0x007B4F50, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
-    ctx.esp += 4 + 0xC;
-}
-DECOMP_FUNC(0004B420) {  // cdDecal_AddToList
-    decomp::Shader_AddOpaqueByClass(0x00901E8C, 0x10, 0x007B5220, 0x18, 0x00901F00, 0x80000000, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
-    ctx.esp += 4 + 0xC;
-}
-DECOMP_FUNC(0004BBC0) {  // cdChar_AddToList
-    decomp::Shader_AddOpaqueByClass(0x00901E8C, 0x04, 0x007B54F0, 0x18, 0x00901F08, 0, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
     ctx.esp += 4 + 0xC;
 }
 DECOMP_FUNC(0004C300) {  // cdPrelit_AddToList
@@ -1894,9 +1836,6 @@ DECOMP_FUNC(000490A0) {  // cdGlass_InitPixelShaders
 DECOMP_FUNC(0004A8A0) {  // cdSimpleAlpha_InitVertexShaders
     decomp::Shader_InitVertexShaders(ctx, 0x0004A8A0, 0x00902000, 0x0089ABDC, 2);
 }
-DECOMP_FUNC(0004A8E0) {  // cdSimpleAlpha_InitPixelShaders
-    decomp::Shader_InitPixelShaders(ctx, 0x0004A8E0, 0x00902010, 0x0089ADC8, 2);
-}
 DECOMP_FUNC(0004A910) {  // cdSimpleAlpha_InitPixelShaders2
     decomp::Shader_InitPixelShaders(ctx, 0x0004A910, 0x00902018, 0x0089AFB0, 2);
 }
@@ -2052,12 +1991,6 @@ void cdSimpleAlpha_ClampDebugPulse(float out[4]) {
 }
 }  // namespace
 
-// ShaderCache_RandomLevel (ecx the cache: pairs left +8, bits +0xc): eax the level
-DECOMP_FUNC(00093C30) {
-    ctx.eax = decomp::nglSkipList_RandomLevel(ctx.ecx + 0xC, ctx.ecx + 8);
-    decomp::ReturnCdecl(ctx);
-}
-
 // cdSimpleAlpha_ClampDebugPulse: xmm0 the fourth, xmm1 0, xmm2 the first, xmm5 the second, xmm4 the third, xmm3 the
 // fourth as it was
 DECOMP_FUNC(00049C30) {
@@ -2184,64 +2117,6 @@ void cdDebug_GetSortInfo(uint32_t self, uint32_t out, uint32_t& eax, uint32_t& e
     }
 }
 
-// cdSimpleAlpha_PulseColor: a colour (ecx) pulsed by a sine (the time in xmm1, times the rate and 0x0083edac, through
-// the game's SSE sine polynomial): p = (sin + 1) / 2; the rgb blended toward white by 1 - v (v from `rgb_lo` to
-// `rgb_hi` by p, clamped to 0..1) and the alpha scaled by w (from `a_lo` to `a_hi`, clamped), into `out` (eax)
-void cdSimpleAlpha_PulseColor(uint32_t out, uint32_t color, float time, float rgb_lo, float rgb_hi, float a_lo,
-                              float a_hi, float rate) {
-    auto c = [](uint32_t a) { return title_global<float>(a); };
-    auto bits = [](uint32_t a) { return title_global<uint32_t>(a); };
-    float x = time * rate;
-    x = x * c(0x0083EDAC);
-    // the sine polynomial, lane 0
-    const uint32_t mask = bits(0x007B4A10);
-    float y = std::bit_cast<float>(mask ^ (Bits(x) & ~mask));
-    y = y * c(0x007B4B40);
-    float r = y - c(0x00898220);
-    r = r + c(0x00898220);
-    r = r - y;
-    r = r - c(0x007B4B50);
-    float t = std::bit_cast<float>(Bits(r) & ~mask);
-    t = t - c(0x007B4B60);
-    const float t2 = t * t;
-    const float t4 = t2 * t2;
-    const float t3 = t * t2;
-    const float t5 = t * t4;
-    float s = t5 * t4;
-    s = s * c(0x007B4BB0);
-    float u = t3 * t4;
-    u = u * c(0x007B4BA0);
-    s = s + u;
-    u = t5 * c(0x007B4B90);
-    s = s + u;
-    u = t3 * c(0x007B4B80);
-    s = s + u;
-    u = t * c(0x007B4B70);
-    s = s + u;
-    const float one = c(0x007B4C68);
-    float p = s + one;
-    p = p * c(0x0083EB24);
-    auto blend = [&](float lo, float hi) {
-        float v = hi - lo;
-        v = v * p;
-        v = v + lo;
-        if (0.0f > v) v = 0.0f;
-        else if (v > one) v = one;
-        return v;
-    };
-    const float v = blend(rgb_lo, rgb_hi);
-    const float inv = one - v;
-    float rgb[3];
-    for (int i = 0; i < 3; i++) {
-        const float m = v * at<float>(color, i * 4);
-        rgb[i] = m + inv;
-    }
-    const float w = blend(a_lo, a_hi);
-    const float a = w * at<float>(color, 0xC);
-    for (int i = 0; i < 3; i++) at<float>(out, i * 4) = rgb[i];
-    at<float>(out, 0xC) = a;
-}
-
 // cdOcean_LoadWaveSet: the wave set (eax, 0xd0 bytes each from 0x901b30) copied into the ocean's live parameters:
 // each word of the set to its own global (the game's table of 47 moves, in its order)
 void cdOcean_LoadWaveSet(uint32_t index) {
@@ -2272,14 +2147,6 @@ DECOMP_FUNC(0004D560) {
 DECOMP_FUNC(00046BB0) {
     decomp::cdDebug_GetSortInfo(ctx.ecx, decomp::Arg(ctx, 0), ctx.eax, ctx.ecx, ctx.edx);
     ctx.esp += 4 + 4;
-}
-
-// cdSimpleAlpha_PulseColor (eax the out, ecx the colour, xmm1 the time; rgb_lo, rgb_hi, a_lo, a_hi, rate; cdecl)
-DECOMP_FUNC(00049CD0) {
-    using decomp::ArgF;
-    decomp::cdSimpleAlpha_PulseColor(ctx.eax, ctx.ecx, ctx.xmm[1].f[0], ArgF(ctx, 0), ArgF(ctx, 1), ArgF(ctx, 2),
-                                     ArgF(ctx, 3), ArgF(ctx, 4));
-    decomp::ReturnCdecl(ctx);
 }
 
 // cdOcean_LoadWaveSet (eax the set): eax the set's address, xmm0 its last word

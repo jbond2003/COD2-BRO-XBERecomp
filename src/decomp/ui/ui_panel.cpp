@@ -91,12 +91,6 @@ struct Depth {
 uint32_t Panel_Draw(uint32_t panel);
 }  // namespace
 
-// the panel in esi
-DECOMP_FUNC(00310010) {
-    ctx.eax = decomp::Panel_Draw(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
 // ---- from fe_panels.cpp ----
 // Front-end panels and texts, decompiled: a panel file's elements loaded into a new panel, a panel's text element made
 // from the file, a text made and measured, texts and pictures copied, a text's lines made, and the bonus screens' item

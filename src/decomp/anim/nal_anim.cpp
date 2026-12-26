@@ -31,33 +31,6 @@ uint32_t AnimScript_FixupOffset(uint32_t slot, uint32_t& edx) {
     return p;
 }
 
-// a script reference (ecx) cleared to none; this in eax
-uint32_t AnimScriptRef_Construct(uint32_t self) {
-    CallRegs(kSetRef, {{&X86Context::ecx, self}, {&X86Context::esi, self}}, {0});
-    return self;
-}
-
-// Anim_CreateClipState: a clip's state object (0x10 bytes, NAL_AnimState_Init with the clip), allocated in the
-// client's memory context (index, -1 for the current one); the state, or 0
-uint32_t Anim_CreateClipState(uint32_t context, uint32_t clip) {
-    uint8_t saved = 0;
-    if (context != 0xFFFFFFFFu) {
-        saved = title_global<uint8_t>(0x0095F5D0);
-        const uint32_t stack = title_global<uint32_t>(0x0095F638);
-        title_global<uint8_t>(0x0095F5D1) = 0;
-        title_global<uint8_t>(0x0095F5D0) = 1;
-        CallRegs(0x0028F6C0, {{&X86Context::esi, stack}, {&X86Context::edi, context}}, {});
-    }
-    const uint32_t p = Call(kAlloc, {0x10, 4, 0});
-    const uint32_t state = p != 0 ? CallRegs(0x00087AD0, {{&X86Context::ecx, p}}, {clip, 0}) : 0;
-    if (context != 0xFFFFFFFFu) {
-        const uint32_t stack = title_global<uint32_t>(0x0095F638);
-        title_global<uint8_t>(0x0095F5D1) = 0;
-        title_global<uint8_t>(0x0095F5D0) = saved;
-        CallRegs(0x0028C690, {{&X86Context::edx, stack}, {&X86Context::edi, context}}, {});
-    }
-    return state;
-}
 }  // namespace
 
 // the slot on the stack, popped by the callee
@@ -67,18 +40,6 @@ DECOMP_FUNC(0001DB70) {
     ctx.eax = decomp::AnimScript_FixupOffset(ctx.ecx, edx);
     ctx.edx = edx;
     ctx.esp += 8;
-}
-
-// this in ecx
-DECOMP_FUNC(0001DC00) {
-    ctx.eax = decomp::AnimScriptRef_Construct(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the memory context in eax, the clip on the stack
-DECOMP_FUNC(0001DB80) {
-    ctx.eax = decomp::Anim_CreateClipState(ctx.eax, decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
 }
 
 // ---- from core_regs.cpp ----
@@ -273,16 +234,8 @@ uint32_t Virtual(uint32_t obj, uint32_t offset, std::initializer_list<uint32_t> 
 // NAL_FindClip: the clip manager's (0x00909830) lookup of name
 uint32_t NAL_FindClip(uint32_t name) { return Virtual(title_global<uint32_t>(0x00909830), 0x08, {name}); }
 
-// NAL_FindSkeleton: the skeleton manager's (0x00909838) lookup of name
-uint32_t NAL_FindSkeleton(uint32_t name) { return Virtual(title_global<uint32_t>(0x00909838), 0x08, {name}); }
-
 // NAL_PtrField4: p's +4, or 0 without p
 uint32_t NAL_PtrField4(uint32_t p) { return p != 0 ? at<uint32_t>(p, 4) : 0; }
-
-// NAL_AnimFile_Release, NAL_Manager828_Release, NAL_Skeleton_Release: the item handed back to its manager
-uint32_t NAL_ManagerRelease(uint32_t manager_global, uint32_t item) {
-    return Virtual(title_global<uint32_t>(manager_global), 0x20, {item, 0, 0});
-}
 
 // NAL_GenericAnim_DestroyState: a state (if any) destroyed (NAL_AnimState_Destroy) and freed; eax is the free's
 // result then, untouched otherwise
@@ -344,25 +297,6 @@ uint32_t NAL_GenericAnim_GetRootTransform(uint32_t self, uint32_t state, uint32_
     return offset;
 }
 
-// NAL_ClipSetPlayer_Create: a clip set player (0x20 bytes) for the owner (ecx), NAL_ClipSetPlayer_Init with a and b;
-// the player, or 0
-uint32_t NAL_ClipSetPlayer_Create(uint32_t owner, uint32_t a, uint32_t b) {
-    const uint32_t p = Call(kAlloc, {0x20, 4, 0});
-    if (p == 0) return 0;
-    return CallRegs(0x0008F0D0, {{&X86Context::ecx, p}, {&X86Context::eax, p}}, {owner, a, b});
-}
-
-// NAL_BlockCache_FreeAll: each block of the cache's (ecx) list (+8, linked at +8) unlinked and handed to its
-// allocator's (+0) free virtual with its size (+0xc)
-void NAL_BlockCache_FreeAll(uint32_t self) {
-    while (at<uint32_t>(self, 0x08) != 0) {
-        const uint32_t block = at<uint32_t>(self, 0x08);
-        at<uint32_t>(self, 0x08) = at<uint32_t>(block, 0x08);
-        const uint32_t size = at<uint32_t>(block, 0x0C);
-        VirtualEax(at<uint32_t>(self, 0), 0x08, block, {block, size});
-    }
-}
-
 // NAL_AnimPlayer_AddBinding: a binding (0x10 bytes: a, b, then two zeros) appended to the player's (ecx) list
 // (+8 first, +0xc last, linked at +0xc); the binding
 uint32_t NAL_AnimPlayer_AddBinding(uint32_t self, uint32_t a, uint32_t b) {
@@ -380,16 +314,6 @@ uint32_t NAL_AnimPlayer_AddBinding(uint32_t self, uint32_t a, uint32_t b) {
         at<uint32_t>(self, 0x0C) = p;
     }
     return p;
-}
-
-// NAL_GroupedAnimFile_ForEachClip: each clip of each group of the file (groups at +0x34 linked at +0, clips at the
-// group's +8 linked at +4) given its third virtual; eax is the last one's result, the file without any
-uint32_t NAL_GroupedAnimFile_ForEachClip(uint32_t file) {
-    uint32_t eax = file;
-    for (uint32_t group = at<uint32_t>(file, 0x34); group != 0; group = at<uint32_t>(group, 0))
-        for (uint32_t clip = at<uint32_t>(group, 0x08); clip != 0; clip = at<uint32_t>(clip, 0x04))
-            eax = VirtualEax(clip, 0x08, eax, {});
-    return eax;
 }
 
 // NAL_AnimPlayer_Dtor: the player's (ecx) vtable set; each binding (+8, linked at +0xc) unlinked, its anim (+0)
@@ -810,54 +734,6 @@ void NAL_BlockCache_Extend(uint32_t cache, uint32_t block, uint32_t frames, uint
     }
 }
 
-// NAL_StreamedAnim_RequestNext: the anim's (ecx) next read: when the pending one (+0x6c, -1 for none) is done
-// (0x000c9db0 not 4) the position (+0x5c) moves on by its length (+0x68) and the buffer (+0x79) flips; while the
-// buffers are not both in use (+0x78), the next read (0x000caed0 on the file +0x28) of the remaining length
-// (+0x44 less the header +0x3c) into the other buffer (+0x48 table), from the start again when the anim loops
-// (its clip's +4 flag 2). eax as the game leaves it
-uint32_t NAL_StreamedAnim_RequestNext(uint32_t self) {
-    uint32_t eax = at<uint32_t>(self, 0x6C);
-    uint8_t buffer;
-    if (eax == 0xFFFFFFFFu) {
-        buffer = at<uint8_t>(self, 0x79);
-        if (buffer == at<uint8_t>(self, 0x78)) return eax;
-        eax = at<uint32_t>(self, 0x5C);
-    } else {
-        eax = Call(0x000C9DB0, {eax});
-        if (eax == 4) return eax;
-        const uint32_t position = at<uint32_t>(self, 0x5C) + at<uint32_t>(self, 0x68);
-        at<uint32_t>(self, 0x5C) = position;
-        eax = position;
-        buffer = at<uint8_t>(self, 0x79) ^ 1;
-        const uint8_t in_use = at<uint8_t>(self, 0x78);
-        at<uint32_t>(self, 0x6C) = 0xFFFFFFFFu;
-        at<uint8_t>(self, 0x79) = buffer;
-        if (buffer == in_use) return eax;
-    }
-    uint32_t position, length;
-    if (int32_t(eax) < int32_t(at<uint32_t>(self, 0x70))) {
-        at<uint32_t>(self, buffer * 4u + 0x50) = eax - at<uint32_t>(self, 0x3C);
-        const uint32_t header = at<uint32_t>(self, 0x3C);
-        length = at<uint32_t>(self, 0x44) - header;
-        at<uint32_t>(self, 0x68) = length;
-        const uint32_t dst = at<uint32_t>(self, at<uint8_t>(self, 0x79) * 4u + 0x48) + header;
-        position = at<uint32_t>(self, 0x58) + at<uint32_t>(self, 0x5C);
-        eax = Call(0x000CAED0, {at<uint32_t>(self, 0x28), position, dst, length});
-    } else {
-        eax = at<uint32_t>(self, 0x04);
-        if ((at<uint8_t>(eax, 0x04) & 2) == 0) return eax;
-        at<uint32_t>(self, 0x5C) = 0;
-        at<uint32_t>(self, buffer * 4u + 0x50) = 0;
-        length = at<uint32_t>(self, 0x44);
-        at<uint32_t>(self, 0x68) = length;
-        const uint32_t dst = at<uint32_t>(self, at<uint8_t>(self, 0x79) * 4u + 0x48);
-        position = at<uint32_t>(self, 0x58);
-        eax = Call(0x000CAED0, {at<uint32_t>(self, 0x28), position, dst, length});
-    }
-    at<uint32_t>(self, 0x6C) = eax;
-    return eax;
-}
-
 // NAL_AnimFile_Fixup: the file's skeletons (+0xc of them, names of 0x20 bytes from +0x48) looked up in the
 // skeleton manager (0x00909838) into a temporary table; then each clip (+0x34, offsets from the file, linked at +4)
 // made a pointer, given its skeleton (+0x30 from its index +0x28) and the vtable of the skeleton's type (0x00093f10
@@ -892,42 +768,6 @@ uint32_t NAL_AnimFile_Fixup(uint32_t file) {
     const uint32_t flags = at<uint32_t>(file, 0x04) | 8;
     at<uint32_t>(file, 0x04) = flags;
     return (flags & ~0xFFu) | 1;
-}
-
-// NAL_ClipSetPlayer_Init: the player (ecx) for the grouped file's (first argument) first group (+0x34): a binding
-// (0x10 bytes: the anim, the clip, two zeros) for each clip (the group's +8, then NAL_PtrField4) the filter (second
-// argument, cdecl: file, the clip's name +8, the context third argument) gives an anim for. The player
-uint32_t NAL_ClipSetPlayer_Init(uint32_t self, uint32_t file, uint32_t filter, uint32_t context) {
-    at<uint32_t>(self, 0x18) = 0;
-    at<uint32_t>(self, 0x04) = file;
-    at<uint32_t>(self, 0x08) = 0;
-    at<uint32_t>(self, 0x0C) = 0;
-    at<float>(self, 0x10) = 0.0f;
-    at<float>(self, 0x14) = 0.0f;
-    at<uint32_t>(self, 0x00) = 0x007C4160;
-    for (int i = 0; i < 4; i++) t_ctx->xmm[0].u[i] = 0;
-    const uint32_t group = at<uint32_t>(file, 0x34);
-    at<uint32_t>(self, 0x1C) = group;
-    at<uint32_t>(self, 0x18) = group;
-    for (uint32_t clip = at<uint32_t>(group, 0x08); clip != 0;) {
-        const uint32_t anim =
-            CallRegs(filter, {{&X86Context::eax, context}, {&X86Context::ecx, file}}, {file, clip + 0x08, context});
-        uint32_t eax = anim;
-        if (anim != 0) {
-            const uint32_t p = Call(kAlloc, {0x10, 4, 0});
-            at<uint32_t>(p, 0x00) = anim;
-            at<uint32_t>(p, 0x04) = clip;
-            at<uint32_t>(p, 0x08) = 0;
-            at<uint32_t>(p, 0x0C) = 0;
-            const uint32_t last = at<uint32_t>(self, 0x0C);
-            if (last != 0) at<uint32_t>(last, 0x0C) = p;
-            else at<uint32_t>(self, 0x08) = p;
-            at<uint32_t>(self, 0x0C) = p;
-            eax = p;
-        }
-        clip = CallRegs(0x0008D9A0, {{&X86Context::eax, eax}}, {clip});
-    }
-    return self;
 }
 
 // the managers' ForEachPass (NalManagerKey8 0x25230, AnimManager 0x25750): for each pass 1..passes, every item of
@@ -992,46 +832,6 @@ uint32_t NAL_StreamedAnim_Setup(uint32_t self) {
     }
     at<uint32_t>(self, 0x1C) = 6;
     return eax;
-}
-
-// NAL_GroupedAnimFile_Fixup: the grouped file's skeletons (+0xc names of 0x20 bytes from +0x50) looked up into a
-// temporary table; each group (+0x34, offsets from the file, linked at +0) and each of its clips (+8, linked at +4)
-// made pointers, the clips given their skeleton (+0x30 from +0x28) and its type's vtable (as NAL_AnimFile_Fixup)
-// and set up (their +0xc and +4 virtuals). 1 in al
-uint32_t NAL_GroupedAnimFile_Fixup(uint32_t file) {
-    uint32_t name = file + 0x50;
-    const uint32_t skeletons = Call(kAlloc, {at<uint32_t>(file, 0x0C) << 2, 4, 0});
-    for (int32_t i = 0; i < int32_t(at<uint32_t>(file, 0x0C)); i++, name += 0x20)
-        at<uint32_t>(skeletons, uint32_t(i) * 4) = Virtual(title_global<uint32_t>(0x00909838), 0x08, {name});
-    const uint32_t first = at<uint32_t>(file, 0x34);
-    if (first != 0) {
-        uint32_t group = first + file;
-        at<uint32_t>(file, 0x34) = group;
-        while (group != 0) {
-            const uint32_t next_group = at<uint32_t>(group, 0);
-            if (next_group != 0) at<uint32_t>(group, 0) = next_group + group;
-            const uint32_t clips = at<uint32_t>(group, 0x08);
-            if (clips != 0) {
-                uint32_t clip = clips + group;
-                at<uint32_t>(group, 0x08) = clip;
-                while (clip != 0) {
-                    const uint32_t next = at<uint32_t>(clip, 0x04);
-                    if (next != 0) at<uint32_t>(clip, 0x04) = next + clip;
-                    const uint32_t skel = at<uint32_t>(skeletons, at<uint32_t>(clip, 0x28) * 4);
-                    at<uint32_t>(clip, 0x30) = skel;
-                    const uint32_t type = CallRegs(0x00093F10, {{&X86Context::ecx, 0x00903FE0}, {&X86Context::eax, skel + 0x28}},
-                                                   {skel + 0x28});
-                    at<uint32_t>(clip, 0) = at<uint32_t>(at<uint32_t>(type, 0x20), 0x28);
-                    const uint32_t eax = Virtual(clip, 0x0C, {});
-                    VirtualEax(clip, 0x04, eax, {});
-                    clip = at<uint32_t>(clip, 0x04);
-                }
-            }
-            group = at<uint32_t>(group, 0);
-        }
-    }
-    const uint32_t eax = Call(kFreeAligned, {skeletons});
-    return (eax & ~0xFFu) | 1;
 }
 
 // NAL_BlockCache_Alloc: a block for the clip's frames (first argument: count, frame size table at +4) from the
@@ -1374,137 +1174,6 @@ uint32_t NAL_AnimTrack_DecodeBlock(uint32_t self, uint32_t frame, uint32_t block
     t_ctx->ecx = block;
     t_ctx->edx = piece + 0x10;
     return first;
-}
-
-// NAL_ClipSetPlayer_Update: the player (ecx) advanced by dt (the argument): unless its file (+4) loops (flags +4 bit
-// 1) and the time (+0x10) is past the file's end (+0x3c), the clip time (+0x14) grows by dt; while it reaches the
-// current clip's (+0x18 group's +8) length (+0x38) the bindings (+8, linked at +0xc; a state made by the anim's
-// first virtual when missing) are played to the clip's end through the anim's second virtual (state, to, from,
-// time, the previous time; fractions of the length, to at most 1), the time moved on, and the next group taken
-// (+0, or the first +0x1c when looping; none ends the loop) with the bindings rebound to its clips (states deleted);
-// then the rest of dt played the same way. The dt slot ends as the last scale; xmm0-xmm4 and eax as the game leaves
-// them
-uint32_t NAL_ClipSetPlayer_Update(uint32_t self, uint32_t dt_slot) {
-    auto& x = t_ctx->xmm;
-    auto ld = [&](int r, float v) {
-        x[r].f[0] = v;
-        x[r].u[1] = x[r].u[2] = x[r].u[3] = 0;
-    };
-    auto add = [&](int r, float v) { const float a = x[r].f[0] + v; x[r].f[0] = a; };
-    auto sub = [&](int r, float v) { const float a = x[r].f[0] - v; x[r].f[0] = a; };
-    auto mul = [&](int r, float v) { const float a = x[r].f[0] * v; x[r].f[0] = a; };
-    auto div = [&](int r, float v) { const float a = x[r].f[0] / v; x[r].f[0] = a; };
-    const float one = g(0x0083EB20);
-    const uint32_t file = at<uint32_t>(self, 0x04);
-    uint32_t eax = file;
-    if (((at<uint32_t>(file, 0x04) >> 1) & 1) == 0) {
-        ld(0, at<float>(self, 0x10));
-        if (x[0].f[0] >= at<float>(file, 0x3C)) return eax;
-    }
-    ld(0, at<float>(self, 0x10));
-    uint32_t prev_time = x[0].u[0];
-    ld(0, at<float>(self, 0x14));
-    uint32_t from = x[0].u[0];
-    add(0, at<float>(dt_slot, 0));
-    at<float>(self, 0x14) = x[0].f[0];
-    eax = at<uint32_t>(at<uint32_t>(self, 0x18), 0x08);
-    ld(2, at<float>(eax, 0x38));
-    uint32_t length = x[2].u[0];
-    bool again = x[0].f[0] >= x[2].f[0];
-    if (!again) ld(3, one);
-    while (again) {
-        ld(4, std::bit_cast<float>(from));
-        ld(1, at<float>(dt_slot, 0));
-        ld(3, one);
-        x[0] = x[2];
-        sub(0, x[4].f[0]);
-        sub(1, x[0].f[0]);
-        at<float>(dt_slot, 0) = x[1].f[0];
-        ld(1, at<float>(self, 0x10));
-        add(1, x[0].f[0]);
-        at<float>(self, 0x10) = x[1].f[0];
-        x[0] = x[3];
-        div(0, x[2].f[0]);
-        x[1] = x[0];
-        mul(1, at<float>(self, 0x14));
-        const uint32_t to = x[1].f[0] > x[3].f[0] ? x[3].u[0] : x[1].u[0];
-        uint32_t binding = at<uint32_t>(self, 0x08);
-        if (binding != 0) {
-            mul(0, x[4].f[0]);
-            const uint32_t scaled = x[0].u[0];
-            do {
-                if (at<uint32_t>(binding, 0x08) == 0) {
-                    const uint32_t clip = at<uint32_t>(binding, 0x04);
-                    at<uint32_t>(binding, 0x08) = VirtualEax(at<uint32_t>(binding, 0), 0x00, clip, {clip});
-                }
-                const uint32_t state = at<uint32_t>(binding, 0x08);
-                eax = VirtualEax(at<uint32_t>(binding, 0), 0x04, state,
-                                 {state, to, scaled, at<uint32_t>(self, 0x10), prev_time});
-                binding = at<uint32_t>(binding, 0x0C);
-            } while (binding != 0);
-            ld(3, one);
-            ld(2, std::bit_cast<float>(length));
-        }
-        const uint32_t group = at<uint32_t>(self, 0x18);
-        eax = group;
-        uint32_t next;
-        if (at<uint32_t>(group, 0) != 0) {
-            ld(0, at<float>(self, 0x14));
-            sub(0, x[2].f[0]);
-            at<float>(self, 0x14) = x[0].f[0];
-            next = at<uint32_t>(group, 0);
-        } else {
-            eax = at<uint32_t>(at<uint32_t>(self, 0x04), 0x04) >> 1;
-            if ((eax & 1) == 0) break;
-            ld(0, at<float>(self, 0x14));
-            next = at<uint32_t>(self, 0x1C);
-            sub(0, x[2].f[0]);
-            at<float>(self, 0x14) = x[0].f[0];
-        }
-        binding = at<uint32_t>(self, 0x08);
-        x[0] = {};
-        at<uint32_t>(self, 0x18) = next;
-        uint32_t clip = at<uint32_t>(next, 0x08);
-        from = 0;
-        if (binding != 0) {
-            do {
-                const uint32_t state = at<uint32_t>(binding, 0x08);
-                if (state != 0) eax = Virtual(state, 0x00, {1});
-                at<uint32_t>(binding, 0x04) = clip;
-                at<uint32_t>(binding, 0x08) = 0;
-                eax = Call(0x0008D9A0, {clip});
-                clip = eax;
-                binding = at<uint32_t>(binding, 0x0C);
-            } while (binding != 0);
-            ld(3, one);
-        }
-        ld(1, at<float>(self, 0x10));
-        ld(0, at<float>(at<uint32_t>(at<uint32_t>(self, 0x18), 0x08), 0x38));
-        prev_time = x[1].u[0];
-        ld(1, at<float>(self, 0x14));
-        length = x[0].u[0];
-        x[2] = x[0];
-        again = x[1].f[0] >= x[0].f[0];
-    }
-    ld(0, at<float>(self, 0x10));
-    uint32_t binding = at<uint32_t>(self, 0x08);
-    add(0, at<float>(dt_slot, 0));
-    at<float>(self, 0x10) = x[0].f[0];
-    if (binding == 0) return eax;
-    div(3, x[2].f[0]);
-    at<float>(dt_slot, 0) = x[3].f[0];
-    mul(3, std::bit_cast<float>(from));
-    const uint32_t scaled = x[3].u[0];
-    do {
-        if (at<uint32_t>(binding, 0x08) == 0)
-            at<uint32_t>(binding, 0x08) = Virtual(at<uint32_t>(binding, 0), 0x00, {at<uint32_t>(binding, 0x04)});
-        ld(0, at<float>(dt_slot, 0));
-        mul(0, at<float>(self, 0x14));
-        eax = Virtual(at<uint32_t>(binding, 0), 0x04,
-                      {at<uint32_t>(binding, 0x08), x[0].u[0], scaled, at<uint32_t>(self, 0x10), prev_time});
-        binding = at<uint32_t>(binding, 0x0C);
-    } while (binding != 0);
-    return eax;
 }
 
 // NAL_AnimTrack_Construct: the track (ecx) of the clip (first argument) for the skeleton type (second; 0: the
@@ -1950,33 +1619,9 @@ DECOMP_FUNC(0008D950) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the name on the stack
-DECOMP_FUNC(0008E0D0) {
-    ctx.eax = decomp::NAL_FindSkeleton(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
 // p on the stack
 DECOMP_FUNC(0008D9A0) {
     ctx.eax = decomp::NAL_PtrField4(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-// NAL_AnimFile_Release: the file on the stack
-DECOMP_FUNC(0008DCB0) {
-    ctx.eax = decomp::NAL_ManagerRelease(0x0090982C, decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-// NAL_Manager828_Release: the item on the stack
-DECOMP_FUNC(0008E060) {
-    ctx.eax = decomp::NAL_ManagerRelease(0x00909828, decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-// NAL_Skeleton_Release: the skeleton on the stack
-DECOMP_FUNC(0008E2C0) {
-    ctx.eax = decomp::NAL_ManagerRelease(0x00909838, decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -1989,12 +1634,6 @@ DECOMP_FUNC(0007BD20) {
 // NAL_AnimTrack_DeletingDtor: this in ecx, the flags popped by the callee
 DECOMP_FUNC(0008B480) {
     ctx.eax = decomp::NAL_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), 0x00087420);
-    ctx.esp += 8;
-}
-
-// NAL_AnimPlayer_DeletingDtor: this in ecx, the flags popped by the callee
-DECOMP_FUNC(0008E330) {
-    ctx.eax = decomp::NAL_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), 0x0008ED50);
     ctx.esp += 8;
 }
 
@@ -2016,11 +1655,6 @@ DECOMP_FUNC(00086CB0) {
     ctx.esp += 8;
 }
 
-DECOMP_FUNC(0008ED30) {
-    decomp::NAL_InitRegisteredTypes(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 // this in ecx
 DECOMP_FUNC(0008B4D0) {
     ctx.eax = decomp::NAL_ChannelClass_Register(ctx.ecx);
@@ -2032,38 +1666,6 @@ DECOMP_FUNC(00086D30) {
     ctx.eax = decomp::NAL_GenericAnim_GetRootTransform(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     ctx.ecx = 0;
     ctx.esp += 12;
-}
-
-// the owner in ecx, a and b popped by the callee
-DECOMP_FUNC(0008EE40) {
-    ctx.eax = decomp::NAL_ClipSetPlayer_Create(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    ctx.esp += 12;
-}
-
-// this in ecx
-DECOMP_FUNC(0008F170) {
-    decomp::NAL_BlockCache_FreeAll(ctx.ecx);
-    ctx.eax = 0;
-    decomp::ReturnCdecl(ctx);
-}
-
-// this in ecx, a and b popped by the callee
-DECOMP_FUNC(0008EDA0) {
-    ctx.eax = decomp::NAL_AnimPlayer_AddBinding(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    ctx.esp += 12;
-}
-
-// the file on the stack
-DECOMP_FUNC(0008DE20) {
-    ctx.eax = decomp::NAL_GroupedAnimFile_ForEachClip(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-// this in ecx
-DECOMP_FUNC(0008ED50) {
-    decomp::NAL_AnimPlayer_Dtor(ctx.ecx);
-    ctx.eax = 0;
-    decomp::ReturnCdecl(ctx);
 }
 
 // this in ecx, src popped by the callee
@@ -2165,12 +1767,6 @@ DECOMP_FUNC(0008F380) {
     ctx.esp += 4 + 0x10;
 }
 
-// this in ecx
-DECOMP_FUNC(0008E560) {
-    ctx.eax = decomp::NAL_StreamedAnim_RequestNext(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the file on the stack
 DECOMP_FUNC(0008D9B0) {
     ctx.eax = decomp::NAL_AnimFile_Fixup(decomp::Arg(ctx, 0));
@@ -2197,12 +1793,6 @@ DECOMP_FUNC(00087CB0) {
     ctx.esp += 12;
 }
 
-// this in ecx, the file, the filter and the context popped by the callee; this in eax
-DECOMP_FUNC(0008F0D0) {
-    ctx.eax = decomp::NAL_ClipSetPlayer_Init(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
-    ctx.esp += 4 + 0x0C;
-}
-
 // NalManagerKey8_ForEachPass: this in ecx, notify, the context and the passes popped by the callee
 DECOMP_FUNC(00025230) {
     ctx.eax = decomp::ForEachPass(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp + 12);
@@ -2218,12 +1808,6 @@ DECOMP_FUNC(00025750) {
 // this in ecx
 DECOMP_FUNC(0008E480) {
     ctx.eax = decomp::NAL_StreamedAnim_Setup(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the file on the stack
-DECOMP_FUNC(0008DD40) {
-    ctx.eax = decomp::NAL_GroupedAnimFile_Fixup(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -2293,12 +1877,6 @@ DECOMP_FUNC(000874B0) {
     ctx.esp = ret + 4 + 8;
 }
 
-// the player in ecx, dt popped by the callee (its slot reused)
-DECOMP_FUNC(0008EE80) {
-    ctx.eax = decomp::NAL_ClipSetPlayer_Update(ctx.ecx, ctx.esp + 4);
-    ctx.esp += 4 + 4;
-}
-
 // the track in ecx, the clip and the skeleton type popped by the callee (their slots reused)
 DECOMP_FUNC(00087DD0) {
     ctx.eax = decomp::NAL_AnimTrack_Construct(ctx.ecx, ctx.esp + 4);
@@ -2325,34 +1903,8 @@ namespace {
 void ClearUpper(int r) { t_ctx->xmm[r].u[1] = t_ctx->xmm[r].u[2] = t_ctx->xmm[r].u[3] = 0; }
 }  // namespace
 
-// NAL_Packed16EntropyIKSpin_Blend: count (first argument) channels of 0x50 bytes blended by
-// NAL_Packed16EntropyIKSpin_Lerp (eax the fourth argument's, ecx the third's, then the second's, t and 1 - t), the
-// three cursors moving together; the count's slot counts down. eax as the game leaves it
-uint32_t NAL_Packed16EntropyIKSpin_Blend(uint32_t args) {
-    auto& x = t_ctx->xmm;
-    uint32_t eax = at<uint32_t>(args, 0);
-    x[0].f[0] = g(0x0083EB20);
-    ClearUpper(0);
-    const float rest = x[0].f[0] - at<float>(args, 0x10);
-    x[0].f[0] = rest;
-    if (int32_t(eax) <= 0) return eax;
-    uint32_t a = at<uint32_t>(args, 4), b = at<uint32_t>(args, 8), c = at<uint32_t>(args, 0x0C);
-    const uint32_t t = at<uint32_t>(args, 0x10);
-    do {
-        CallRegs(0x0008CC40, {{&X86Context::eax, c}, {&X86Context::ecx, b}}, {a, t, Bits(rest)});
-        a += 0x50, b += 0x50, c += 0x50;
-        eax = at<uint32_t>(args, 0) - 1;
-        at<uint32_t>(args, 0) = eax;
-    } while (eax != 0);
-    return eax;
-}
 }  // namespace
 
-// five arguments popped by the callee (the count's slot reused)
-DECOMP_FUNC(0008D1E0) {
-    ctx.eax = decomp::NAL_Packed16EntropyIKSpin_Blend(ctx.esp + 4);
-    ctx.esp += 4 + 0x14;
-}
 namespace decomp {
 
 // the byte channel blends (stdcall: count, dst, a, b, t or &weights; `esp` the entry esp): count bytes a * (1 - t)

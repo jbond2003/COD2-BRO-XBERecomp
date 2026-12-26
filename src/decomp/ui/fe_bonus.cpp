@@ -221,25 +221,7 @@ uint32_t CallPanelDraw(uint32_t panel) {
 }
 }  // namespace
 
-// the bonus characters: the panel, the objects +0x38, +0x68, +0x6c, +0x70, the quad +0x80 listed, the items
-uint32_t BonusCharactersMenu_Draw(uint32_t menu, uint32_t eax) {
-    {
-        Depth depth(8);
-        if (const uint32_t panel = at<uint32_t>(menu, 0x34)) eax = CallPanelDraw(panel);
-        for (uint32_t off : {0x38u, 0x68u, 0x6Cu, 0x70u}) {
-            eax = at<uint32_t>(menu, off);
-            if (eax) eax = (off == 0x38 || off == 0x6C) ? Method_fe_draw(eax, 0x3C) : MethodEdx(eax, 0x3C, eax);
-        }
-        eax = CallEax(kListAddQuad, menu + 0x80, {menu + 0x80});
-    }
-    return UIMenu_Draw(menu, eax);
-}
 }  // namespace
-
-DECOMP_FUNC(0031D820) {
-    ctx.eax = decomp::BonusCharactersMenu_Draw(ctx.ecx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from fe_input.cpp ----
 // The front end's menus answering the pad: up, down, left, right, A and back on the bonus, special, gameplay,
@@ -423,8 +405,6 @@ uint32_t BonusMenu_Back(uint32_t menu, uint32_t flag, bool offset, uint32_t (*re
     return CloseScreen(menu, eax, offset);
 }
 
-// the selection set to the first item again (vtable +0x88 with 0, 1)
-uint32_t SelectFirst(uint32_t menu, uint32_t eax) { return MethodEdx_fe_input(menu, 0x88, eax, {0, 1}); }
 }  // namespace
 
 // the bonus vehicles' picture dropped (texture +0x94 cleared, file +0x8c, buffer +0x90)
@@ -514,24 +494,6 @@ uint32_t BonusCharactersMenu_OnLeave(uint32_t menu) {
     return Method_fe_input(menu, 0x88, {0, 1});
 }
 
-// the bonus characters shown again: no picture (file -1, buffer and page 0), the first item selected, at least one
-// character counted as seen, the labels (0x31d880) and the picture loaded, the selection restored
-uint32_t BonusCharactersMenu_RestoreSelection(uint32_t menu) {
-    uint32_t eax;
-    {
-        Pushed esi(t_ctx->esi);
-        at<uint32_t>(menu, 0x74) = 0xFFFFFFFFu;
-        at<uint32_t>(menu, 0x78) = 0;
-        at<uint32_t>(menu, 0x7C) = 0;
-        at<int16_t>(menu, 0x22) = 0;
-        SelectFirst(menu, 0);
-        if (int32_t(title_global<uint32_t>(kCharactersSeen)) < 1) title_global<uint32_t>(kCharactersSeen) = 1;
-        Helper(0x0031D880, menu);
-        eax = Helper(0x0031D5B0, menu);
-    }
-    return CallRegs(kRestoreSelection, {{kEcx, menu}, {kEsi, menu}, {kEax, eax}}, {});
-}
-
 // the bonus vehicles stepped left (2) or right (1)
 uint32_t BonusVehiclesMenu_OnLeft(uint32_t menu, uint32_t eax) { return BonusVehiclesMenu_Step(menu, 2, eax); }
 uint32_t BonusVehiclesMenu_OnRight(uint32_t menu, uint32_t eax) { return BonusVehiclesMenu_Step(menu, 1, eax); }
@@ -561,21 +523,6 @@ uint32_t BonusVehiclesMenu_OnLeave(uint32_t menu) {
     return Helper(0x0031BF70, menu);
 }
 
-// the bonus vehicles shown again: the first item selected, the page (+0x70) 1, no picture, the category label
-// (FE_BonusVehicleCategoryLabel, the menu in esi) and the picture loaded, the selection restored
-uint32_t BonusVehiclesMenu_RestoreSelection(uint32_t menu, uint32_t eax) {
-    {
-        Pushed esi(t_ctx->esi);
-        at<int16_t>(menu, 0x22) = 0;
-        eax = MethodEdx_fe_input(menu, 0x88, at<uint32_t>(menu, 0), {0, 1});
-        at<uint32_t>(menu, 0x70) = 1;
-        at<uint8_t>(menu, 0x88) = 0;
-        eax = HelperEsi(0x0031C5D0, menu, eax);
-        eax = Helper(0x0031BF70, menu);
-    }
-    return CallRegs(kRestoreSelection, {{kEcx, menu}, {kEsi, menu}, {kEax, eax}}, {});
-}
-
 uint32_t BonusWeaponsMenu_OnLeft(uint32_t menu, uint32_t eax) { return BonusWeaponsMenu_Step(menu, 2, eax); }
 uint32_t BonusWeaponsMenu_OnRight(uint32_t menu, uint32_t eax) { return BonusWeaponsMenu_Step(menu, 1, eax); }
 uint32_t BonusWeaponsMenu_OnUp(uint32_t menu, uint32_t eax) { return BonusWeaponsMenu_Move(menu, 0xB0, eax); }
@@ -600,22 +547,6 @@ uint32_t BonusWeaponsMenu_OnLeave(uint32_t menu) {
     at<uint8_t>(menu, 0xAC) = 0;
     FE_BonusWeaponReleaseImage(menu);
     return Helper(0x0031CD50, menu);
-}
-
-// the bonus weapons shown again: the first item selected, the page (+0x84) 1, no picture, the category labels
-// (FE_BonusWeaponCategoryLabel) and the picture loaded, the selection restored
-uint32_t BonusWeaponsMenu_RestoreSelection(uint32_t menu) {
-    uint32_t eax;
-    {
-        Pushed esi(t_ctx->esi);
-        at<int16_t>(menu, 0x22) = 0;
-        eax = Method_fe_input(menu, 0x88, {0, 1});
-        at<uint32_t>(menu, 0x84) = 1;
-        at<uint8_t>(menu, 0xAC) = 0;
-        Helper(0x0031D250, menu);
-        eax = Helper(0x0031CD50, menu);
-    }
-    return CallRegs(kRestoreSelection, {{kEcx, menu}, {kEsi, menu}, {kEax, eax}}, {});
 }
 
 // the bonus concepts stepped right unless a picture is shown: the category's page counts (0x3129e0, eax 1), the
@@ -699,21 +630,6 @@ FE_HANDLER(00013250, BonusConceptsMenu_OnA(ctx.ecx))
 FE_HANDLER(00013200, BonusConceptsMenu_OnBack(ctx.ecx, ctx.eax))
 FE_HANDLER(0031BBC0, BonusConceptsMenu_OnLeave(ctx.ecx))
 
-// shown again: the menu in ecx, no stack argument
-DECOMP_FUNC(0031D980) {
-    ctx.eax = decomp::BonusCharactersMenu_RestoreSelection(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(0031C830) {
-    ctx.eax = decomp::BonusVehiclesMenu_RestoreSelection(ctx.ecx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(0031D570) {
-    ctx.eax = decomp::BonusWeaponsMenu_RestoreSelection(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
 namespace decomp {
 namespace {
 
@@ -839,11 +755,6 @@ DECOMP_FUNC(00012F80) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(00013050) {
-    ctx.eax = decomp::BonusWeaponsMenu_Dtor(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(00330A40) {
     ctx.eax = decomp::BonusConceptsMenu_Dtor(ctx.eax);
     decomp::ReturnCdecl(ctx);
@@ -857,14 +768,6 @@ DECOMP_FUNC(00330B30) {
 DECOMP_FUNC(00330CD0) {
     ctx.eax = decomp::BonusCharactersMenu_Dtor(ctx.eax);
     decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00013020) {
-    const uint32_t menu = ctx.ecx;
-    decomp::BonusMaterialsMenu_Dtor(menu);
-    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
-    ctx.eax = menu;
-    ctx.esp += 4 + 4;
 }
 
 DECOMP_FUNC(00013150) {

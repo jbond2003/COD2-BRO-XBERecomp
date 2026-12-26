@@ -59,11 +59,6 @@ uint32_t Movie_DrawFrame() {
 }
 }  // namespace
 
-DECOMP_FUNC(0030FE00) {
-    ctx.eax = decomp::Movie_DrawFrame();
-    decomp::ReturnCdecl(ctx);
-}
-
 // ---- from lahf_large.cpp ----
 // Larger free functions with ucomiss/fucomip + lahf + test ah + jp compares: the script mover's trajectory setup,
 // the effects system's view, the renderer's scene start, an effects draw, the subtitles, the anim parameter

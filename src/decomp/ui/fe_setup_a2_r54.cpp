@@ -345,40 +345,42 @@ loc_00326C9D:
     CallAt(c, 0x00042C10, 0x00326D48);  // 00326D43 call 0x00042C10
     c.ebx = c.eax;  // 00326D48 mov ebx, eax
     c.esp = c.esp + 0x4u;  // 00326D4A add esp, 0x04
-    if (c.ebx == 0) return Jump(c, 0x00326DAE);  // 00326D4F jz 0x00326DAE
-    c.eax = R32(c.edi);  // 00326D51 mov eax, [edi]
-    c.ecx = c.esp + 0xCu;  // 00326D53 lea ecx, [esp+0x0C]
-    Push(c, c.ecx);  // 00326D57 push ecx
-    c.ecx = c.edi;  // 00326D58 mov ecx, edi
-    CallAt(c, R32(c.eax + 0xB4u), 0x00326D60);  // 00326D5A call [eax+0xB4]
-    c.edx = R32(c.eax);  // 00326D60 mov edx, [eax]
-    c.eax = R32(c.edi);  // 00326D62 mov eax, [edi]
-    Push(c, c.edx);  // 00326D64 push edx
-    c.ecx = c.edi;  // 00326D65 mov ecx, edi
-    CallAt(c, R32(c.eax + 0xA4u), 0x00326D6D);  // 00326D67 call [eax+0xA4]
-    c.edx = R32(c.edi);  // 00326D6D mov edx, [edi]
-    Push(c, c.ecx);  // 00326D6F push ecx
-    FstpF(c, c.esp);  // 00326D70 fstp [esp]
-    Push(c, 0x0u);  // 00326D73 push 0x00
-    Push(c, 0x0u);  // 00326D75 push 0x00
-    c.ecx = c.edi;  // 00326D77 mov ecx, edi
-    CallAt(c, R32(c.edx + 0xCCu), 0x00326D7F);  // 00326D79 call [edx+0xCC]
-    c.eax = R32(c.edi);  // 00326D7F mov eax, [edi]
-    Push(c, c.ecx);  // 00326D81 push ecx
-    c.ecx = c.edi;  // 00326D82 mov ecx, edi
-    FstpF(c, c.esp);  // 00326D84 fstp [esp]
-    CallAt(c, R32(c.eax + 0xC8u), 0x00326D8D);  // 00326D87 call [eax+0xC8]
-    c.edx = R32(c.edi);  // 00326D8D mov edx, [edi]
-    Push(c, c.ecx);  // 00326D8F push ecx
-    c.ecx = c.edi;  // 00326D90 mov ecx, edi
-    FstpF(c, c.esp);  // 00326D92 fstp [esp]
-    CallAt(c, R32(c.edx + 0xB0u), 0x00326D9B);  // 00326D95 call [edx+0xB0]
-    Push(c, c.eax);  // 00326D9B push eax
-    Push(c, c.ebx);  // 00326D9C push ebx
-    c.ecx = 0x40u;  // 00326D9D mov ecx, 0x40
-    c.edx = 0x10u;  // 00326DA2 mov edx, 0x10
-    CallAt(c, 0x00320690, 0x00326DAC);  // 00326DA7 call 0x00320690
-    goto loc_00326DB0;  // 00326DAC jmp 0x00326DB0
+    if (c.ebx != 0) {  // 00326D4F jz 0x00326DAE
+        c.eax = R32(c.edi);  // 00326D51 mov eax, [edi]
+        c.ecx = c.esp + 0xCu;  // 00326D53 lea ecx, [esp+0x0C]
+        Push(c, c.ecx);  // 00326D57 push ecx
+        c.ecx = c.edi;  // 00326D58 mov ecx, edi
+        CallAt(c, R32(c.eax + 0xB4u), 0x00326D60);  // 00326D5A call [eax+0xB4]
+        c.edx = R32(c.eax);  // 00326D60 mov edx, [eax]
+        c.eax = R32(c.edi);  // 00326D62 mov eax, [edi]
+        Push(c, c.edx);  // 00326D64 push edx
+        c.ecx = c.edi;  // 00326D65 mov ecx, edi
+        CallAt(c, R32(c.eax + 0xA4u), 0x00326D6D);  // 00326D67 call [eax+0xA4]
+        c.edx = R32(c.edi);  // 00326D6D mov edx, [edi]
+        Push(c, c.ecx);  // 00326D6F push ecx
+        FstpF(c, c.esp);  // 00326D70 fstp [esp]
+        Push(c, 0x0u);  // 00326D73 push 0x00
+        Push(c, 0x0u);  // 00326D75 push 0x00
+        c.ecx = c.edi;  // 00326D77 mov ecx, edi
+        CallAt(c, R32(c.edx + 0xCCu), 0x00326D7F);  // 00326D79 call [edx+0xCC]
+        c.eax = R32(c.edi);  // 00326D7F mov eax, [edi]
+        Push(c, c.ecx);  // 00326D81 push ecx
+        c.ecx = c.edi;  // 00326D82 mov ecx, edi
+        FstpF(c, c.esp);  // 00326D84 fstp [esp]
+        CallAt(c, R32(c.eax + 0xC8u), 0x00326D8D);  // 00326D87 call [eax+0xC8]
+        c.edx = R32(c.edi);  // 00326D8D mov edx, [edi]
+        Push(c, c.ecx);  // 00326D8F push ecx
+        c.ecx = c.edi;  // 00326D90 mov ecx, edi
+        FstpF(c, c.esp);  // 00326D92 fstp [esp]
+        CallAt(c, R32(c.edx + 0xB0u), 0x00326D9B);  // 00326D95 call [edx+0xB0]
+        Push(c, c.eax);  // 00326D9B push eax
+        Push(c, c.ebx);  // 00326D9C push ebx
+        c.ecx = 0x40u;  // 00326D9D mov ecx, 0x40
+        c.edx = 0x10u;  // 00326DA2 mov edx, 0x10
+        CallAt(c, 0x00320690, 0x00326DAC);  // 00326DA7 call 0x00320690
+        goto loc_00326DB0;  // 00326DAC jmp 0x00326DB0
+    }
+    c.eax = 0u;  // 00326DAE xor eax, eax
 loc_00326DB0:
     W32(c.esi + 0x44u, c.eax);  // 00326DB0 mov [esi+0x44], eax
     c.edx = R32(c.eax);  // 00326DB3 mov edx, [eax]

@@ -22,20 +22,6 @@ uint32_t HudManager_SetComponentColor(uint32_t manager, uint32_t component, int3
     return CallReg(&X86Context::ecx, comp, at<uint32_t>(at<uint32_t>(comp, 0), 0x70), {rgba});
 }
 
-// the tank shells count's frame: while shown (+4) with an element (+8), the "tankshells" ammo (the game's ammo lookup,
-// the interface 0x0095f49c +0x84, for the player 0x0095f8c8, by a script string made of 0x0082dd9c) and, when there
-// is one, its count (+0x798) into +0x10
-void HudCompTankShells_Update(uint32_t self) {
-    if (at<uint8_t>(self, 4) == 0 || at<uint32_t>(self, 8) == 0) return;
-    GuestArray<uint32_t, 1> name({0});
-    CallReg(&X86Context::ecx, name.addr(), 0x0011EB50, {0x0082DD9C});  // ScriptString(text)
-    const uint32_t player = title_global<uint32_t>(0x0095F8C8);
-    const uint32_t ammo = CallReg(&X86Context::ecx, name.addr(), at<uint32_t>(title_global<uint32_t>(0x0095F49C), 0x84),
-                                  {name.addr(), player, 0, 0, 0});
-    CallReg(&X86Context::ecx, name.addr(), 0x0011D640, {});  // ScriptString_Release
-    if (ammo != 0) at<uint8_t>(self, 0x10) = uint8_t(Call(at<uint32_t>(title_global<uint32_t>(0x0095F49C), 0x798), {ammo}));
-}
-
 // a scalar SSE load (movss from memory): the value in lane 0, the other lanes cleared
 static X86Xmm SsLoad(uint32_t va) {
     X86Xmm r;
@@ -314,40 +300,12 @@ uint32_t HudManager_SetLayoutMode(uint32_t self, uint32_t mode) {
     }
 }
 
-// the weapon name text's style (this +0x0c, its virtual +0x3c): white (four 0xff bytes, four times over), font 7,
-// scale 10, the shader 0x0082dde0 and the vectors (0, 0, 0, 1), (0, 0, 0, 1), (0, 1, 1, 0), all in the game's frame
-// below the return address (esp, at entry) since the call takes their addresses. eax: the call's answer
-uint32_t HudCompWeaponName_Setup(uint32_t self, uint32_t esp) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t frame = esp - 0x40;
-    const uint32_t zero = 0, one = title_global<uint32_t>(0x0083EB20);
-    const uint32_t vectors[12] = {zero, zero, zero, one, zero, zero, zero, one, zero, one, one, zero};
-    for (uint32_t i = 0; i < 12; i++) title_global<uint32_t>(frame + 0x10 + i * 4) = vectors[i];
-    for (uint32_t i = 0; i < 16; i++) title_global<uint8_t>(frame + i) = 0xFF;
-    ctx.xmm[0] = X86Xmm{};
-    ctx.xmm[1] = SsLoad(0x0083EB20);
-    const uint32_t text = at<uint32_t>(self, 0x0C);
-    const uint32_t saved_esp = ctx.esp;
-    ctx.esp = frame;
-    const uint32_t vtable = at<uint32_t>(text, 0);
-    const uint32_t r = CallRegs(at<uint32_t>(vtable, 0x3C),
-                                {{&X86Context::ecx, text}, {&X86Context::eax, vtable}, {&X86Context::edx, frame + 0x10}},
-                                {frame + 0x10, frame, 7, 0x41200000, 0x0082DDE0});
-    ctx.esp = saved_esp;
-    return r;
-}
 }  // namespace
 
 // the manager in esi, the component in edx, the colour index in edi
 DECOMP_FUNC(00317AC0) {
     ctx.eax = decomp::HudManager_SetComponentColor(ctx.esi, ctx.edx, int32_t(ctx.edi));
     decomp::ReturnCdecl(ctx);
-}
-
-// thiscall: the component in ecx, one unused stack argument (ret 4)
-DECOMP_FUNC(00318780) {
-    decomp::HudCompTankShells_Update(ctx.ecx);
-    ctx.esp += 4 + 4;
 }
 
 // this in ecx, the start time in xmm2
@@ -365,18 +323,6 @@ DECOMP_FUNC(003116F0) {
 // this in ecx, the mode in eax
 DECOMP_FUNC(0032CE80) {
     ctx.eax = decomp::HudManager_SetLayoutMode(ctx.ecx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-// this in ecx, one stack argument (unused) that the callee removes; its frame from the entry esp
-DECOMP_FUNC(00318B30) {
-    ctx.eax = decomp::HudCompWeaponName_Setup(ctx.ecx, ctx.esp);
-    ctx.esp += 4 + 4;
-}
-
-// this in esi
-DECOMP_FUNC(00319C20) {
-    ctx.eax = decomp::HudManager_Layout2(ctx.esi);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -1082,36 +1028,8 @@ struct Depth {
     ~Depth() { t_ctx->esp = saved; }
 };
 
-// HudCompWeaponName_Ctor (edi the component): its vtable 0x829d28 and visible flag set, its text made (0x60 bytes,
-// UIText_Construct 0x315b10: at 538, 362, depth 7, scale 0x3f0a3d71, 0x20 by 0x40, the colour b2 cf d2 ff) and its
-// icon picture (0x40 bytes, 0x317050 with 0x82ddf0); the weapon -1, the shown flag 0. Answers the component
-uint32_t HudCompWeaponName_Ctor(uint32_t self) {
-    Depth d(8);  // push ecx (the colour), push esi
-    at<uint8_t>(self, 4) = 1;
-    at<uint32_t>(self, 0) = 0x00829D28;
-    uint32_t text = Call(kAlloc, {0x60});
-    if (text != 0) {
-        const uint32_t colour = 0xFFD2CFB2u;
-        kernel::W32(d.saved - 4, colour);
-        text = CallRegs(0x00315B10, {{kEcx_fe_misc, colour}, {kEsi, text}},
-                        {0, 0x0082DFEB, 0x44064000, 0x43B50000, 0, 7, 0x3F0A3D71, 0x20, 0x40, colour});
-    }
-    at<uint32_t>(self, 8) = text;
-    at<uint8_t>(self, 0x14) = 0;
-    at<uint32_t>(self, 0x10) = 0xFFFFFFFFu;
-    uint32_t picture = Call(kAlloc, {0x40});
-    if (picture != 0) picture = CallRegs(0x00317050, {{kEsi, picture}}, {0x0082DDF0});
-    at<uint32_t>(self, 0x0C) = picture;
-    return self;
-}
 }  // namespace
 }  // namespace
-
-// the component in edi
-DECOMP_FUNC(00318BF0) {
-    ctx.eax = decomp::HudCompWeaponName_Ctor(ctx.edi);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from hud.cpp ----
 // The HUD's manager and its components (health, ammo, grenades, stance, hint, compass, the tank's parts), decompiled.
@@ -1253,27 +1171,6 @@ void HudCompGrenadeCook_Draw(uint32_t self) {
     Draw(Element(self, 0x20));
 }
 
-// the compass: with only the objectives shown (+0x3c) their markers alone (0x311270, edi the compass); else its three
-// pictures (+8, +0xc, +0x10), the actors' markers (0x317e50, ebx), the firing enemies' (0x317f00, ebx; while
-// 0x94d7d4 == 1), the tanks' (0x317d90, eax) and the objectives'
-void HudCompCompass_Draw(uint32_t self) {
-    Pushed edi(self);
-    if (!Visible(self)) return;
-    if (at<uint8_t>(self, 0x3C)) {
-        CallReg(&X86Context::edi, self, 0x00311270, {});
-        return;
-    }
-    Pushed ebx(t_ctx->ebx);
-    Draw(Element(self, 8));
-    Draw(Element(self, 0xC));
-    Draw(Element(self, 0x10));
-    CallRegs(0x00317E50, {{&X86Context::ebx, self}, {&X86Context::edi, self}}, {});
-    if (title_global<int32_t>(0x0094D7D4) == 1)
-        CallRegs(0x00317F00, {{&X86Context::ebx, self}, {&X86Context::edi, self}}, {});
-    CallRegs(0x00317D90, {{&X86Context::eax, self}, {&X86Context::ebx, self}, {&X86Context::edi, self}}, {});
-    CallRegs(0x00311270, {{&X86Context::eax, self}, {&X86Context::ebx, self}, {&X86Context::edi, self}}, {});
-}
-
 // the compass's update: unless only the objectives show (+0x3c), the needle (0x3180a0, esi), the actors' markers
 // (0x339830, eax), the firing enemies' (0x337b70, the compass on the stack; while 0x94d7d4 == 1) and the tanks'
 // (0x339450, eax); then the objectives' (0x3379b0, eax)
@@ -1322,15 +1219,6 @@ uint32_t ScaleXForAspect(uint32_t wide_byte, uint32_t picture, float center_x) {
     return CallRegs(0x003166A0, {{&X86Context::eax, wide_byte}, {&X86Context::edx, picture}}, {});
 }
 
-// the tank's shells for a wide screen or not: both pictures (+8, +0xc) about the centre x
-uint32_t HudCompTankShells_SetWidescreen(uint32_t self, uint32_t wide, float center_x) {
-    X86Context& ctx = *t_ctx;
-    Pushed push_ebx(ctx.ebx), push_esi(self);
-    ctx.xmm[3].u[0] = Bits(center_x), ctx.xmm[3].u[1] = 0, ctx.xmm[3].u[2] = 0, ctx.xmm[3].u[3] = 0;
-    ScaleXForAspect(wide & 0xFF, Element(self, 8), center_x);
-    return ScaleXForAspect(wide & 0xFF, Element(self, 0xC), center_x);
-}
-
 // an icon with a count for a wide screen or not: both pictures (+8, +0xc) about the centre x, when it has +0xc
 uint32_t HudCompIconCount_SetWidescreen(uint32_t self, uint32_t wide, float center_x) {
     X86Context& ctx = *t_ctx;
@@ -1340,41 +1228,6 @@ uint32_t HudCompIconCount_SetWidescreen(uint32_t self, uint32_t wide, float cent
     ctx.xmm[3].u[0] = Bits(center_x), ctx.xmm[3].u[1] = 0, ctx.xmm[3].u[2] = 0, ctx.xmm[3].u[3] = 0;
     ScaleXForAspect(wide & 0xFF, Element(self, 8), center_x);
     return ScaleXForAspect(wide & 0xFF, Element(self, 0xC), center_x);
-}
-
-// the compass for a wide screen or not: the needle (+8) reset (+0x90) and turned to the heading (+0x38, degrees to
-// radians by 0x83edd8; +0x4c with 1); on a wide screen it is scaled about (50, its y) (+0xa0 gives the y on the x87
-// stack; +0x50 with 50, y, 0.75, 1, 1); then both pictures (+0xc, +0x10) about the centre x
-uint32_t HudCompCompass_SetWidescreen(uint32_t self, uint32_t wide, float center_x) {
-    X86Context& ctx = *t_ctx;
-    Pushed push_ebx(ctx.ebx), push_esi(self);
-    {
-        const uint32_t needle = Element(self, 8);
-        const uint32_t vt = at<uint32_t>(needle, 0);
-        CallRegs(at<uint32_t>(vt, 0x90), {{&X86Context::ecx, needle}, {&X86Context::eax, vt}}, {});
-    }
-    {
-        const uint32_t needle = Element(self, 8);
-        const float angle = at<float>(self, 0x38) * g(0x0083EDD8);
-        ctx.xmm[0].u[0] = Bits(angle), ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
-        const uint32_t vt = at<uint32_t>(needle, 0);
-        CallRegs(at<uint32_t>(vt, 0x4C), {{&X86Context::ecx, needle}, {&X86Context::edx, vt}}, {Bits(angle), 1});
-    }
-    if (wide & 0xFF) {
-        Pushed push_edi(ctx.edi);
-        const uint32_t needle = Element(self, 8);
-        const uint32_t vt = at<uint32_t>(needle, 0);
-        CallRegs(at<uint32_t>(vt, 0xA0), {{&X86Context::ecx, needle}, {&X86Context::edx, vt}, {&X86Context::eax, needle},
-                                          {&X86Context::edi, vt}},
-                 {});
-        const float y = float(X87_ST(0));
-        x87_pop(ctx);
-        CallRegs(at<uint32_t>(vt, 0x50), {{&X86Context::ecx, Element(self, 8)}, {&X86Context::edi, vt}},
-                 {0x42480000, Bits(y), 0x3F400000, 0x3F800000, 1});
-    }
-    ctx.xmm[3].u[0] = Bits(center_x), ctx.xmm[3].u[1] = 0, ctx.xmm[3].u[2] = 0, ctx.xmm[3].u[3] = 0;
-    ScaleXForAspect(wide & 0xFF, Element(self, 0xC), center_x);
-    return ScaleXForAspect(wide & 0xFF, Element(self, 0x10), center_x);
 }
 
 // HudCompCompass's constructor (this in edx): visible, its vtable 0x82884c, the pictures (+8..+0x30) none, the
@@ -1400,70 +1253,6 @@ uint32_t HudCompCompass_Ctor(uint32_t self) {
     ctx.ecx = 0;
     for (int i = 0; i < 4; i++) ctx.xmm[0].u[i] = 0;
     return self;
-}
-
-// a marker's angle on the compass: the view's yaw (0x972bf4) less the marker's, through the 16-bit angle (182.04 per
-// degree 0x83ebd8, & 0xffff, 360 / 65536 0x83ebd4)
-float CompassMarkerAngle(float yaw) {
-    float d = g(0x00972BF4) - yaw;
-    d = d * g(0x0083EBD8);
-    const int32_t n = sse_cvtt(d) & 0xFFFF;
-    return float(n) * g(0x0083EBD4);
-}
-
-// the actor markers (+0x40) or the firing enemies (+0x540), 32 of 0x28 bytes (+0 x, +4 y, +8 alpha, +0xc shown, +0x14
-// yaw), each drawn with the list's picture (+0x14 or +0x2c)
-void HudCompCompass_DrawMarkers(uint32_t self, uint32_t list, uint32_t picture) {
-    for (uint32_t i = 0; i < 32; i++) {
-        const uint32_t m = self + list + i * 0x28;
-        if (at<uint8_t>(m, 0xC) == 0) continue;
-        const uint32_t pic = at<uint32_t>(self, picture);
-        const uint32_t vt = at<uint32_t>(pic, 0);
-        CallRegs(at<uint32_t>(vt, 0x90), {{&X86Context::ecx, pic}, {&X86Context::eax, vt}}, {});
-        const float angle = CompassMarkerAngle(at<float>(m, 0x14));
-        t_ctx->xmm[0].u[0] = Bits(angle);
-        const uint32_t vt1 = at<uint32_t>(pic, 0);
-        CallRegs(at<uint32_t>(vt1, 0x8C), {{&X86Context::ecx, pic}, {&X86Context::edx, vt1}, {&X86Context::eax, at<uint32_t>(m, 4)}},
-                 {at<uint32_t>(m, 0), at<uint32_t>(m, 4)});
-        float r = angle * g(0x0083ED00);
-        r = r / g(0x0083EB60);
-        t_ctx->xmm[0].u[0] = Bits(r);
-        const uint32_t vt2 = at<uint32_t>(pic, 0);
-        CallRegs(at<uint32_t>(vt2, 0x4C), {{&X86Context::ecx, pic}, {&X86Context::edx, vt2}}, {Bits(r), 1});
-        const uint32_t alpha = at<uint32_t>(m, 8);
-        const uint32_t vt3 = at<uint32_t>(pic, 0);
-        CallRegs(at<uint32_t>(vt3, 0x78), {{&X86Context::ecx, pic}, {&X86Context::eax, vt3}}, {alpha});
-        const uint32_t vt4 = at<uint32_t>(pic, 0);
-        CallRegs(at<uint32_t>(vt4, 0x44), {{&X86Context::ecx, pic}, {&X86Context::edx, vt4}}, {});
-    }
-}
-
-// the tank markers (+0xe28, 25 of 0x28 bytes, the same fields and their own picture at +0x24), turned a further 90
-// degrees (0x83eb64)
-void HudCompCompass_DrawTankMarkers(uint32_t self) {
-    for (uint32_t i = 0; i < 25; i++) {
-        const uint32_t m = self + 0xE28 + i * 0x28;
-        if (at<uint8_t>(m, 0xC) == 0 || at<uint32_t>(m, 0x24) == 0) continue;
-        const uint32_t pic = at<uint32_t>(m, 0x24);
-        const float angle = CompassMarkerAngle(at<float>(m, 0x14));
-        t_ctx->xmm[0].u[0] = Bits(angle);
-        const uint32_t vt = at<uint32_t>(pic, 0);
-        CallRegs(at<uint32_t>(vt, 0x90), {{&X86Context::ecx, pic}, {&X86Context::edx, vt}}, {});
-        const uint32_t x = at<uint32_t>(m, 0), y = at<uint32_t>(m, 4);
-        const uint32_t vt1 = at<uint32_t>(pic, 0);
-        CallRegs(at<uint32_t>(vt1, 0x8C), {{&X86Context::ecx, pic}, {&X86Context::eax, vt1}, {&X86Context::edx, x}}, {x, y});
-        float r = angle + g(0x0083EB64);
-        r = r * g(0x0083ED00);
-        r = r / g(0x0083EB60);
-        t_ctx->xmm[0].u[0] = Bits(r);
-        const uint32_t vt2 = at<uint32_t>(pic, 0);
-        CallRegs(at<uint32_t>(vt2, 0x4C), {{&X86Context::ecx, pic}, {&X86Context::eax, vt2}}, {Bits(r), 1});
-        const uint32_t alpha = at<uint32_t>(m, 8);
-        const uint32_t vt3 = at<uint32_t>(pic, 0);
-        CallRegs(at<uint32_t>(vt3, 0x78), {{&X86Context::ecx, pic}, {&X86Context::edx, vt3}, {&X86Context::eax, alpha}}, {alpha});
-        const uint32_t vt4 = at<uint32_t>(pic, 0);
-        CallRegs(at<uint32_t>(vt4, 0x44), {{&X86Context::ecx, pic}, {&X86Context::edx, vt4}}, {});
-    }
 }
 
 // the objective markers (+0x1210, 16 of 0x1c bytes: +0 x, +4 y, +8 alpha, +0xc shown, +0x10 the arrow's alpha, +0x14
@@ -1627,11 +1416,6 @@ DECOMP_FUNC(003115B0) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(00318040) {
-    decomp::HudCompCompass_Draw(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the compass in ecx, the frame time on the stack unused (ret 4)
 DECOMP_FUNC(00339C30) {
     decomp::HudCompCompass_Update(ctx.ecx);
@@ -1648,12 +1432,6 @@ DECOMP_FUNC(00311090) {
 DECOMP_FUNC(00311AE0) {
     decomp::HudManager_Detach(ctx.ecx);
     ctx.esp += 4 + 4;
-}
-
-// the component in ecx; the flag and the centre x on the stack (ret 8); eax as the last call left it
-DECOMP_FUNC(00318750) {
-    ctx.eax = decomp::HudCompTankShells_SetWidescreen(ctx.ecx, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1));
-    ctx.esp += 4 + 8;
 }
 
 DECOMP_FUNC(00317550) {
@@ -1679,31 +1457,9 @@ DECOMP_FUNC(00324480) {
     ctx.esp += 4 + 4;
 }
 
-// the compass in ecx; the flag and the centre x on the stack (ret 8); eax as the last call left it
-DECOMP_FUNC(00317FB0) {
-    ctx.eax = decomp::HudCompCompass_SetWidescreen(ctx.ecx, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1));
-    ctx.esp += 4 + 8;
-}
-
 // this in edx; eax this
 DECOMP_FUNC(00318400) {
     ctx.eax = decomp::HudCompCompass_Ctor(ctx.edx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the compass in ebx
-DECOMP_FUNC(00317E50) {
-    decomp::HudCompCompass_DrawMarkers(ctx.ebx, 0x40, 0x14);
-    decomp::ReturnCdecl(ctx);
-}
-DECOMP_FUNC(00317F00) {
-    decomp::HudCompCompass_DrawMarkers(ctx.ebx, 0x540, 0x2C);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the compass in eax
-DECOMP_FUNC(00317D90) {
-    decomp::HudCompCompass_DrawTankMarkers(ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -1777,42 +1533,6 @@ void HudManager_SetWidescreen(uint32_t self, uint32_t on) {
     }
 }
 
-// HudManager_Update: the key names looked up once (+0x54 clear), each component updated with the frame time
-// (+4..+0x18, +0x30..+0x38), the widescreen placement redone when the setting changed (+0x58 the last one), the
-// layout's own components (+0x5c: 1 the +0x24 one, 2 the +0x1c one, 3 the +0x28 and +0x2c ones), the fade timer
-// +0x60 run up to 0x83ED78 and back to 0 (0x83EB34) once there, and the +0x40 component last
-void HudManager_Update(uint32_t self, uint32_t dt) {
-    if (at<uint8_t>(self, 0x54) == 0) CallReg(&X86Context::ebx, self, kKeyNameForCommand, {});
-    uint32_t ecx = 0;
-    for (uint32_t offset : {0x04u, 0x08u, 0x0Cu, 0x10u, 0x14u, 0x18u, 0x30u, 0x34u, 0x38u}) {
-        ecx = at<uint32_t>(self, offset);
-        if (ecx != 0) {
-            VCall_hud_update(ecx, 8, {dt});
-            ecx = t_ctx->ecx;
-        }
-    }
-    const uint32_t widescreen = title_global<uint32_t>(kWidescreen);
-    if (at<uint32_t>(self, 0x58) != widescreen) {
-        // setnz cl: the low byte of ecx as the last call left it
-        HudManager_SetWidescreen(self, (ecx & ~0xFFu) | (widescreen != 0 ? 1u : 0u));
-        at<uint32_t>(self, 0x58) = title_global<uint32_t>(kWidescreen);
-    }
-    if (at<int32_t>(self, 0x5C) == 1) VCall_hud_update(at<uint32_t>(self, 0x24), 8, {dt});
-    if (at<uint32_t>(self, 0x1C) != 0 && at<int32_t>(self, 0x5C) == 2) VCall_hud_update(at<uint32_t>(self, 0x1C), 8, {dt});
-    if (at<int32_t>(self, 0x5C) == 3) {
-        if (at<uint32_t>(self, 0x28) != 0) VCall_hud_update(at<uint32_t>(self, 0x28), 8, {dt});
-        if (at<uint32_t>(self, 0x2C) != 0) VCall_hud_update(at<uint32_t>(self, 0x2C), 8, {dt});
-    }
-    const float fade = at<float>(self, 0x60);
-    const float zero = g(0x0083EB34);
-    if (fade > zero) {
-        const float next = fade + std::bit_cast<float>(dt);
-        at<float>(self, 0x60) = next;
-        if (next >= g(0x0083ED78)) at<float>(self, 0x60) = zero;
-    }
-    if (at<uint32_t>(self, 0x40) != 0) VCall_hud_update(at<uint32_t>(self, 0x40), 8, {dt});
-}
-
 // HudCompAmmo_Update: the ammo counter's texts: nothing while hidden (+4); none (+0x1c set) in a vehicle (pm_flags
 // 0x972610 bit 0x100000), without a player (0x971AA8) or a weapon. The weapon is the selected one (0x947FA4) when the
 // player owns it (bit set 0x972940, below the weapon count 0x95F4D4), else the player state's (via 0x13860, byte 3).
@@ -1880,18 +1600,6 @@ void HudCompAmmo_Update(uint32_t self) {
 // the manager in esi, the setting on the stack (ret 4)
 DECOMP_FUNC(00311800) {
     decomp::HudManager_SetWidescreen(ctx.esi, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
-
-// the manager in ecx, the frame time on the stack (ret 4)
-DECOMP_FUNC(00319DF0) {
-    decomp::HudManager_Update(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
-
-// the component in ecx, the frame time on the stack (ret 4, unused)
-DECOMP_FUNC(00319110) {
-    decomp::HudCompAmmo_Update(ctx.ecx);
     ctx.esp += 4 + 4;
 }
 

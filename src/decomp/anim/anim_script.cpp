@@ -17,19 +17,6 @@ constexpr uint32_t kAlloc = 0x00093950;     // an aligned allocation (size, alig
 constexpr uint32_t kSetRef = 0x0011D5D0;    // a script reference set to the argument (ecx the slot; ret 4)
 }  // namespace
 
-// AnimWeights_Construct: the weights (esi) for the anim tree (eax): its count (+0x7c) of zeroed floats, allocated
-// 4-aligned at +8; this in eax
-uint32_t AnimWeights_Construct(uint32_t self, uint32_t tree) {
-    at<uint32_t>(self, 4) = tree;
-    at<uint32_t>(self, 0) = 0x00832758;
-    const uint32_t weights =
-        CallRegs(kAlloc, {{&X86Context::esi, self}}, {at<uint32_t>(tree, 0x7C) << 2, 4, 0});
-    at<uint32_t>(self, 8) = weights;
-    const uint32_t bytes = at<uint32_t>(at<uint32_t>(self, 4), 0x7C) << 2;
-    for (uint32_t i = 0; i < bytes; i++) at<uint8_t>(weights, i) = 0;
-    return self;
-}
-
 // AnimWeights_SetAll: every weight of the weights (ecx) to value (xmm0); eax ends at the count
 uint32_t AnimWeights_SetAll(uint32_t self, float value) {
     uint32_t i = 0;
@@ -52,35 +39,6 @@ uint32_t AnimWeightRef_Get(uint32_t ref, uint32_t weights, uint32_t fallback) {
     if (at<uint32_t>(ref, 0) == 0) return fallback;
     const uint32_t index = at<uint32_t>(at<uint32_t>(ref, 4), 0x24) + at<uint32_t>(ref, 8);
     return at<uint32_t>(weights, 8) + index * 4;
-}
-
-// AnimScript_Destroy: the script (ecx): deletes its handler (+0xc8, virtual deleting destructor), clears the
-// script flags of its entity (+0x2c handle) in +0x2a4, destroys its references (+0x30, a counted array of 0xc
-// bytes) and frees it; eax as the free leaves it
-uint32_t AnimScript_Destroy(uint32_t self) {
-    const uint32_t handler = at<uint32_t>(self, 0xC8);
-    if (handler != 0)
-        CallRegs(at<uint32_t>(at<uint32_t>(handler, 0), 4), {{&X86Context::ecx, handler}, {&X86Context::ebx, self}}, {1});
-    const uint32_t handle = at<uint32_t>(self, 0x2C);
-    const uint32_t slot = handle & 0xFFF;
-    if (int32_t(slot) < 0x540 && (handle >> 12) == title_global<uint32_t>(0x0097A96C + slot * 8)) {
-        const uint32_t ent = title_global<uint32_t>(0x0097A968 + slot * 8);
-        if (ent != 0) at<uint32_t>(ent, 0x2A4) &= 0x3BFFFFFFu;
-    }
-    const uint32_t refs = at<uint32_t>(self, 0x30);
-    if (refs != 0) {
-        const int32_t n = at<int32_t>(refs, uint32_t(-4));
-        uint32_t ref = refs + uint32_t(n) * 0xC;
-        for (int32_t i = n; i > 0; i--) {
-            ref -= 0xC;
-            CallRegs(0x0011D640, {{&X86Context::ecx, ref}, {&X86Context::ebx, self}, {&X86Context::esi, ref},
-                                  {&X86Context::ebp, refs - 4}, {&X86Context::edi, uint32_t(i)}},
-                     {});
-        }
-        Call(kFree, {refs - 4});
-    }
-    at<uint32_t>(self, 0x30) = 0;
-    return Call(kFree, {self});
 }
 
 // NAL_Clip_FindPosOriChannel / NAL_Clip_FindFloat3Channel: the channel of the clip (esi) whose names match (the
@@ -124,145 +82,8 @@ uint32_t NAL_Clip_FindChannel(uint32_t clip, uint32_t out, uint32_t parent, uint
     return uint32_t(i);
 }
 namespace {
-// the anim name hash with ASCII-only folding (A-Z to lower case, as the notetrack loader inlines it)
-uint32_t HashNameAscii(uint32_t s) {
-    uint32_t h = 0;
-    if (s == 0) return 0;
-    for (; at<uint8_t>(s, 0) != 0; s++) {
-        int8_t c = at<int8_t>(s, 0);
-        if (c >= 0x41 && c <= 0x5A) c = int8_t(c + 0x20);
-        h = ((h >> 27) | (h << 5)) ^ uint32_t(int32_t(c));
-    }
-    return h;
-}
-
-// a 32-byte anim name built from a string (0x00011060)
-void MakeName(uint32_t dst, uint32_t str) { CallRegs(0x00011060, {{&X86Context::ecx, dst}}, {str}); }
 }  // namespace
 
-// AnimScript_LoadNotetracks: the script's (ecx) notetrack references (+0x30, a counted array of 0xc bytes) rebuilt
-// from the clip (the argument, when it is of type 0x00903f98): the notetracks of its "notetrack" channel (0x00022be0,
-// then 0x00022d10) by name hash and time over the clip's frame count (+0x44), or two empty ones; then the "end"
-// note at 1.0 and a terminator at 0x0083ee54, with the allocator's flags (0x0095f5d0) off meanwhile. The clip's
-// player (0x00087dd0, 0x30 bytes) in eax, or 0
-uint32_t AnimScript_LoadNotetracks(uint32_t self, uint32_t arg) {
-    const uint8_t saved = title_global<uint8_t>(0x0095F5D0);
-    title_global<uint8_t>(0x0095F5D1) = 0;
-    title_global<uint8_t>(0x0095F5D0) = 0;
-    const uint32_t clip = (arg != 0 && at<uint32_t>(arg, 0) == title_global<uint32_t>(0x00903F98)) ? arg : 0;
-    const uint32_t old = at<uint32_t>(self, 0x30);
-    if (old != 0) {
-        const int32_t n = at<int32_t>(old, uint32_t(-4));
-        uint32_t ref = old + uint32_t(n) * 0xC;
-        for (int32_t i = n; i > 0; i--) {
-            ref -= 0xC;
-            CallRegs(0x0011D640, {{&X86Context::ecx, ref}, {&X86Context::esi, ref}, {&X86Context::ebx, old - 4},
-                                  {&X86Context::ebp, self}, {&X86Context::edi, uint32_t(i)}},
-                     {});
-        }
-        Call(kFree, {old - 4});
-    }
-    at<uint32_t>(self, 0x30) = 0;
-    uint32_t refs = 0, cursor = 0;
-    uint32_t notes = 0;
-    bool timed = false;
-    float frames = 0.0f, last = 0.0f;
-    {
-        GuestArray<uint32_t, 8> a({}), b({});
-        GuestArray<uint32_t, 4> record({});
-        MakeName(a.addr(), 0x00832B1C);
-        MakeName(b.addr(), 0x00832B10);
-        CallRegs(0x00022BE0, {{&X86Context::edi, at<uint32_t>(clip, 0x30)}, {&X86Context::ebp, self}},
-                 {record.addr(), b.addr(), a.addr()});
-        if (at<uint32_t>(record.addr(), 0) == 0) {
-            MakeName(b.addr(), 0x00832B1C);
-            MakeName(a.addr(), 0x00832B04);
-            CallRegs(0x00022BE0, {{&X86Context::edi, at<uint32_t>(clip, 0x30)}, {&X86Context::ebp, self}},
-                     {record.addr(), a.addr(), b.addr()});
-        }
-        if (at<uint32_t>(record.addr(), 0) != 0)
-            notes = CallRegs(0x00022D10, {{&X86Context::ebx, clip}, {&X86Context::ebp, self}}, {record.addr()});
-    }
-    if (notes != 0) {
-        const int32_t strings = at<int32_t>(notes, 8);
-        std::vector<uint32_t> names(strings > 0 ? size_t(strings) : 0);
-        uint32_t str = notes + at<uint32_t>(notes, 4) * 8 + 0xC;
-        for (int32_t i = 0; i < strings; i++) {
-            names[size_t(i)] = str;
-            uint32_t len = 0;
-            while (at<uint8_t>(str, len) != 0) len++;
-            str += len + 1;
-        }
-        const uint32_t m = at<uint32_t>(notes, 4) + 2;
-        const uint32_t block = Call(0x00042C30, {m * 12 + 4});
-        if (block != 0) {
-            at<uint32_t>(block, 0) = m;
-            for (uint32_t k = 0; int32_t(m - 1) >= 0 && k < m; k++)  // none for a count of 0 or less
-                CallRegs(kSetRef, {{&X86Context::ecx, block + 4 + k * 0xC}, {&X86Context::esi, block + 4 + k * 0xC},
-                                   {&X86Context::ebx, notes}, {&X86Context::ebp, block + 4}, {&X86Context::edi, m - k}},
-                         {0});
-            refs = block + 4;
-        }
-        at<uint32_t>(self, 0x30) = refs;
-        cursor = refs;
-        if (at<uint32_t>(notes, 8) != 0) {
-            for (int32_t j = 0; j < at<int32_t>(notes, 4); j++) {
-                const uint32_t idx = at<uint32_t>(notes, 0xC + uint32_t(j) * 8);
-                const uint32_t name = idx < names.size() ? names[idx] : 0;
-                CallRegs(0x0011DD20, {{&X86Context::ecx, cursor}, {&X86Context::esi, cursor}, {&X86Context::ebx, notes},
-                                      {&X86Context::edi, uint32_t(j)}},
-                         {name});
-                at<uint32_t>(cursor, 4) = HashNameAscii(name);
-                const float t = float(at<int32_t>(notes, 0x10 + uint32_t(j) * 8));
-                frames = float(at<int32_t>(clip, 0x44));
-                last = t / frames;
-                timed = true;
-                at<float>(cursor, 8) = last;
-                cursor += 0xC;
-            }
-        }
-    } else {
-        const uint32_t block = Call(0x00042C30, {0x1C});
-        if (block != 0) {
-            at<uint32_t>(block, 0) = 2;
-            refs = block + 4;
-            CallRegs(0x00011240, {{&X86Context::esi, refs}, {&X86Context::ebp, self}}, {refs, 0x0C, 2, 0x0001DC00});
-        }
-        at<uint32_t>(self, 0x30) = refs;
-        cursor = refs;
-    }
-    CallRegs(0x0011DD20, {{&X86Context::ecx, cursor}, {&X86Context::esi, cursor}}, {0x00832B28});
-    if (!(title_global<uint8_t>(0x0098BB70) & 1)) {
-        title_global<uint32_t>(0x0098BB70) |= 1;
-        title_global<uint32_t>(0x0098BB6C) = HashNameAscii(0x00832B28);
-    }
-    at<uint32_t>(cursor, 4) = title_global<uint32_t>(0x0098BB6C);
-    at<float>(cursor, 8) = g(0x0083EB20);
-    const uint32_t name = at<uint32_t>(cursor, 0xC);
-    cursor += 0xC;
-    if (name != 0) {
-        CallRegs(0x0011D5B0, {{&X86Context::ecx, name}, {&X86Context::esi, cursor}}, {});
-        at<uint32_t>(cursor, 0) = 0;
-    }
-    at<uint32_t>(cursor, 4) = 0;
-    at<float>(cursor, 8) = g(0x0083EE54);
-    X86Context& ctx = *t_ctx;
-    const X86Xmm zero{};
-    ctx.xmm[0] = zero;
-    ctx.xmm[0].u[0] = Bits(g(0x0083EE54));
-    if (timed) {
-        ctx.xmm[1] = zero;
-        ctx.xmm[1].u[0] = Bits(frames);
-    }
-    const uint32_t data = at<uint32_t>(clip, 0x30);
-    uint32_t eax = 0;
-    const uint32_t player = CallRegs(kAlloc, {{&X86Context::esi, data}, {&X86Context::edi, clip}}, {0x30, 4, 0});
-    if (player != 0)
-        eax = CallRegs(0x00087DD0, {{&X86Context::ecx, player}, {&X86Context::esi, data}, {&X86Context::edi, clip}}, {clip, data});
-    title_global<uint8_t>(0x0095F5D1) = 0;
-    title_global<uint8_t>(0x0095F5D0) = saved;
-    return eax;
-}
 namespace {
 
 // a call made where the game's code makes it: its arguments pushed below the game's esp, the game's return address,
@@ -442,12 +263,6 @@ void AnimScript_BuildEvent(uint32_t event) {
 }
 }  // namespace
 
-// the weights in esi, the tree in eax; this in eax
-DECOMP_FUNC(0001CD80) {
-    ctx.eax = decomp::AnimWeights_Construct(ctx.esi, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the weights in ecx, the value in xmm0
 DECOMP_FUNC(0001CDC0) {
     ctx.eax = decomp::AnimWeights_SetAll(ctx.ecx, std::bit_cast<float>(ctx.xmm[0].u[0]));
@@ -480,12 +295,6 @@ DECOMP_FUNC(00023180) {
     ctx.esp += 8;
 }
 
-// the script in ecx
-DECOMP_FUNC(0001EB40) {
-    ctx.eax = decomp::AnimScript_Destroy(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the clip in esi; out, the parent and bone names popped by the callee
 DECOMP_FUNC(00022EB0) {
     ctx.eax = decomp::NAL_Clip_FindChannel(ctx.esi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), 0x00909824);
@@ -496,12 +305,6 @@ DECOMP_FUNC(00022EB0) {
 DECOMP_FUNC(00023000) {
     ctx.eax = decomp::NAL_Clip_FindChannel(ctx.esi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), 0x00909820);
     ctx.esp += 16;
-}
-
-// the script in ecx, the clip popped by the callee; the player in eax
-DECOMP_FUNC(0001DE20) {
-    ctx.eax = decomp::AnimScript_LoadNotetracks(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 8;
 }
 
 // the event on the stack (ret 4)

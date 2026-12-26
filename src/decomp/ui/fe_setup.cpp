@@ -84,40 +84,42 @@ void FE_SetupAutosaveMenu(X86Context& c) {
     CallAt(c, 0x00042C10, 0x003252A1);  // 0032529C call 0x00042C10
     c.ebx = c.eax;  // 003252A1 mov ebx, eax
     c.esp = c.esp + 0x4u;  // 003252A3 add esp, 0x04
-    if (c.ebx == 0) return Jump(c, 0x00325301);  // 003252A8 jz 0x00325301
-    c.edx = R32(c.edi);  // 003252AA mov edx, [edi]
-    c.eax = c.esp + 0x8u;  // 003252AC lea eax, [esp+0x08]
-    Push(c, c.eax);  // 003252B0 push eax
-    c.ecx = c.edi;  // 003252B1 mov ecx, edi
-    CallAt(c, R32(c.edx + 0xB4u), 0x003252B9);  // 003252B3 call [edx+0xB4]
-    c.ecx = R32(c.eax);  // 003252B9 mov ecx, [eax]
-    c.edx = R32(c.edi);  // 003252BB mov edx, [edi]
-    Push(c, c.ecx);  // 003252BD push ecx
-    c.ecx = c.edi;  // 003252BE mov ecx, edi
-    CallAt(c, R32(c.edx + 0xA4u), 0x003252C6);  // 003252C0 call [edx+0xA4]
-    c.eax = R32(c.edi);  // 003252C6 mov eax, [edi]
-    Push(c, c.ecx);  // 003252C8 push ecx
-    FstpF(c, c.esp);  // 003252C9 fstp [esp]
-    Push(c, 0x0u);  // 003252CC push 0x00
-    Push(c, 0x0u);  // 003252CE push 0x00
-    c.ecx = c.edi;  // 003252D0 mov ecx, edi
-    CallAt(c, R32(c.eax + 0xCCu), 0x003252D8);  // 003252D2 call [eax+0xCC]
-    c.edx = R32(c.edi);  // 003252D8 mov edx, [edi]
-    Push(c, c.ecx);  // 003252DA push ecx
-    c.ecx = c.edi;  // 003252DB mov ecx, edi
-    FstpF(c, c.esp);  // 003252DD fstp [esp]
-    CallAt(c, R32(c.edx + 0xC8u), 0x003252E6);  // 003252E0 call [edx+0xC8]
-    c.eax = R32(c.edi);  // 003252E6 mov eax, [edi]
-    Push(c, c.ecx);  // 003252E8 push ecx
-    c.ecx = c.edi;  // 003252E9 mov ecx, edi
-    FstpF(c, c.esp);  // 003252EB fstp [esp]
-    CallAt(c, R32(c.eax + 0xB0u), 0x003252F4);  // 003252EE call [eax+0xB0]
-    Push(c, c.eax);  // 003252F4 push eax
-    Push(c, c.ebx);  // 003252F5 push ebx
-    c.ecx = 0u;  // 003252F6 xor ecx, ecx
-    c.edx = 0u;  // 003252F8 xor edx, edx
-    CallAt(c, 0x00320690, 0x003252FF);  // 003252FA call 0x00320690
-    goto loc_00325303;  // 003252FF jmp 0x00325303
+    if (c.ebx != 0) {  // 003252A8 jz 0x00325301
+        c.edx = R32(c.edi);  // 003252AA mov edx, [edi]
+        c.eax = c.esp + 0x8u;  // 003252AC lea eax, [esp+0x08]
+        Push(c, c.eax);  // 003252B0 push eax
+        c.ecx = c.edi;  // 003252B1 mov ecx, edi
+        CallAt(c, R32(c.edx + 0xB4u), 0x003252B9);  // 003252B3 call [edx+0xB4]
+        c.ecx = R32(c.eax);  // 003252B9 mov ecx, [eax]
+        c.edx = R32(c.edi);  // 003252BB mov edx, [edi]
+        Push(c, c.ecx);  // 003252BD push ecx
+        c.ecx = c.edi;  // 003252BE mov ecx, edi
+        CallAt(c, R32(c.edx + 0xA4u), 0x003252C6);  // 003252C0 call [edx+0xA4]
+        c.eax = R32(c.edi);  // 003252C6 mov eax, [edi]
+        Push(c, c.ecx);  // 003252C8 push ecx
+        FstpF(c, c.esp);  // 003252C9 fstp [esp]
+        Push(c, 0x0u);  // 003252CC push 0x00
+        Push(c, 0x0u);  // 003252CE push 0x00
+        c.ecx = c.edi;  // 003252D0 mov ecx, edi
+        CallAt(c, R32(c.eax + 0xCCu), 0x003252D8);  // 003252D2 call [eax+0xCC]
+        c.edx = R32(c.edi);  // 003252D8 mov edx, [edi]
+        Push(c, c.ecx);  // 003252DA push ecx
+        c.ecx = c.edi;  // 003252DB mov ecx, edi
+        FstpF(c, c.esp);  // 003252DD fstp [esp]
+        CallAt(c, R32(c.edx + 0xC8u), 0x003252E6);  // 003252E0 call [edx+0xC8]
+        c.eax = R32(c.edi);  // 003252E6 mov eax, [edi]
+        Push(c, c.ecx);  // 003252E8 push ecx
+        c.ecx = c.edi;  // 003252E9 mov ecx, edi
+        FstpF(c, c.esp);  // 003252EB fstp [esp]
+        CallAt(c, R32(c.eax + 0xB0u), 0x003252F4);  // 003252EE call [eax+0xB0]
+        Push(c, c.eax);  // 003252F4 push eax
+        Push(c, c.ebx);  // 003252F5 push ebx
+        c.ecx = 0u;  // 003252F6 xor ecx, ecx
+        c.edx = 0u;  // 003252F8 xor edx, edx
+        CallAt(c, 0x00320690, 0x003252FF);  // 003252FA call 0x00320690
+        goto loc_00325303;  // 003252FF jmp 0x00325303
+    }
+    c.eax = 0u;  // 00325301 xor eax, eax
 loc_00325303:
     W32(c.esi + 0x40u, c.eax);  // 00325303 mov [esi+0x40], eax
     c.edx = R32(c.eax);  // 00325306 mov edx, [eax]
@@ -322,7 +324,7 @@ void FE_SetupCreateProfileMenu(X86Context& c) {
     c.ebp = 0x1u;  // 00325ADA mov ebp, 0x01
     c.edi = c.esi + 0x44u;  // 00325ADF lea edi, [esi+0x44]
     W32(c.esp + 0xCu, 0x28u);  // 00325AE2 mov dword ptr [esp+0x0C], 0x28
-    c.ebx = c.ebx;  // 00325AEA lea ebx, [ebx]
+    // 00325AEA lea ebx, [ebx] (filler)
 loc_00325AF0:
     Push(c, c.ebp);  // 00325AF0 push ebp
     c.eax = c.esp + 0x14u;  // 00325AF1 lea eax, [esp+0x14]
@@ -786,7 +788,7 @@ void FE_SetupLoadSicilyMenu(X86Context& c) {
     Push(c, c.edi);  // 003279B7 push edi
     c.eax = 0u;  // 003279B8 xor eax, eax
     c.ebx = c.esi + 0x48u;  // 003279BA lea ebx, [esi+0x48]
-    c.ecx = c.ecx;  // 003279BD lea ecx, [ecx]
+    // 003279BD lea ecx, [ecx] (filler)
 loc_003279C0:
     c.edi = c.eax + 0x1u;  // 003279C0 lea edi, [eax+0x01]
     Push(c, c.edi);  // 003279C3 push edi
@@ -893,7 +895,7 @@ void FE_SetupLoadAfricaMenu(X86Context& c) {
     W32(c.esi + 0x34u, c.eax);  // 00327B05 mov [esi+0x34], eax
     c.edi = 0u;  // 00327B08 xor edi, edi
     c.ebx = c.esi + 0x48u;  // 00327B0A lea ebx, [esi+0x48]
-    c.ecx = c.ecx;  // 00327B0D lea ecx, [ecx]
+    // 00327B0D lea ecx, [ecx] (filler)
 loc_00327B10:
     c.ecx = c.edi + 0x17u;  // 00327B10 lea ecx, [edi+0x17]
     Push(c, c.ecx);  // 00327B13 push ecx
@@ -1008,7 +1010,7 @@ void FE_SetupLoadingMenu(X86Context& c) {
     Push(c, c.edi);  // 00327C77 push edi
     c.eax = 0u;  // 00327C78 xor eax, eax
     c.ebx = c.esi + 0x48u;  // 00327C7A lea ebx, [esi+0x48]
-    c.ecx = c.ecx;  // 00327C7D lea ecx, [ecx]
+    // 00327C7D lea ecx, [ecx] (filler)
 loc_00327C80:
     c.edi = c.eax + 0x1u;  // 00327C80 lea edi, [eax+0x01]
     Push(c, c.edi);  // 00327C83 push edi
@@ -2021,7 +2023,7 @@ loc_00329105:
     c.ecx = c.ecx + 0x4u;  // 00329130 add ecx, 0x04
     c.ebp = c.ecx;  // 00329133 mov ebp, ecx
     if (int32_t(c.ebp) <= 0) goto loc_00329191;  // 00329137 jle 0x00329191
-    c.esp = c.esp;  // 00329139 lea esp, [esp]
+    // 00329139 lea esp, [esp] (filler)
 loc_00329140:
     c.ebx = c.eax + 0x1u;  // 00329140 lea ebx, [eax+0x01]
     Push(c, c.ebx);  // 00329143 push ebx
@@ -2158,7 +2160,7 @@ void FE_SetupPauseMenu(X86Context& c) {
     Push(c, 0x82C91Cu);  // 00329D72 push 0x82C91C
     CallAt(c, R32(c.edx + 0x30u), 0x00329D7A);  // 00329D77 call [edx+0x30]
     c.edi = 0u;  // 00329D7A xor edi, edi
-    c.esp = c.esp;  // 00329D7C lea esp, [esp]
+    // 00329D7C lea esp, [esp] (filler)
 loc_00329D80:
     c.eax = R32(c.esi + 0x4u);  // 00329D80 mov eax, [esi+0x04]
     c.ecx = R32(c.edi + c.eax * 1);  // 00329D83 mov ecx, [edi+eax*1]
