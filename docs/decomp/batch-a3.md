@@ -1470,3 +1470,6 @@ Functions changed so that the test with every callee stood in (`--strict`) shows
 | Weapon_BulletTrace_r | 0x26FCB0 | game/g_weapon.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 67/72 directions, 83 cases equal |
 | NET_CompareAdr | 0x2AA260 | qcommon/common.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 14/16 directions, 54 cases equal |
 | CM_AreasConnected | 0x2AAEC0 | collision/cm.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 8/8 directions, 49 cases equal |
+| nglEvalPointLight | 0x6FFC0 | renderer/ngl.cpp | register for register (was cut short: its rest ran the original's code; now written whole, register for register); strict: 6/6 directions, 48 cases equal |
+| apsActionTrajectory_Apply | 0xA2AA0 | effects/fx.cpp | register for register (was cut short: its rest ran the original's code; now written whole, register for register); strict: 18/22 directions, 51 cases equal |
+| DObj_UpdateSkeletons | 0x2DF880 | anim/dobj.cpp | register for register (was cut short: its rest ran the original's code; now written whole, register for register); strict: 66/86 directions, 55 cases equal |
