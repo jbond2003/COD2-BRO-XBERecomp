@@ -5013,13 +5013,6 @@ DECOMP_FUNC(00297840) {
     decomp::ReturnCdecl(ctx);
 }
 
-// Mat44_ToQuatTranslation: the matrix in eax, the translation out in edx (or 0), the quaternion on the stack (removed
-// by the function); the answer in eax
-DECOMP_FUNC(002AE350) {
-    ctx.eax = decomp::Mat44_ToQuatTranslation(ctx, ctx.eax, ctx.edx, ctx.esp + 4);
-    ctx.esp += 8;
-}
-
 // MatrixToAngles: the angles in eax, the 4x4 matrix in ecx (its rows 16 bytes apart)
 DECOMP_FUNC(002A26A0) {
     decomp::MatrixToAngles(ctx, ctx.eax, ctx.ecx, 0x10);

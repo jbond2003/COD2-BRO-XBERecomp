@@ -2260,12 +2260,6 @@ DECOMP_FUNC(000C5CA0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the manager in eax; stdcall: the set's key (ret 4)
-DECOMP_FUNC(002BDBD0) {
-    ctx.eax = decomp::SndBankList_IsLoaded(ctx.eax, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
-
 // the channels in eax; stdcall: the handle's address, the name, two more (ret 0x10)
 DECOMP_FUNC(00025F70) {
     ctx.eax = decomp::S_PlayLocalSoundByHash(ctx.eax);

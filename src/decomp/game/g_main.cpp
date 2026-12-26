@@ -9760,17 +9760,6 @@ DECOMP_FUNC(002B7500) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the entity in eax, the key in ebx
-DECOMP_FUNC(002A8E40) {
-    ctx.eax = decomp::G_EntList190_Disable(ctx.eax, ctx.ebx);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(002A8E90) {
-    ctx.eax = decomp::G_EntList190_Enable(ctx.eax, ctx.ebx);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the entity in eax (kept), the event and its parameter on the stack
 DECOMP_FUNC(002A80B0) {
     decomp::G_AddEvent(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
@@ -12227,11 +12216,6 @@ DECOMP_FUNC(002F5A60) {
     decomp::G_FindAnimTree(ctx);
     decomp::ReturnCdecl(ctx);
 }
-DECOMP_FUNC(002F5BB0) {
-    decomp::ScrField_SetTarget(ctx);
-    decomp::ReturnCdecl(ctx);
-}
-
 // ---- from scr_small.cpp ----
 // Small script side helpers: the BRO script function table cleared, the game import slots the script code fills, an
 // object's zone check, flags and a word of an entity's +0x23c part set by handle, a script camera shake, and two

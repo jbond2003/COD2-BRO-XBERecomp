@@ -4662,19 +4662,6 @@ DECOMP_FUNC(002F6080) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the index in eax (ecx the element or past the last, edx 0, xmm0 cleared when one was found)
-DECOMP_FUNC(002F6160) {
-    const int32_t index = decomp::HudElem_Alloc();
-    ctx.eax = uint32_t(index), ctx.edx = 0;
-    if (index >= 0) {
-        ctx.ecx = 0x0094CC88 + uint32_t(index) * 0x7C;
-        ctx.xmm[0] = X86Xmm{};
-    } else {
-        ctx.ecx = 16 * 0x7C;
-    }
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(0024AD30) {
     decomp::HudElem_ClearAll();
     ctx.eax = 0, ctx.ecx = 0;

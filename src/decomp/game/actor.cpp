@@ -5009,12 +5009,6 @@ DECOMP_FUNC(002BA1C0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the node in ecx, the sentient in eax
-DECOMP_FUNC(002BA360) {
-    ctx.eax = decomp::Sentient_ClaimNodeIndefinitely(ctx.ecx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the path in edx, the origin in ecx
 DECOMP_FUNC(001FCEF0) {
     ctx.eax = decomp::Path_ShrinkLookahead(ctx.edx, ctx.ecx, ctx.eax);
