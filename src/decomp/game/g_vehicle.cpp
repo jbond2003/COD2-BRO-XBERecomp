@@ -2998,27 +2998,6 @@ void Vehicle_InitPhysics(X86Context& c) {
     return Ret(c);
 }
 
-// Vehicle_ReleaseRagdollBody (00230310): the body at +0x568 released (0xB3690, 0x22C0F0, freed into the pool
-// 0x8F0470), its slot and the entity's flag +0x294 cleared (in: ESI) (in: ESI)
-void Vehicle_ReleaseRagdollBody(X86Context& c) {
-    c.ecx = R32(c.esi + 0x568u);
-    if (c.ecx != 0) {
-        Push(c, c.edi);
-        c.edi = R32(c.esi);
-        CallAt(c, 0x000B3690, 0x00230322);
-        Push(c, c.edi);
-        CallAt(c, 0x0022C0F0, 0x00230328);
-        c.eax = R32(c.esi + 0x568u);
-        c.ecx = 0x8F0470u;
-        CallAt(c, 0x0002B0A0, 0x00230338);
-        c.eax = R32(c.esi);
-        W32(c.esi + 0x568u, 0x0u);
-        W8(c.eax + 0x294u, uint8_t(0x0u));
-        c.edi = Pop(c);
-    }
-    return Ret(c);
-}
-
 // Vehicle_DecayTurnRate (00248730): the vehicle's +0x1F0 lowered by the argument's milliseconds and +0x1F4 raised by
 // 450 times it (2.5 times more while +0x1F4 is 0..90 and +0x1F0 above 0.6), when +0x1F0 is positive (in: EAX)
 void Vehicle_DecayTurnRate(X86Context& c) {
@@ -3153,7 +3132,31 @@ DECOMP_FUNC(002257B0) { decomp::Vehicle_ScaleSteerLimits(ctx); }
 DECOMP_FUNC(002257E0) { decomp::Vehicle_GetBodyPose(ctx); }
 DECOMP_FUNC(00225940) { decomp::Vehicle_MarkDirtyAndUpdate(ctx); }
 DECOMP_FUNC(00226830) { decomp::Vehicle_InitPhysics(ctx); }
-DECOMP_FUNC(00230310) { decomp::Vehicle_ReleaseRagdollBody(ctx); }
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// Vehicle_ReleaseRagdollBody (00230310): the body at +0x568 released (0xB3690, 0x22C0F0, freed into the pool
+// 0x8F0470), its slot and the entity's flag +0x294 cleared (in: ESI) (in: ESI)
+static void Vehicle_ReleaseRagdollBody(X86Context& c) {
+    c.ecx = R32(c.esi + 0x568u);  // 00230310 mov ecx, [esi+0x568]
+    if (c.ecx != 0) {  // 00230318 jz 0x0023034C
+        Push(c, c.edi);  // 0023031A push edi
+        c.edi = R32(c.esi);  // 0023031B mov edi, [esi]
+        CallAt(c, 0x000B3690, 0x00230322);  // 0023031D call 0x000B3690
+        Push(c, c.edi);  // 00230322 push edi
+        CallAt(c, 0x0022C0F0, 0x00230328);  // 00230323 call 0x0022C0F0
+        c.eax = R32(c.esi + 0x568u);  // 00230328 mov eax, [esi+0x568]
+        c.ecx = 0x8F0470u;  // 0023032E mov ecx, 0x8F0470
+        CallAt(c, 0x0002B0A0, 0x00230338);  // 00230333 call 0x0002B0A0
+        c.eax = R32(c.esi);  // 00230338 mov eax, [esi]
+        W32(c.esi + 0x568u, 0x0u);  // 0023033A mov dword ptr [esi+0x568], 0x00
+        W8(c.eax + 0x294u, uint8_t(0x0u));  // 00230344 mov byte ptr [eax+0x294], 0x00
+        c.edi = Pop(c);  // 0023034B pop edi
+    }
+    return Ret(c);  // 0023034C ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00230310) { decomp::exact::Vehicle_ReleaseRagdollBody(ctx); }
 DECOMP_FUNC(00248730) { decomp::Vehicle_DecayTurnRate(ctx); }
 DECOMP_FUNC(0024E140) { decomp::Turret_ClearUser(ctx); }
 DECOMP_FUNC(0024E2C0) { decomp::Turret_SetFiring(ctx); }
@@ -8798,12 +8801,6 @@ loc_00225C1E:
     return Ret(c);
 }
 
-// Vehicle_UpdateThenTick (0022EBD0): 0xB3690 called, then on to 0x22C0F0
-void Vehicle_UpdateThenTick(X86Context& c) {
-    CallAt(c, 0x000B3690, 0x0022EBD5);
-    return Jump(c, 0x0022C0F0);
-}
-
 // Vehicle_GetDefTable (00248A70): returns 0x950E00
 void Vehicle_GetDefTable(X86Context& c) {
     c.eax = 0x950E00u;
@@ -8972,7 +8969,14 @@ DECOMP_FUNC(00225510) { decomp::Vehicle_Thunk_B41A0(ctx); }
 DECOMP_FUNC(002259D0) { decomp::Vehicle_SetWheelState(ctx); }
 DECOMP_FUNC(00225A30) { decomp::Vehicle_SetField1D30(ctx); }
 DECOMP_FUNC(00225BC0) { decomp::Vehicle_GetSpeedFactor(ctx); }
-DECOMP_FUNC(0022EBD0) { decomp::Vehicle_UpdateThenTick(ctx); }
+namespace decomp::exact {
+// Vehicle_UpdateThenTick (0022EBD0): 0xB3690 called, then on to 0x22C0F0
+static void Vehicle_UpdateThenTick(X86Context& c) {
+    CallAt(c, 0x000B3690, 0x0022EBD5);  // 0022EBD0 call 0x000B3690
+    return Jump(c, 0x0022C0F0);  // 0022EBD5 jmp 0x0022C0F0
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0022EBD0) { decomp::exact::Vehicle_UpdateThenTick(ctx); }
 DECOMP_FUNC(00248A70) { decomp::Vehicle_GetDefTable(ctx); }
 DECOMP_FUNC(00248B50) { decomp::Vehicle_GetHandle950230(ctx); }
 DECOMP_FUNC(00248B60) { decomp::Vehicle_ClearHandles(ctx); }

@@ -2865,19 +2865,22 @@ namespace {
 
 using namespace decomp::regs;
 
+}  // namespace
+}  // namespace
+namespace decomp::exact {
 // GScr_EmptyStub174 (00234AD0): an empty script function
-void GScr_EmptyStub174(X86Context& c) {
-    return Ret(c);
+static void GScr_EmptyStub174(X86Context& c) {
+    return Ret(c);  // 00234AD0 ret
 }
-
+}  // namespace decomp::exact
+DECOMP_FUNC(00234AD0) { decomp::exact::GScr_EmptyStub174(ctx); }
+namespace decomp::exact {
 // GScr_EmptyStub173 (00234AE0): an empty script function
-void GScr_EmptyStub173(X86Context& c) {
-    return Ret(c);
+static void GScr_EmptyStub173(X86Context& c) {
+    return Ret(c);  // 00234AE0 ret
 }
-}  // namespace
-}  // namespace
-DECOMP_FUNC(00234AD0) { decomp::GScr_EmptyStub174(ctx); }
-DECOMP_FUNC(00234AE0) { decomp::GScr_EmptyStub173(ctx); }
+}  // namespace decomp::exact
+DECOMP_FUNC(00234AE0) { decomp::exact::GScr_EmptyStub173(ctx); }
 
 // ---- from game_mid.cpp ----
 // Middle-sized game and front-end functions: weapons, dialogue, waits, spawns and orientation of entities, the

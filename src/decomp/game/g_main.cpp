@@ -6955,61 +6955,6 @@ namespace {
 
 using namespace decomp::regs;
 
-// G_DObjGetTagLocalOrigin (0022D580): a tag's local origin: its index in the entity's DObj and the skeleton built to
-// read it (in: EAX, ECX)
-void G_DObjGetTagLocalOrigin(X86Context& c) {
-    Push(c, c.ebp);
-    c.ebp = c.esp;
-    c.esp = c.esp & 0xFFFFFFF0u;
-    c.esp = c.esp - 0x18u;
-    Push(c, c.esi);
-    Push(c, c.edi);
-    c.edi = c.eax;
-    c.eax = R32(c.edi + 0x22Cu);
-    if (c.eax != 0) {
-        c.esi = R32(c.ecx * 4 + 0x98A490u);
-        CallAt(c, 0x0023AEA0, 0x0022D5A3);
-        c.esi = c.eax;
-        goto loc_0022D5AA;
-    }
-    c.esi = c.esi | 0xFFFFFFFFu;
-loc_0022D5AA:
-    CallAt(c, 0x002D7210, 0x0022D5AF);
-    c.eax = R32(c.edi + 0x22Cu);
-    c.ecx = R32(c.eax + 0x20u);
-    if (c.ecx == 0) {
-        c.eax = 0u;
-        goto loc_0022D5CB;
-    }
-    c.edx = uint32_t(R8(c.eax + 0x60u));
-    c.edx = c.edx << 6u;
-    c.eax = c.edx + c.ecx * 1 + 0x30u;
-loc_0022D5CB:
-    c.esi = c.esi << 6u;
-    c.esi = c.esi + c.eax;
-    c.eax = c.esi;
-    LoadSS(c, 0, R32(c.eax + 0x30u));
-    W32(c.esp + 0x10u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.eax + 0x34u));
-    c.ecx = R32(c.esp + 0x10u);
-    W32(c.esp + 0x14u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.eax + 0x38u));
-    c.edx = R32(c.esp + 0x14u);
-    c.eax = c.ebx;
-    W32(c.eax, c.ecx);
-    W32(c.eax + 0x4u, c.edx);
-    c.edx = R32(c.esp + 0x1Cu);
-    W32(c.esp + 0x18u, c.xmm[0].u[0]);
-    c.ecx = R32(c.esp + 0x18u);
-    W32(c.eax + 0x8u, c.ecx);
-    c.edi = Pop(c);
-    W32(c.eax + 0xCu, c.edx);
-    c.esi = Pop(c);
-    c.esp = c.ebp;
-    c.ebp = Pop(c);
-    return Ret(c);
-}
-
 // SpawnVars_Copy (00248080): (ESI to, EDI from): two script strings assigned, the fields copied and the bit fields of
 // the word at +0x3C merged (in: EDI, ESI)
 void SpawnVars_Copy(X86Context& c) {
@@ -7748,7 +7693,63 @@ loc_002697B3:
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(0022D580) { decomp::G_DObjGetTagLocalOrigin(ctx); }
+namespace decomp::exact {
+// G_DObjGetTagLocalOrigin (0022D580): a tag's local origin: its index in the entity's DObj and the skeleton built to
+// read it (in: EAX, ECX)
+static void G_DObjGetTagLocalOrigin(X86Context& c) {
+    Push(c, c.ebp);  // 0022D580 push ebp
+    c.ebp = c.esp;  // 0022D581 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 0022D583 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0x18u;  // 0022D586 sub esp, 0x18
+    Push(c, c.esi);  // 0022D589 push esi
+    Push(c, c.edi);  // 0022D58A push edi
+    c.edi = c.eax;  // 0022D58B mov edi, eax
+    c.eax = R32(c.edi + 0x22Cu);  // 0022D58D mov eax, [edi+0x22C]
+    if (c.eax != 0) {  // 0022D595 jz 0x0022D5A7
+        c.esi = R32(c.ecx * 4 + 0x98A490u);  // 0022D597 mov esi, [ecx*4+0x98A490]
+        CallAt(c, 0x0023AEA0, 0x0022D5A3);  // 0022D59E call 0x0023AEA0
+        c.esi = c.eax;  // 0022D5A3 mov esi, eax
+        goto loc_0022D5AA;  // 0022D5A5 jmp 0x0022D5AA
+    }
+    c.esi = c.esi | 0xFFFFFFFFu;  // 0022D5A7 or esi, 0xFFFFFFFF
+loc_0022D5AA:
+    CallAt(c, 0x002D7210, 0x0022D5AF);  // 0022D5AA call 0x002D7210
+    c.eax = R32(c.edi + 0x22Cu);  // 0022D5AF mov eax, [edi+0x22C]
+    c.ecx = R32(c.eax + 0x20u);  // 0022D5B5 mov ecx, [eax+0x20]
+    if (c.ecx == 0) {  // 0022D5BA jnz 0x0022D5C0
+        c.eax = 0u;  // 0022D5BC xor eax, eax
+        goto loc_0022D5CB;  // 0022D5BE jmp 0x0022D5CB
+    }
+    c.edx = uint32_t(R8(c.eax + 0x60u));  // 0022D5C0 movzx edx, byte ptr [eax+0x60]
+    c.edx = c.edx << 6u;  // 0022D5C4 shl edx, 0x06
+    c.eax = c.edx + c.ecx * 1 + 0x30u;  // 0022D5C7 lea eax, [edx+ecx*1+0x30]
+loc_0022D5CB:
+    c.esi = c.esi << 6u;  // 0022D5CB shl esi, 0x06
+    c.esi = c.esi + c.eax;  // 0022D5CE add esi, eax
+    c.eax = c.esi;  // 0022D5D0 mov eax, esi
+    LoadSS(c, 0, R32(c.eax + 0x30u));  // 0022D5D2 movss xmm0, dword ptr [eax+0x30]
+    W32(c.esp + 0x10u, c.xmm[0].u[0]);  // 0022D5D7 movss [esp+0x10], xmm0
+    LoadSS(c, 0, R32(c.eax + 0x34u));  // 0022D5DD movss xmm0, dword ptr [eax+0x34]
+    c.ecx = R32(c.esp + 0x10u);  // 0022D5E2 mov ecx, [esp+0x10]
+    W32(c.esp + 0x14u, c.xmm[0].u[0]);  // 0022D5E6 movss [esp+0x14], xmm0
+    LoadSS(c, 0, R32(c.eax + 0x38u));  // 0022D5EC movss xmm0, dword ptr [eax+0x38]
+    c.edx = R32(c.esp + 0x14u);  // 0022D5F1 mov edx, [esp+0x14]
+    c.eax = c.ebx;  // 0022D5F5 mov eax, ebx
+    W32(c.eax, c.ecx);  // 0022D5F7 mov [eax], ecx
+    W32(c.eax + 0x4u, c.edx);  // 0022D5F9 mov [eax+0x04], edx
+    c.edx = R32(c.esp + 0x1Cu);  // 0022D5FC mov edx, [esp+0x1C]
+    W32(c.esp + 0x18u, c.xmm[0].u[0]);  // 0022D600 movss [esp+0x18], xmm0
+    c.ecx = R32(c.esp + 0x18u);  // 0022D606 mov ecx, [esp+0x18]
+    W32(c.eax + 0x8u, c.ecx);  // 0022D60A mov [eax+0x08], ecx
+    c.edi = Pop(c);  // 0022D60D pop edi
+    W32(c.eax + 0xCu, c.edx);  // 0022D60E mov [eax+0x0C], edx
+    c.esi = Pop(c);  // 0022D611 pop esi
+    c.esp = c.ebp;  // 0022D612 mov esp, ebp
+    c.ebp = Pop(c);  // 0022D614 pop ebp
+    return Ret(c);  // 0022D615 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0022D580) { decomp::exact::G_DObjGetTagLocalOrigin(ctx); }
 DECOMP_FUNC(00248080) { decomp::SpawnVars_Copy(ctx); }
 DECOMP_FUNC(00248410) { decomp::G_EmptyStub_248410(ctx); }
 DECOMP_FUNC(00248A30) { decomp::Ent_Callback348Stub2(ctx); }

@@ -555,17 +555,6 @@ void Actor_NoOp_1FB7C0(X86Context& c) {
     return Ret(c);  // 001FB7C0 ret
 }
 
-// Actor_MarkPathNodeUsed (001FB7D0): (ecx the path, eax the index) the node's word +0x10 set to 1 when the index is in
-// range
-void Actor_MarkPathNodeUsed(X86Context& c) {
-    if (int32_t(c.eax) < 0) goto loc_001FB7E3;  // 001FB7D2 jl 0x001FB7E3
-    if (int32_t(c.eax) >= int32_t(0x5u)) goto loc_001FB7E3;  // 001FB7D7 jnl 0x001FB7E3
-    c.eax = c.eax + c.eax * 2;  // 001FB7D9 lea eax, [eax+eax*2]
-    W16(c.ecx + c.eax * 8 + 0x10u, uint16_t(0x1u));  // 001FB7DC mov word ptr [ecx+eax*8+0x10], 0x01
-loc_001FB7E3:
-    return Ret(c);  // 001FB7E3 ret
-}
-
 // Actor_GetEntity (001FB850): (eax the actor index) the entity of the actor at 0x985384
 void Actor_GetEntity(X86Context& c) {
     c.ecx = R32(c.eax * 4 + 0x985384u);  // 001FB850 mov ecx, [eax*4+0x985384]
@@ -979,7 +968,21 @@ DECOMP_FUNC(001FB740) { decomp::Actor_NoOp_1FB740(ctx); }
 DECOMP_FUNC(001FB750) { decomp::Actor_ResetGoalPos(ctx); }
 DECOMP_FUNC(001FB770) { decomp::Actor_GetGrenadeFraction(ctx); }
 DECOMP_FUNC(001FB7C0) { decomp::Actor_NoOp_1FB7C0(ctx); }
-DECOMP_FUNC(001FB7D0) { decomp::Actor_MarkPathNodeUsed(ctx); }
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// Actor_MarkPathNodeUsed (001FB7D0): (ecx the path, eax the index) the node's word +0x10 set to 1 when the index is in
+// range
+static void Actor_MarkPathNodeUsed(X86Context& c) {
+    if (int32_t(c.eax) < 0) goto loc_001FB7E3;  // 001FB7D2 jl 0x001FB7E3
+    if (int32_t(c.eax) >= int32_t(0x5u)) goto loc_001FB7E3;  // 001FB7D7 jnl 0x001FB7E3
+    c.eax = c.eax + c.eax * 2;  // 001FB7D9 lea eax, [eax+eax*2]
+    W16(c.ecx + c.eax * 8 + 0x10u, uint16_t(0x1u));  // 001FB7DC mov word ptr [ecx+eax*8+0x10], 0x01
+loc_001FB7E3:
+    return Ret(c);  // 001FB7E3 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(001FB7D0) { decomp::exact::Actor_MarkPathNodeUsed(ctx); }
 DECOMP_FUNC(001FB850) { decomp::Actor_GetEntity(ctx); }
 DECOMP_FUNC(001FB8A0) { decomp::Actor_SetMoveMode(ctx); }
 DECOMP_FUNC(001FBD00) { decomp::Actor_StartPathFollow(ctx); }

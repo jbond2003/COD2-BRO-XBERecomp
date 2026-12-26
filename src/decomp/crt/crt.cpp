@@ -29,14 +29,6 @@ uint32_t Path_PastFirstCorner(uint32_t path) { return at<int16_t>(path, 0x386) >
 // the path has corners (+0x380)
 uint32_t Path_HasCorners(uint32_t path) { return at<int16_t>(path, 0x380) > 0 ? 1 : 0; }
 
-// for a path with corners: out gets the corner count plus one and -2, and the answer is 1; else 0
-uint32_t Path_GetCornerRange(uint32_t path, uint32_t out) {
-    if (at<int16_t>(path, 0x380) == 0) return 0;
-    at<int32_t>(out, 4) = -2;
-    at<int32_t>(out, 0) = int32_t(at<int16_t>(path, 0x380)) + 1;
-    return 1;
-}
-
 // keeps value at 0x00926d4c
 uint32_t AI_SetGlobal926D4C(uint32_t value) {
     title_global<uint32_t>(0x00926D4C) = value;
@@ -46,28 +38,6 @@ uint32_t AI_SetGlobal926D4C(uint32_t value) {
 // the entry of the table at 0x008ff02c
 uint32_t AI_TableEntry8FF02C(uint32_t index) { return title_global<uint32_t>(0x008FF02C + index * 4); }
 
-// clears +8 of the object when it is value; ecx as the game leaves it
-uint32_t AI_ClearField8If(uint32_t object, uint32_t value) {
-    const uint32_t ecx = at<uint32_t>(object, 8);
-    if (ecx == value) at<uint32_t>(object, 8) = 0;
-    return ecx;
-}
-
-// +8 of the object becomes +8 of other when its +4 is value, else 0
-void AI_CopyField8If(uint32_t object, uint32_t value, uint32_t other) {
-    at<uint32_t>(object, 8) = at<uint32_t>(object, 4) == value ? at<uint32_t>(other, 8) : 0;
-}
-
-// xmm0 times 0x0083eb38 as an integer from -500 to 1000; xmm0 as the game leaves it
-uint32_t AI_ScaleToClampedInt(float value) {
-    const float v = value * g(0x0083EB38);
-    t_ctx->xmm[0].u[0] = Bits(v);  // mulss: the other lanes stay
-    int32_t r = sse_cvtt(v);
-    if (r < -500) return uint32_t(-500);
-    if (r > 1000) r = 1000;
-    return uint32_t(r);
-}
-
 // a sort compare by +4, highest first: b's +4 less a's
 uint32_t AI_CompareField4Descending(uint32_t a, uint32_t b) { return uint32_t(Wrap(at<uint32_t>(b, 4) - at<uint32_t>(a, 4))); }
 }  // namespace
@@ -75,42 +45,76 @@ uint32_t AI_CompareField4Descending(uint32_t a, uint32_t b) { return uint32_t(Wr
 using decomp::Arg;
 
 // the path in eax; the flag in eax
-DECOMP_FUNC(001FB000) {
-    ctx.eax = decomp::Path_Flag10(ctx.eax);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+static void Path_Flag10(X86Context& c) {
+    c.eax = R32(c.eax + 0x3BCu);  // 001FB000 mov eax, [eax+0x3BC]
+    c.eax = c.eax >> 4u;  // 001FB006 shr eax, 0x04
+    c.eax = c.eax & 0x1u;  // 001FB009 and eax, 0x01
+    return Ret(c);  // 001FB00C ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(001FB000) { decomp::exact::Path_Flag10(ctx); }
 
 // the path in ecx; the answer in eax
-DECOMP_FUNC(001FB010) {
-    ctx.eax = decomp::Path_PastFirstCorner(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void Path_PastFirstCorner(X86Context& c) {
+    c.eax = 0u;  // 001FB010 xor eax, eax
+    SetLow8(c.eax, (int16_t(uint32_t(R16(c.ecx + 0x386u))) > int16_t((c.eax & 0xFFFF))) ? 1u : 0u);  // 001FB019 setnle al
+    return Ret(c);  // 001FB01C ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(001FB010) { decomp::exact::Path_PastFirstCorner(ctx); }
 
 // the path in eax; the flag in eax
-DECOMP_FUNC(001FB020) {
-    ctx.eax = decomp::Path_Flag40(ctx.eax);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void Path_Flag40(X86Context& c) {
+    c.eax = R32(c.eax + 0x3BCu);  // 001FB020 mov eax, [eax+0x3BC]
+    c.eax = c.eax >> 6u;  // 001FB026 shr eax, 0x06
+    c.eax = c.eax & 0x1u;  // 001FB029 and eax, 0x01
+    return Ret(c);  // 001FB02C ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(001FB020) { decomp::exact::Path_Flag40(ctx); }
 
 // the path in eax; the flag in eax
-DECOMP_FUNC(001FB030) {
-    ctx.eax = decomp::Path_Flag1(ctx.eax);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void Path_Flag1(X86Context& c) {
+    c.eax = R32(c.eax + 0x3BCu);  // 001FB030 mov eax, [eax+0x3BC]
+    c.eax = c.eax & 0x1u;  // 001FB036 and eax, 0x01
+    return Ret(c);  // 001FB039 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(001FB030) { decomp::exact::Path_Flag1(ctx); }
 
 // the path in ecx; the answer in eax
-DECOMP_FUNC(001FB040) {
-    ctx.eax = decomp::Path_HasCorners(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void Path_HasCorners(X86Context& c) {
+    c.eax = 0u;  // 001FB040 xor eax, eax
+    SetLow8(c.eax, (int16_t(uint32_t(R16(c.ecx + 0x380u))) > int16_t((c.eax & 0xFFFF))) ? 1u : 0u);  // 001FB049 setnle al
+    return Ret(c);  // 001FB04C ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(001FB040) { decomp::exact::Path_HasCorners(ctx); }
 
 // the path in ecx, out in eax; the answer in eax
-DECOMP_FUNC(001FB0B0) {
-    const uint32_t out = ctx.eax;
-    ctx.eax = decomp::Path_GetCornerRange(ctx.ecx, out);
-    if (ctx.eax) ctx.ecx = decomp::at<uint32_t>(out, 0);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// for a path with corners: out gets the corner count plus one and -2, and the answer is 1; else 0
+static void Path_GetCornerRange(X86Context& c) {
+    if (uint32_t(R16(c.ecx + 0x380u)) == 0x0u) {  // 001FB0B8 jnz 0x001FB0BD
+        c.eax = 0u;  // 001FB0BA xor eax, eax
+        return Ret(c);  // 001FB0BC ret
+    }
+    W32(c.eax + 0x4u, 0xFFFFFFFEu);  // 001FB0BD mov dword ptr [eax+0x04], 0xFFFFFFFE
+    c.ecx = uint32_t(int32_t(int16_t(uint32_t(R16(c.ecx + 0x380u)))));  // 001FB0C4 movsx ecx, word ptr [ecx+0x380]
+    c.ecx = c.ecx + 1u;  // 001FB0CB inc ecx
+    W32(c.eax, c.ecx);  // 001FB0CC mov [eax], ecx
+    c.eax = 0x1u;  // 001FB0CE mov eax, 0x01
+    return Ret(c);  // 001FB0D3 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(001FB0B0) { decomp::exact::Path_GetCornerRange(ctx); }
 
 // the value on the stack, also in eax
 DECOMP_FUNC(001FA100) {
@@ -119,32 +123,63 @@ DECOMP_FUNC(001FA100) {
 }
 
 // the index in eax; the entry in eax
-DECOMP_FUNC(001FA500) {
-    ctx.eax = decomp::AI_TableEntry8FF02C(ctx.eax);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+static void AI_TableEntry8FF02C(X86Context& c) {
+    c.eax = R32(c.eax * 4 + 0x8FF02Cu);  // 001FA500 mov eax, [eax*4+0x8FF02C]
+    return Ret(c);  // 001FA507 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(001FA500) { decomp::exact::AI_TableEntry8FF02C(ctx); }
 
 // the object in eax, the value in edx
-DECOMP_FUNC(001FA620) {
-    ctx.ecx = decomp::AI_ClearField8If(ctx.eax, ctx.edx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// clears +8 of the object when it is value; ecx as the game leaves it
+static void AI_ClearField8If(X86Context& c) {
+    c.ecx = R32(c.eax + 0x8u);  // 001FA620 mov ecx, [eax+0x08]
+    if (c.ecx == c.edx) {  // 001FA625 jnz 0x001FA62E
+        W32(c.eax + 0x8u, 0x0u);  // 001FA627 mov dword ptr [eax+0x08], 0x00
+    }
+    return Ret(c);  // 001FA62E ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(001FA620) { decomp::exact::AI_ClearField8If(ctx); }
 
 // the object in eax, the value in edx, the other on the stack
-DECOMP_FUNC(001FA630) {
-    const uint32_t ecx = decomp::at<uint32_t>(ctx.eax, 4);
-    const bool same = ecx == ctx.edx;
-    decomp::AI_CopyField8If(ctx.eax, ctx.edx, decomp::Arg(ctx, 0));
-    ctx.ecx = same ? decomp::at<uint32_t>(ctx.eax, 8) : ecx;
-    if (same) ctx.edx = decomp::Arg(ctx, 0);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// +8 of the object becomes +8 of other when its +4 is value, else 0
+static void AI_CopyField8If(X86Context& c) {
+    c.ecx = R32(c.eax + 0x4u);  // 001FA630 mov ecx, [eax+0x04]
+    if (c.ecx == c.edx) {  // 001FA635 jnz 0x001FA642
+        c.edx = R32(c.esp + 0x4u);  // 001FA637 mov edx, [esp+0x04]
+        c.ecx = R32(c.edx + 0x8u);  // 001FA63B mov ecx, [edx+0x08]
+        W32(c.eax + 0x8u, c.ecx);  // 001FA63E mov [eax+0x08], ecx
+        return Ret(c);  // 001FA641 ret
+    }
+    W32(c.eax + 0x8u, 0x0u);  // 001FA642 mov dword ptr [eax+0x08], 0x00
+    return Ret(c);  // 001FA649 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(001FA630) { decomp::exact::AI_CopyField8If(ctx); }
 
 // the value in xmm0; the integer in eax
-DECOMP_FUNC(001FA650) {
-    ctx.eax = decomp::AI_ScaleToClampedInt(std::bit_cast<float>(ctx.xmm[0].u[0]));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// xmm0 times 0x0083eb38 as an integer from -500 to 1000; xmm0 as the game leaves it
+static void AI_ScaleToClampedInt(X86Context& c) {
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB38u);  // 001FA650 mulss xmm0, [0x0083EB38]
+    c.eax = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 001FA658 cvttss2si eax, xmm0
+    if (int32_t(c.eax) < int32_t(0xFFFFFE0Cu)) {  // 001FA661 jnl 0x001FA669
+        c.eax = 0xFFFFFE0Cu;  // 001FA663 mov eax, 0xFFFFFE0C
+        return Ret(c);  // 001FA668 ret
+    }
+    if (int32_t(c.eax) > int32_t(0x3E8u)) {  // 001FA66E jle 0x001FA675
+        c.eax = 0x3E8u;  // 001FA670 mov eax, 0x3E8
+    }
+    return Ret(c);  // 001FA675 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(001FA650) { decomp::exact::AI_ScaleToClampedInt(ctx); }
 
 // a and b on the stack; the difference in eax, a in ecx
 DECOMP_FUNC(001FA990) {

@@ -160,83 +160,107 @@ void Ragdoll_RemoveBody(X86Context& c) {
     Ret(c);
 }
 
-// Ragdoll_FreePhysics (esi ragdoll): its physics (+0x568) let go (0xb3690, 0x22c0f0 on the entity, 0x2b0a0 into
-// the pool 0x8f0470), the pointer and the entity's +0x294 cleared
-void Ragdoll_FreePhysics(X86Context& c, uint32_t r1, uint32_t r2, uint32_t r3) {
-    c.ecx = R32(c.esi + 0x568);
-    if (c.ecx == 0) return;
-    Push(c, c.edi);
-    c.edi = R32(c.esi);
-    CallAt(c, 0x000B3690, r1);
-    Push(c, c.edi);
-    CallAt(c, 0x0022C0F0, r2);
-    c.eax = R32(c.esi + 0x568);
-    c.ecx = 0x008F0470;
-    CallAt(c, 0x0002B0A0, r3);
-    c.eax = R32(c.esi);
-    W32(c.esi + 0x568, 0);
-    W8(c.eax + 0x294, 0);
-    c.edi = Pop(c);
-}
-
-// Ragdoll_UpdateFromEntity (esi ragdoll, time; ret 4): the entity's pose (0x2de120) into an aligned stack block,
-// 0x22c760 (xmm0 the time), then 0xb31f0 with the physics when there is one
-void Ragdoll_UpdateFromEntity(X86Context& c) {
-    Push(c, c.ebp);
-    c.ebp = c.esp;
-    c.esp &= 0xFFFFFFF0u;
-    c.esp -= 0x40;
-    c.ecx = R32(c.esi);
-    c.eax = c.esp;
-    Push(c, c.eax);
-    Push(c, c.ecx);
-    CallAt(c, 0x002DE120, 0x002302E5);
-    LoadSS(c, 0, R32(c.ebp + 8));
-    Push(c, c.esi);
-    CallAt(c, 0x0022C760, 0x002302F0);
-    c.ecx = R32(c.esi + 0x568);
-    if (c.ecx != 0) CallAt(c, 0x000B31F0, 0x002302FF);
-    c.esp = c.ebp;
-    c.ebp = Pop(c);
-    Ret(c, 4);
-}
-
-// PhysRagdoll_BuildAndReset (esi ragdoll, eax): +0x1d34 set, built (0x231860), its times reset (+0x1d40 0, +0x1d44
-// 1.0), 0xb3050, then +0x1d3c and +0x1d38 cleared
-void PhysRagdoll_BuildAndReset(X86Context& c) {
-    Push(c, c.ecx);
-    Push(c, c.esi);
-    W32(c.esi + 0x1D34, c.eax);
-    CallAt(c, 0x00231860, 0x0023433D);
-    c.xmm[0] = X86Xmm{};
-    W32(c.esi + 0x1D40, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(0x0083EB24));
-    c.ecx = c.esi;
-    W32(c.esi + 0x1D44, c.xmm[0].u[0]);
-    CallAt(c, 0x000B3050, 0x0023435F);
-    c.xmm[0] = X86Xmm{};
-    W8(c.esi + 0x1D3C, 0);
-    W32(c.esi + 0x1D38, c.xmm[0].u[0]);
-    Ret(c);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(00224FC0) { decomp::PhysRagdoll_FindCapsuleById(ctx); }
 DECOMP_FUNC(00225A00) { decomp::PhysRagdoll_DestroyBodies(ctx); }
 DECOMP_FUNC(00226200) { decomp::Ragdoll_RemoveBody(ctx); }
-DECOMP_FUNC(0022FB30) {
-    decomp::Ragdoll_FreePhysics(ctx, 0x0022FB42, 0x0022FB48, 0x0022FB58);
-    decomp::Ret(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// Ragdoll_FreePhysics (esi ragdoll): its physics (+0x568) let go (0xb3690, 0x22c0f0 on the entity, 0x2b0a0 into
+// the pool 0x8f0470), the pointer and the entity's +0x294 cleared
+static void Ragdoll_FreePhysics(X86Context& c) {
+    c.ecx = R32(c.esi + 0x568u);  // 0022FB30 mov ecx, [esi+0x568]
+    if (c.ecx != 0) {  // 0022FB38 jz 0x0022FB6C
+        Push(c, c.edi);  // 0022FB3A push edi
+        c.edi = R32(c.esi);  // 0022FB3B mov edi, [esi]
+        CallAt(c, 0x000B3690, 0x0022FB42);  // 0022FB3D call 0x000B3690
+        Push(c, c.edi);  // 0022FB42 push edi
+        CallAt(c, 0x0022C0F0, 0x0022FB48);  // 0022FB43 call 0x0022C0F0
+        c.eax = R32(c.esi + 0x568u);  // 0022FB48 mov eax, [esi+0x568]
+        c.ecx = 0x8F0470u;  // 0022FB4E mov ecx, 0x8F0470
+        CallAt(c, 0x0002B0A0, 0x0022FB58);  // 0022FB53 call 0x0002B0A0
+        c.eax = R32(c.esi);  // 0022FB58 mov eax, [esi]
+        W32(c.esi + 0x568u, 0x0u);  // 0022FB5A mov dword ptr [esi+0x568], 0x00
+        W8(c.eax + 0x294u, uint8_t(0x0u));  // 0022FB64 mov byte ptr [eax+0x294], 0x00
+        c.edi = Pop(c);  // 0022FB6B pop edi
+    }
+    return Ret(c);  // 0022FB6C ret
 }
-DECOMP_FUNC(002302D0) { decomp::Ragdoll_UpdateFromEntity(ctx); }
-DECOMP_FUNC(00234330) { decomp::PhysRagdoll_BuildAndReset(ctx); }
+}  // namespace decomp::exact
+DECOMP_FUNC(0022FB30) { decomp::exact::Ragdoll_FreePhysics(ctx); }
+namespace decomp::exact {
+// Ragdoll_UpdateFromEntity (esi ragdoll, time; ret 4): the entity's pose (0x2de120) into an aligned stack block,
+// 0x22c760 (xmm0 the time), then 0xb31f0 with the physics when there is one
+static void Ragdoll_UpdateFromEntity(X86Context& c) {
+    Push(c, c.ebp);  // 002302D0 push ebp
+    c.ebp = c.esp;  // 002302D1 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 002302D3 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0x40u;  // 002302D6 sub esp, 0x40
+    c.ecx = R32(c.esi);  // 002302D9 mov ecx, [esi]
+    c.eax = c.esp;  // 002302DB lea eax, [esp]
+    Push(c, c.eax);  // 002302DE push eax
+    Push(c, c.ecx);  // 002302DF push ecx
+    CallAt(c, 0x002DE120, 0x002302E5);  // 002302E0 call 0x002DE120
+    LoadSS(c, 0, R32(c.ebp + 0x8u));  // 002302E5 movss xmm0, dword ptr [ebp+0x08]
+    Push(c, c.esi);  // 002302EA push esi
+    CallAt(c, 0x0022C760, 0x002302F0);  // 002302EB call 0x0022C760
+    c.ecx = R32(c.esi + 0x568u);  // 002302F0 mov ecx, [esi+0x568]
+    if (c.ecx != 0) {  // 002302F8 jz 0x002302FF
+        CallAt(c, 0x000B31F0, 0x002302FF);  // 002302FA call 0x000B31F0
+    }
+    c.esp = c.ebp;  // 002302FF mov esp, ebp
+    c.ebp = Pop(c);  // 00230301 pop ebp
+    return Ret(c, 0x4);  // 00230302 ret 0x04
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(002302D0) { decomp::exact::Ragdoll_UpdateFromEntity(ctx); }
+namespace decomp::exact {
+// PhysRagdoll_BuildAndReset (esi ragdoll, eax): +0x1d34 set, built (0x231860), its times reset (+0x1d40 0, +0x1d44
+// 1.0), 0xb3050, then +0x1d3c and +0x1d38 cleared
+static void PhysRagdoll_BuildAndReset(X86Context& c) {
+    Push(c, c.ecx);  // 00234330 push ecx
+    Push(c, c.esi);  // 00234331 push esi
+    W32(c.esi + 0x1D34u, c.eax);  // 00234332 mov [esi+0x1D34], eax
+    CallAt(c, 0x00231860, 0x0023433D);  // 00234338 call 0x00231860
+    c.xmm[0] = X86Xmm{};  // 0023433D xorps xmm0, xmm0
+    W32(c.esi + 0x1D40u, c.xmm[0].u[0]);  // 00234340 movss [esi+0x1D40], xmm0
+    LoadSS(c, 0, R32(0x83EB24u));  // 00234348 movss xmm0, dword ptr [0x0083EB24]
+    c.ecx = c.esi;  // 00234350 mov ecx, esi
+    W32(c.esi + 0x1D44u, c.xmm[0].u[0]);  // 00234352 movss [esi+0x1D44], xmm0
+    CallAt(c, 0x000B3050, 0x0023435F);  // 0023435A call 0x000B3050
+    c.xmm[0] = X86Xmm{};  // 0023435F xorps xmm0, xmm0
+    W8(c.esi + 0x1D3Cu, uint8_t(0x0u));  // 00234362 mov byte ptr [esi+0x1D3C], 0x00
+    W32(c.esi + 0x1D38u, c.xmm[0].u[0]);  // 00234369 movss [esi+0x1D38], xmm0
+    return Ret(c);  // 00234371 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00234330) { decomp::exact::PhysRagdoll_BuildAndReset(ctx); }
 // Ragdoll_Free (esi ragdoll): its physics freed, then on into the pool's free (0x2afb0, ecx the pool 0x8dfde0)
-DECOMP_FUNC(002348E0) {
-    decomp::Ragdoll_FreePhysics(ctx, 0x002348F2, 0x002348F8, 0x00234908);
-    ctx.eax = ctx.esi;
-    ctx.ecx = 0x008DFDE0;
-    decomp::Jump(ctx, 0x0002AFB0);
+namespace decomp::exact {
+static void Ragdoll_FreePhysics_002348E0(X86Context& c) {
+    c.ecx = R32(c.esi + 0x568u);  // 002348E0 mov ecx, [esi+0x568]
+    if (c.ecx != 0) {  // 002348E8 jz 0x0023491C
+        Push(c, c.edi);  // 002348EA push edi
+        c.edi = R32(c.esi);  // 002348EB mov edi, [esi]
+        CallAt(c, 0x000B3690, 0x002348F2);  // 002348ED call 0x000B3690
+        Push(c, c.edi);  // 002348F2 push edi
+        CallAt(c, 0x0022C0F0, 0x002348F8);  // 002348F3 call 0x0022C0F0
+        c.eax = R32(c.esi + 0x568u);  // 002348F8 mov eax, [esi+0x568]
+        c.ecx = 0x8F0470u;  // 002348FE mov ecx, 0x8F0470
+        CallAt(c, 0x0002B0A0, 0x00234908);  // 00234903 call 0x0002B0A0
+        c.eax = R32(c.esi);  // 00234908 mov eax, [esi]
+        W32(c.esi + 0x568u, 0x0u);  // 0023490A mov dword ptr [esi+0x568], 0x00
+        W8(c.eax + 0x294u, uint8_t(0x0u));  // 00234914 mov byte ptr [eax+0x294], 0x00
+        c.edi = Pop(c);  // 0023491B pop edi
+    }
+    c.eax = c.esi;  // 0023491C mov eax, esi
+    c.ecx = 0x8DFDE0u;  // 0023491E mov ecx, 0x8DFDE0
+    return Jump(c, 0x0002AFB0);  // 00234923 jmp 0x0002AFB0
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(002348E0) { decomp::exact::Ragdoll_FreePhysics_002348E0(ctx); }
 
 // ---- from core_small.cpp ----
 // Small core helpers: the compiler's array constructor and destructor loops, scalar deleting destructors of a few
@@ -250,54 +274,35 @@ DECOMP_FUNC(002348E0) {
 namespace decomp {
 namespace {
 
-uint32_t Raw(uint32_t fn, std::initializer_list<uint32_t> args, uint32_t ret) {
-    X86Context& c = *t_ctx;
-    const uint32_t esp = c.esp;
-    for (const uint32_t* p = args.end(); p != args.begin();) {
-        c.esp -= 4;
-        kernel::W32(c.esp, *--p);
-    }
-    c.esp -= 4;
-    kernel::W32(c.esp, ret);
-    {
-        X86GuestFp guest_fp(c);
-        x86_icall(c, kernel::g_base, fn);
-    }
-    c.esp = esp;
-    return c.eax;
-}
-
-uint32_t R32_core_small(uint32_t a) { return kernel::R32(a); }
-void W32_core_small(uint32_t a, uint32_t v) { kernel::W32(a, v); }
 }  // namespace
 
+}  // namespace
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
 // Phys_UpdateAll: 0x228bf0 run on each body of the table at 0x8feb70 (count 0x8feb9c; esi the body)
-void Phys_UpdateAll(X86Context& c) {
-    const uint32_t esp0 = c.esp, ebx0 = c.ebx, edi0 = c.edi;
-    W32_core_small(esp0 - 4, c.ebx);
-    c.ebx = R32_core_small(0x008FEB9C);
-    W32_core_small(esp0 - 8, c.edi);
-    c.edi = 0x008FEB70;
-    c.ebx = c.ebx * 4 + 0x008FEB70;
-    if (c.ebx != c.edi) {
-        const uint32_t esi0 = c.esi;
-        W32_core_small(esp0 - 12, c.esi);
-        c.esp = esp0 - 12;
-        do {
-            c.esi = R32_core_small(c.edi);
-            Raw(0x00228BF0, {}, 0x0022A0D7);
-            c.edi += 4;
-        } while (c.edi != c.ebx);
-        c.esi = esi0;
-    }
-    c.edi = edi0, c.ebx = ebx0;
-    c.esp = esp0;
+static void Phys_UpdateAll(X86Context& c) {
+    Push(c, c.ebx);  // 0022A0B0 push ebx
+    c.ebx = R32(0x8FEB9Cu);  // 0022A0B1 mov ebx, [0x008FEB9C]
+    Push(c, c.edi);  // 0022A0B7 push edi
+    c.edi = 0x8FEB70u;  // 0022A0B8 mov edi, 0x8FEB70
+    c.ebx = c.ebx * 4 + 0x8FEB70u;  // 0022A0BD lea ebx, [ebx*4+0x8FEB70]
+    if (c.ebx == c.edi) goto loc_0022A0DF;  // 0022A0C6 jz 0x0022A0DF
+    Push(c, c.esi);  // 0022A0C8 push esi
+    c.esp = c.esp;  // 0022A0C9 lea esp, [esp]
+loc_0022A0D0:
+    c.esi = R32(c.edi);  // 0022A0D0 mov esi, [edi]
+    CallAt(c, 0x00228BF0, 0x0022A0D7);  // 0022A0D2 call 0x00228BF0
+    c.edi = c.edi + 0x4u;  // 0022A0D7 add edi, 0x04
+    if (c.edi != c.ebx) goto loc_0022A0D0;  // 0022A0DC jnz 0x0022A0D0
+    c.esi = Pop(c);  // 0022A0DE pop esi
+loc_0022A0DF:
+    c.edi = Pop(c);  // 0022A0DF pop edi
+    c.ebx = Pop(c);  // 0022A0E0 pop ebx
+    return Ret(c);  // 0022A0E1 ret
 }
-}  // namespace
-DECOMP_FUNC(0022A0B0) {
-    decomp::Phys_UpdateAll(ctx);
-    decomp::ReturnCdecl(ctx);
-}
+}  // namespace decomp::exact
+DECOMP_FUNC(0022A0B0) { decomp::exact::Phys_UpdateAll(ctx); }
 
 // ---- from eng_mid.cpp ----
 // Middle-sized engine functions: anim scripts, vector inserts, texture freeing, effect systems and their random
@@ -1502,256 +1507,6 @@ loc_00226520:
     return Ret(c);
 }
 
-// PhysRagdoll_GetBoundingSphere (00229930): the sphere round all the ragdoll's capsules (in: EAX)
-void PhysRagdoll_GetBoundingSphere(X86Context& c) {
-    Push(c, c.ebp);
-    c.ebp = c.esp;
-    c.esp = c.esp & 0xFFFFFFF0u;
-    c.esp = c.esp - 0x14u;
-    Push(c, c.ebx);
-    c.ebx = R32(c.ebp + 0xCu);
-    Push(c, c.esi);
-    Push(c, c.edi);
-    c.esi = c.eax;
-    c.eax = R32(c.ebp + 0x8u);
-    c.ecx = R32(c.esi + 0xBF0u);
-    Push(c, c.ebx);
-    Push(c, c.eax);
-    CallAt(c, 0x0002A910, 0x00229951);
-    c.eax = R32(c.esi + 0xC44u);
-    c.esp = c.esp + 0x8u;
-    if (int32_t(c.eax) <= int32_t(0x1u)) goto loc_00229995;
-    c.esi = c.esi + 0xBF4u;
-    c.edi = c.eax - 0x1u;
-loc_00229968:
-    c.ecx = c.esp + 0xCu;
-    Push(c, c.ecx);
-    c.ecx = R32(c.esi);
-    c.edx = c.esp + 0x14u;
-    Push(c, c.edx);
-    CallAt(c, 0x0002A910, 0x00229979);
-    c.eax = R32(c.esp + 0x14u);
-    c.ecx = R32(c.ebp + 0x8u);
-    Push(c, c.eax);
-    c.edx = c.ebx;
-    c.eax = c.esp + 0x1Cu;
-    CallAt(c, 0x0002A230, 0x0022998C);
-    c.esp = c.esp + 0xCu;
-    c.esi = c.esi + 0x4u;
-    c.edi = c.edi - 1u;
-    if (c.edi != 0) goto loc_00229968;
-loc_00229995:
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebx = Pop(c);
-    c.esp = c.ebp;
-    c.ebp = Pop(c);
-    return Ret(c, 0x8);
-}
-
-// PhysRagdoll_ComputeBounds (00229C90): the ragdoll's bounding sphere merged from its bodies (in: ECX, EDI)
-void PhysRagdoll_ComputeBounds(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    Push(c, c.ecx);
-    c.eax = R32(c.edi + 0x80u);
-    Push(c, c.ebx);
-    Push(c, c.ebp);
-    c.ecx = c.eax + 0x20u;
-    Push(c, c.esi);
-    c.esi = R32(c.ecx);
-    c.ebx = c.edi + 0x90u;
-    c.edx = c.ebx;
-    W32(c.edx, c.esi);
-    c.esi = R32(c.ecx + 0x4u);
-    W32(c.edx + 0x4u, c.esi);
-    c.esi = R32(c.ecx + 0x8u);
-    W32(c.edx + 0x8u, c.esi);
-    c.ecx = R32(c.ecx + 0xCu);
-    W32(c.edx + 0xCu, c.ecx);
-    c.edx = R32(c.eax + 0x30u);
-    c.eax = R32(c.edi + 0x84u);
-    ua = c.eax; ub = 0x1u;
-    c.ebp = c.edi + 0xA0u;
-    W32(c.ebp, c.edx);
-    if (int32_t(ua) <= int32_t(ub)) goto loc_00229D0A;
-    c.eax = c.eax - 1u;
-    c.esi = 0x40u;
-    W32(c.esp + 0xCu, c.eax);
-    c.esp = c.esp;
-loc_00229CE0:
-    c.eax = R32(c.edi + 0x80u);
-    c.ecx = R32(c.eax + c.esi * 1 + 0x30u);
-    c.eax = c.eax + c.esi;
-    Push(c, c.ecx);
-    c.eax = c.eax + 0x20u;
-    c.edx = c.ebp;
-    c.ecx = c.ebx;
-    CallAt(c, 0x0002A230, 0x00229CF9);
-    c.eax = R32(c.esp + 0x10u);
-    c.esp = c.esp + 0x4u;
-    c.esi = c.esi + 0x40u;
-    c.eax = c.eax - 1u;
-    ua = c.eax;
-    W32(c.esp + 0xCu, c.eax);
-    if (ua != 0) goto loc_00229CE0;
-loc_00229D0A:
-    c.esi = Pop(c);
-    c.ebp = Pop(c);
-    c.ebx = Pop(c);
-    c.ecx = Pop(c);
-    return Ret(c);
-}
-
-// Ragdoll_UpdateAll (00230350): every active ragdoll updated (in: ECX)
-void Ragdoll_UpdateAll(X86Context& c) {
-    Push(c, c.esi);
-    Push(c, c.edi);
-    c.edi = R32(0x8F0464u);
-    c.esi = 0x8F02E0u;
-    c.edi = c.edi * 4 + 0x8F02E0u;
-    if (c.edi == c.esi) goto loc_00230381;
-    Push(c, c.ebx);
-    c.ebx = R32(c.esp + 0x10u);
-    c.ecx = c.ecx;
-loc_00230370:
-    c.eax = R32(c.esi);
-    Push(c, c.ebx);
-    Push(c, c.eax);
-    CallAt(c, 0x002301F0, 0x00230379);
-    c.esi = c.esi + 0x4u;
-    if (c.esi != c.edi) goto loc_00230370;
-    c.ebx = Pop(c);
-loc_00230381:
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    return Ret(c);
-}
-
-// Ragdoll_UpdateAllFromEntities (00230390): each ragdoll's launch target updated from its entity's matrix
-void Ragdoll_UpdateAllFromEntities(X86Context& c) {
-    Push(c, c.ebp);
-    c.ebp = c.esp;
-    c.esp = c.esp & 0xFFFFFFF0u;
-    c.esp = c.esp - 0x44u;
-    Push(c, c.ebx);
-    c.ebx = R32(0x8F0464u);
-    Push(c, c.esi);
-    Push(c, c.edi);
-    c.edi = 0x8F02E0u;
-    c.ebx = c.ebx * 4 + 0x8F02E0u;
-    if (c.ebx == c.edi) goto loc_002303E2;
-loc_002303B2:
-    c.esi = R32(c.edi);
-    c.ecx = R32(c.esi);
-    c.eax = c.esp + 0x10u;
-    Push(c, c.eax);
-    Push(c, c.ecx);
-    CallAt(c, 0x002DE120, 0x002303C1);
-    LoadSS(c, 0, R32(c.ebp + 0x8u));
-    Push(c, c.esi);
-    CallAt(c, 0x0022C760, 0x002303CC);
-    c.ecx = R32(c.esi + 0x568u);
-    if (c.ecx != 0) {
-        CallAt(c, 0x000B31F0, 0x002303DB);
-    }
-    c.edi = c.edi + 0x4u;
-    if (c.edi != c.ebx) goto loc_002303B2;
-loc_002303E2:
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebx = Pop(c);
-    c.esp = c.ebp;
-    c.ebp = Pop(c);
-    return Ret(c);
-}
-
-// PhysRagdoll_Collide (00231770): the ragdoll's capsules collided with the world and with each other (in: EBX)
-void PhysRagdoll_Collide(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    Push(c, c.ebp);
-    c.ebp = c.esp;
-    c.esp = c.esp & 0xFFFFFFF0u;
-    c.esp = c.esp - 0x18u;
-    c.eax = R32(c.ebx);
-    Push(c, c.esi);
-    Push(c, c.edi);
-    c.ecx = c.esp + 0xCu;
-    Push(c, c.ecx);
-    c.edx = c.esp + 0x14u;
-    W32(0x95F6F0u, c.eax);
-    Push(c, c.edx);
-    c.eax = c.ebx;
-    CallAt(c, 0x00229930, 0x00231793);
-    c.eax = R32(c.esp + 0xCu);
-    Push(c, c.eax);
-    c.ecx = c.esp + 0x14u;
-    Push(c, c.ecx);
-    CallAt(c, 0x0022D7D0, 0x002317A2);
-    c.edx = R32(c.ebx + 0xC44u);
-    c.eax = c.ebx + c.edx * 4 + 0xBF0u;
-    c.edi = c.ebx + 0xBF0u;
-    c.esp = c.esp + 0x8u;
-    ua = c.eax; ub = c.edi;
-    W32(c.esp + 0xCu, c.eax);
-    if (ua == ub) goto loc_002317E0;
-loc_002317C0:
-    c.esi = R32(c.edi);
-    c.eax = c.esi;
-    CallAt(c, 0x0002A340, 0x002317C9);
-    Push(c, c.esi);
-    CallAt(c, 0x0002A5D0, 0x002317CF);
-    Push(c, c.esi);
-    CallAt(c, 0x0002A620, 0x002317D5);
-    c.eax = R32(c.esp + 0xCu);
-    c.edi = c.edi + 0x4u;
-    if (c.edi != c.eax) goto loc_002317C0;
-loc_002317E0:
-    c.eax = R32(c.ebx + 0xCC4u);
-    c.esi = c.ebx + 0xC88u;
-    c.edi = c.ebx + c.eax * 4 + 0xC88u;
-    if (c.edi == c.esi) goto loc_00231806;
-loc_002317F7:
-    c.ecx = R32(c.esi);
-    Push(c, c.ecx);
-    CallAt(c, 0x00229D20, 0x002317FF);
-    c.esi = c.esi + 0x4u;
-    if (c.esi != c.edi) goto loc_002317F7;
-loc_00231806:
-    c.eax = c.ebx;
-    CallAt(c, 0x0002AB10, 0x0023180D);
-    c.edi = Pop(c);
-    W32(0x95F6F0u, 0x0u);
-    c.esi = Pop(c);
-    c.esp = c.ebp;
-    c.ebp = Pop(c);
-    return Ret(c);
-}
-
-// Ragdoll_CollideAll (00233B80): every active ragdoll collided
-void Ragdoll_CollideAll(X86Context& c) {
-    Push(c, c.esi);
-    Push(c, c.edi);
-    c.edi = R32(0x8F0464u);
-    c.esi = 0x8F02E0u;
-    c.edi = c.edi * 4 + 0x8F02E0u;
-    if (c.edi == c.esi) goto loc_00233BBF;
-    Push(c, c.ebx);
-    c.esp = c.esp;
-loc_00233BA0:
-    c.eax = R32(c.esi);
-    c.eax = R32(c.eax + 0x568u);
-    if (c.eax != 0) {
-        c.ebx = c.eax + 0x1010u;
-        CallAt(c, 0x00231770, 0x00233BB7);
-    }
-    c.esi = c.esi + 0x4u;
-    if (c.esi != c.edi) goto loc_00233BA0;
-    c.ebx = Pop(c);
-loc_00233BBF:
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(00225010) { decomp::PhysRagdoll_SetBoundsAndMinMass(ctx); }
@@ -1761,12 +1516,271 @@ DECOMP_FUNC(00225C80) { decomp::Ragdoll_UpdateSettle(ctx); }
 DECOMP_FUNC(00226120) { decomp::PhysRagdoll_RemoveCapsule(ctx); }
 DECOMP_FUNC(00226310) { decomp::PhysRagdoll_Construct(ctx); }
 DECOMP_FUNC(002264F0) { decomp::RagdollBodyDefs_Construct(ctx); }
-DECOMP_FUNC(00229930) { decomp::PhysRagdoll_GetBoundingSphere(ctx); }
-DECOMP_FUNC(00229C90) { decomp::PhysRagdoll_ComputeBounds(ctx); }
-DECOMP_FUNC(00230350) { decomp::Ragdoll_UpdateAll(ctx); }
-DECOMP_FUNC(00230390) { decomp::Ragdoll_UpdateAllFromEntities(ctx); }
-DECOMP_FUNC(00231770) { decomp::PhysRagdoll_Collide(ctx); }
-DECOMP_FUNC(00233B80) { decomp::Ragdoll_CollideAll(ctx); }
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// PhysRagdoll_GetBoundingSphere (00229930): the sphere round all the ragdoll's capsules (in: EAX)
+static void PhysRagdoll_GetBoundingSphere(X86Context& c) {
+    Push(c, c.ebp);  // 00229930 push ebp
+    c.ebp = c.esp;  // 00229931 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 00229933 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0x14u;  // 00229936 sub esp, 0x14
+    Push(c, c.ebx);  // 00229939 push ebx
+    c.ebx = R32(c.ebp + 0xCu);  // 0022993A mov ebx, [ebp+0x0C]
+    Push(c, c.esi);  // 0022993D push esi
+    Push(c, c.edi);  // 0022993E push edi
+    c.esi = c.eax;  // 0022993F mov esi, eax
+    c.eax = R32(c.ebp + 0x8u);  // 00229941 mov eax, [ebp+0x08]
+    c.ecx = R32(c.esi + 0xBF0u);  // 00229944 mov ecx, [esi+0xBF0]
+    Push(c, c.ebx);  // 0022994A push ebx
+    Push(c, c.eax);  // 0022994B push eax
+    CallAt(c, 0x0002A910, 0x00229951);  // 0022994C call 0x0002A910
+    c.eax = R32(c.esi + 0xC44u);  // 00229951 mov eax, [esi+0xC44]
+    c.esp = c.esp + 0x8u;  // 00229957 add esp, 0x08
+    if (int32_t(c.eax) <= int32_t(0x1u)) goto loc_00229995;  // 0022995D jle 0x00229995
+    c.esi = c.esi + 0xBF4u;  // 0022995F add esi, 0xBF4
+    c.edi = c.eax - 0x1u;  // 00229965 lea edi, [eax-0x01]
+loc_00229968:
+    c.ecx = c.esp + 0xCu;  // 00229968 lea ecx, [esp+0x0C]
+    Push(c, c.ecx);  // 0022996C push ecx
+    c.ecx = R32(c.esi);  // 0022996D mov ecx, [esi]
+    c.edx = c.esp + 0x14u;  // 0022996F lea edx, [esp+0x14]
+    Push(c, c.edx);  // 00229973 push edx
+    CallAt(c, 0x0002A910, 0x00229979);  // 00229974 call 0x0002A910
+    c.eax = R32(c.esp + 0x14u);  // 00229979 mov eax, [esp+0x14]
+    c.ecx = R32(c.ebp + 0x8u);  // 0022997D mov ecx, [ebp+0x08]
+    Push(c, c.eax);  // 00229980 push eax
+    c.edx = c.ebx;  // 00229981 mov edx, ebx
+    c.eax = c.esp + 0x1Cu;  // 00229983 lea eax, [esp+0x1C]
+    CallAt(c, 0x0002A230, 0x0022998C);  // 00229987 call 0x0002A230
+    c.esp = c.esp + 0xCu;  // 0022998C add esp, 0x0C
+    c.esi = c.esi + 0x4u;  // 0022998F add esi, 0x04
+    c.edi = c.edi - 1u;  // 00229992 dec edi
+    if (c.edi != 0) goto loc_00229968;  // 00229993 jnz 0x00229968
+loc_00229995:
+    c.edi = Pop(c);  // 00229995 pop edi
+    c.esi = Pop(c);  // 00229996 pop esi
+    c.ebx = Pop(c);  // 00229997 pop ebx
+    c.esp = c.ebp;  // 00229998 mov esp, ebp
+    c.ebp = Pop(c);  // 0022999A pop ebp
+    return Ret(c, 0x8);  // 0022999B ret 0x08
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00229930) { decomp::exact::PhysRagdoll_GetBoundingSphere(ctx); }
+namespace decomp::exact {
+// PhysRagdoll_ComputeBounds (00229C90): the ragdoll's bounding sphere merged from its bodies (in: ECX, EDI)
+static void PhysRagdoll_ComputeBounds(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ecx);  // 00229C90 push ecx
+    c.eax = R32(c.edi + 0x80u);  // 00229C91 mov eax, [edi+0x80]
+    Push(c, c.ebx);  // 00229C97 push ebx
+    Push(c, c.ebp);  // 00229C98 push ebp
+    c.ecx = c.eax + 0x20u;  // 00229C99 lea ecx, [eax+0x20]
+    Push(c, c.esi);  // 00229C9C push esi
+    c.esi = R32(c.ecx);  // 00229C9D mov esi, [ecx]
+    c.ebx = c.edi + 0x90u;  // 00229C9F lea ebx, [edi+0x90]
+    c.edx = c.ebx;  // 00229CA5 mov edx, ebx
+    W32(c.edx, c.esi);  // 00229CA7 mov [edx], esi
+    c.esi = R32(c.ecx + 0x4u);  // 00229CA9 mov esi, [ecx+0x04]
+    W32(c.edx + 0x4u, c.esi);  // 00229CAC mov [edx+0x04], esi
+    c.esi = R32(c.ecx + 0x8u);  // 00229CAF mov esi, [ecx+0x08]
+    W32(c.edx + 0x8u, c.esi);  // 00229CB2 mov [edx+0x08], esi
+    c.ecx = R32(c.ecx + 0xCu);  // 00229CB5 mov ecx, [ecx+0x0C]
+    W32(c.edx + 0xCu, c.ecx);  // 00229CB8 mov [edx+0x0C], ecx
+    c.edx = R32(c.eax + 0x30u);  // 00229CBB mov edx, [eax+0x30]
+    c.eax = R32(c.edi + 0x84u);  // 00229CBE mov eax, [edi+0x84]
+    ua = c.eax; ub = 0x1u;
+    c.ebp = c.edi + 0xA0u;  // 00229CC7 lea ebp, [edi+0xA0]
+    W32(c.ebp, c.edx);  // 00229CCD mov [ebp], edx
+    if (int32_t(ua) <= int32_t(ub)) goto loc_00229D0A;  // 00229CD0 jle 0x00229D0A
+    c.eax = c.eax - 1u;  // 00229CD2 dec eax
+    c.esi = 0x40u;  // 00229CD3 mov esi, 0x40
+    W32(c.esp + 0xCu, c.eax);  // 00229CD8 mov [esp+0x0C], eax
+    c.esp = c.esp;  // 00229CDC lea esp, [esp]
+loc_00229CE0:
+    c.eax = R32(c.edi + 0x80u);  // 00229CE0 mov eax, [edi+0x80]
+    c.ecx = R32(c.eax + c.esi * 1 + 0x30u);  // 00229CE6 mov ecx, [eax+esi*1+0x30]
+    c.eax = c.eax + c.esi;  // 00229CEA add eax, esi
+    Push(c, c.ecx);  // 00229CEC push ecx
+    c.eax = c.eax + 0x20u;  // 00229CED add eax, 0x20
+    c.edx = c.ebp;  // 00229CF0 mov edx, ebp
+    c.ecx = c.ebx;  // 00229CF2 mov ecx, ebx
+    CallAt(c, 0x0002A230, 0x00229CF9);  // 00229CF4 call 0x0002A230
+    c.eax = R32(c.esp + 0x10u);  // 00229CF9 mov eax, [esp+0x10]
+    c.esp = c.esp + 0x4u;  // 00229CFD add esp, 0x04
+    c.esi = c.esi + 0x40u;  // 00229D00 add esi, 0x40
+    c.eax = c.eax - 1u;  // 00229D03 dec eax
+    ua = c.eax;
+    W32(c.esp + 0xCu, c.eax);  // 00229D04 mov [esp+0x0C], eax
+    if (ua != 0) goto loc_00229CE0;  // 00229D08 jnz 0x00229CE0
+loc_00229D0A:
+    c.esi = Pop(c);  // 00229D0A pop esi
+    c.ebp = Pop(c);  // 00229D0B pop ebp
+    c.ebx = Pop(c);  // 00229D0C pop ebx
+    c.ecx = Pop(c);  // 00229D0D pop ecx
+    return Ret(c);  // 00229D0E ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00229C90) { decomp::exact::PhysRagdoll_ComputeBounds(ctx); }
+namespace decomp::exact {
+// Ragdoll_UpdateAll (00230350): every active ragdoll updated (in: ECX)
+static void Ragdoll_UpdateAll(X86Context& c) {
+    Push(c, c.esi);  // 00230350 push esi
+    Push(c, c.edi);  // 00230351 push edi
+    c.edi = R32(0x8F0464u);  // 00230352 mov edi, [0x008F0464]
+    c.esi = 0x8F02E0u;  // 00230358 mov esi, 0x8F02E0
+    c.edi = c.edi * 4 + 0x8F02E0u;  // 0023035D lea edi, [edi*4+0x8F02E0]
+    if (c.edi == c.esi) goto loc_00230381;  // 00230366 jz 0x00230381
+    Push(c, c.ebx);  // 00230368 push ebx
+    c.ebx = R32(c.esp + 0x10u);  // 00230369 mov ebx, [esp+0x10]
+    c.ecx = c.ecx;  // 0023036D lea ecx, [ecx]
+loc_00230370:
+    c.eax = R32(c.esi);  // 00230370 mov eax, [esi]
+    Push(c, c.ebx);  // 00230372 push ebx
+    Push(c, c.eax);  // 00230373 push eax
+    CallAt(c, 0x002301F0, 0x00230379);  // 00230374 call 0x002301F0
+    c.esi = c.esi + 0x4u;  // 00230379 add esi, 0x04
+    if (c.esi != c.edi) goto loc_00230370;  // 0023037E jnz 0x00230370
+    c.ebx = Pop(c);  // 00230380 pop ebx
+loc_00230381:
+    c.edi = Pop(c);  // 00230381 pop edi
+    c.esi = Pop(c);  // 00230382 pop esi
+    return Ret(c);  // 00230383 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00230350) { decomp::exact::Ragdoll_UpdateAll(ctx); }
+namespace decomp::exact {
+// Ragdoll_UpdateAllFromEntities (00230390): each ragdoll's launch target updated from its entity's matrix
+static void Ragdoll_UpdateAllFromEntities(X86Context& c) {
+    Push(c, c.ebp);  // 00230390 push ebp
+    c.ebp = c.esp;  // 00230391 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 00230393 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0x44u;  // 00230396 sub esp, 0x44
+    Push(c, c.ebx);  // 00230399 push ebx
+    c.ebx = R32(0x8F0464u);  // 0023039A mov ebx, [0x008F0464]
+    Push(c, c.esi);  // 002303A0 push esi
+    Push(c, c.edi);  // 002303A1 push edi
+    c.edi = 0x8F02E0u;  // 002303A2 mov edi, 0x8F02E0
+    c.ebx = c.ebx * 4 + 0x8F02E0u;  // 002303A7 lea ebx, [ebx*4+0x8F02E0]
+    if (c.ebx == c.edi) goto loc_002303E2;  // 002303B0 jz 0x002303E2
+loc_002303B2:
+    c.esi = R32(c.edi);  // 002303B2 mov esi, [edi]
+    c.ecx = R32(c.esi);  // 002303B4 mov ecx, [esi]
+    c.eax = c.esp + 0x10u;  // 002303B6 lea eax, [esp+0x10]
+    Push(c, c.eax);  // 002303BA push eax
+    Push(c, c.ecx);  // 002303BB push ecx
+    CallAt(c, 0x002DE120, 0x002303C1);  // 002303BC call 0x002DE120
+    LoadSS(c, 0, R32(c.ebp + 0x8u));  // 002303C1 movss xmm0, dword ptr [ebp+0x08]
+    Push(c, c.esi);  // 002303C6 push esi
+    CallAt(c, 0x0022C760, 0x002303CC);  // 002303C7 call 0x0022C760
+    c.ecx = R32(c.esi + 0x568u);  // 002303CC mov ecx, [esi+0x568]
+    if (c.ecx != 0) {  // 002303D4 jz 0x002303DB
+        CallAt(c, 0x000B31F0, 0x002303DB);  // 002303D6 call 0x000B31F0
+    }
+    c.edi = c.edi + 0x4u;  // 002303DB add edi, 0x04
+    if (c.edi != c.ebx) goto loc_002303B2;  // 002303E0 jnz 0x002303B2
+loc_002303E2:
+    c.edi = Pop(c);  // 002303E2 pop edi
+    c.esi = Pop(c);  // 002303E3 pop esi
+    c.ebx = Pop(c);  // 002303E4 pop ebx
+    c.esp = c.ebp;  // 002303E5 mov esp, ebp
+    c.ebp = Pop(c);  // 002303E7 pop ebp
+    return Ret(c);  // 002303E8 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00230390) { decomp::exact::Ragdoll_UpdateAllFromEntities(ctx); }
+namespace decomp::exact {
+// PhysRagdoll_Collide (00231770): the ragdoll's capsules collided with the world and with each other (in: EBX)
+static void PhysRagdoll_Collide(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ebp);  // 00231770 push ebp
+    c.ebp = c.esp;  // 00231771 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 00231773 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0x18u;  // 00231776 sub esp, 0x18
+    c.eax = R32(c.ebx);  // 00231779 mov eax, [ebx]
+    Push(c, c.esi);  // 0023177B push esi
+    Push(c, c.edi);  // 0023177C push edi
+    c.ecx = c.esp + 0xCu;  // 0023177D lea ecx, [esp+0x0C]
+    Push(c, c.ecx);  // 00231781 push ecx
+    c.edx = c.esp + 0x14u;  // 00231782 lea edx, [esp+0x14]
+    W32(0x95F6F0u, c.eax);  // 00231786 mov [0x0095F6F0], eax
+    Push(c, c.edx);  // 0023178B push edx
+    c.eax = c.ebx;  // 0023178C mov eax, ebx
+    CallAt(c, 0x00229930, 0x00231793);  // 0023178E call 0x00229930
+    c.eax = R32(c.esp + 0xCu);  // 00231793 mov eax, [esp+0x0C]
+    Push(c, c.eax);  // 00231797 push eax
+    c.ecx = c.esp + 0x14u;  // 00231798 lea ecx, [esp+0x14]
+    Push(c, c.ecx);  // 0023179C push ecx
+    CallAt(c, 0x0022D7D0, 0x002317A2);  // 0023179D call 0x0022D7D0
+    c.edx = R32(c.ebx + 0xC44u);  // 002317A2 mov edx, [ebx+0xC44]
+    c.eax = c.ebx + c.edx * 4 + 0xBF0u;  // 002317A8 lea eax, [ebx+edx*4+0xBF0]
+    c.edi = c.ebx + 0xBF0u;  // 002317AF lea edi, [ebx+0xBF0]
+    c.esp = c.esp + 0x8u;  // 002317B5 add esp, 0x08
+    ua = c.eax; ub = c.edi;
+    W32(c.esp + 0xCu, c.eax);  // 002317BA mov [esp+0x0C], eax
+    if (ua == ub) goto loc_002317E0;  // 002317BE jz 0x002317E0
+loc_002317C0:
+    c.esi = R32(c.edi);  // 002317C0 mov esi, [edi]
+    c.eax = c.esi;  // 002317C2 mov eax, esi
+    CallAt(c, 0x0002A340, 0x002317C9);  // 002317C4 call 0x0002A340
+    Push(c, c.esi);  // 002317C9 push esi
+    CallAt(c, 0x0002A5D0, 0x002317CF);  // 002317CA call 0x0002A5D0
+    Push(c, c.esi);  // 002317CF push esi
+    CallAt(c, 0x0002A620, 0x002317D5);  // 002317D0 call 0x0002A620
+    c.eax = R32(c.esp + 0xCu);  // 002317D5 mov eax, [esp+0x0C]
+    c.edi = c.edi + 0x4u;  // 002317D9 add edi, 0x04
+    if (c.edi != c.eax) goto loc_002317C0;  // 002317DE jnz 0x002317C0
+loc_002317E0:
+    c.eax = R32(c.ebx + 0xCC4u);  // 002317E0 mov eax, [ebx+0xCC4]
+    c.esi = c.ebx + 0xC88u;  // 002317E6 lea esi, [ebx+0xC88]
+    c.edi = c.ebx + c.eax * 4 + 0xC88u;  // 002317EC lea edi, [ebx+eax*4+0xC88]
+    if (c.edi == c.esi) goto loc_00231806;  // 002317F5 jz 0x00231806
+loc_002317F7:
+    c.ecx = R32(c.esi);  // 002317F7 mov ecx, [esi]
+    Push(c, c.ecx);  // 002317F9 push ecx
+    CallAt(c, 0x00229D20, 0x002317FF);  // 002317FA call 0x00229D20
+    c.esi = c.esi + 0x4u;  // 002317FF add esi, 0x04
+    if (c.esi != c.edi) goto loc_002317F7;  // 00231804 jnz 0x002317F7
+loc_00231806:
+    c.eax = c.ebx;  // 00231806 mov eax, ebx
+    CallAt(c, 0x0002AB10, 0x0023180D);  // 00231808 call 0x0002AB10
+    c.edi = Pop(c);  // 0023180D pop edi
+    W32(0x95F6F0u, 0x0u);  // 0023180E mov dword ptr [0x0095F6F0], 0x00
+    c.esi = Pop(c);  // 00231818 pop esi
+    c.esp = c.ebp;  // 00231819 mov esp, ebp
+    c.ebp = Pop(c);  // 0023181B pop ebp
+    return Ret(c);  // 0023181C ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00231770) { decomp::exact::PhysRagdoll_Collide(ctx); }
+namespace decomp::exact {
+// Ragdoll_CollideAll (00233B80): every active ragdoll collided
+static void Ragdoll_CollideAll(X86Context& c) {
+    Push(c, c.esi);  // 00233B80 push esi
+    Push(c, c.edi);  // 00233B81 push edi
+    c.edi = R32(0x8F0464u);  // 00233B82 mov edi, [0x008F0464]
+    c.esi = 0x8F02E0u;  // 00233B88 mov esi, 0x8F02E0
+    c.edi = c.edi * 4 + 0x8F02E0u;  // 00233B8D lea edi, [edi*4+0x8F02E0]
+    if (c.edi == c.esi) goto loc_00233BBF;  // 00233B96 jz 0x00233BBF
+    Push(c, c.ebx);  // 00233B98 push ebx
+    c.esp = c.esp;  // 00233B99 lea esp, [esp]
+loc_00233BA0:
+    c.eax = R32(c.esi);  // 00233BA0 mov eax, [esi]
+    c.eax = R32(c.eax + 0x568u);  // 00233BA2 mov eax, [eax+0x568]
+    if (c.eax != 0) {  // 00233BAA jz 0x00233BB7
+        c.ebx = c.eax + 0x1010u;  // 00233BAC lea ebx, [eax+0x1010]
+        CallAt(c, 0x00231770, 0x00233BB7);  // 00233BB2 call 0x00231770
+    }
+    c.esi = c.esi + 0x4u;  // 00233BB7 add esi, 0x04
+    if (c.esi != c.edi) goto loc_00233BA0;  // 00233BBC jnz 0x00233BA0
+    c.ebx = Pop(c);  // 00233BBE pop ebx
+loc_00233BBF:
+    c.edi = Pop(c);  // 00233BBF pop edi
+    c.esi = Pop(c);  // 00233BC0 pop esi
+    return Ret(c);  // 00233BC1 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00233B80) { decomp::exact::Ragdoll_CollideAll(ctx); }
 
 // ---- from g_mid_small4.cpp ----
 // Mid-sized actor, game entity, vehicle, weapon, path node and localisation functions with drafts complete in 0x200000-0x2F3FFF, decompiled from drafts of tools/decomp/draft.py.
@@ -2024,131 +2038,6 @@ void Ragdoll_CacheBip01Bones(X86Context& c) {
     return Ret(c);
 }
 
-// Ragdoll_Update (002301F0): the ragdoll's frame: settle, bodies written to the pose, bone poses blended, "ragdoll
-// done" notified and its physics freed when it ends
-void Ragdoll_Update(X86Context& c) {
-    Push(c, c.ebp);
-    c.ebp = R32(c.esp + 0x8u);
-    Push(c, c.edi);
-    c.edi = R32(c.ebp + 0x568u);
-    if (c.edi == 0) goto loc_002302CA;
-    c.eax = R32(c.esp + 0x10u);
-    Push(c, c.esi);
-    c.esi = R32(c.ebp);
-    Push(c, c.eax);
-    CallAt(c, 0x00225C80, 0x00230212);
-    c.ecx = c.edi;
-    CallAt(c, 0x000B3690, 0x00230219);
-    LoadSS(c, 0, R32(c.edi + 0x1D40u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x14u);
-    LoadSS(c, 1, R32(c.edi + 0x1D44u));
-    if (c.xmm[1].f[0] > c.xmm[0].f[0]) {
-        Push(c, c.ecx);
-        W32(c.edi + 0x1D40u, c.xmm[0].u[0]);
-        c.xmm[0].f[0] = c.xmm[0].f[0] / c.xmm[1].f[0];
-        W32(c.esp, c.xmm[0].u[0]);
-        Push(c, c.esi);
-        c.edi = c.edi + 0x4B0u;
-        Push(c, c.edi);
-        CallAt(c, 0x0022B500, 0x00230253);
-        goto loc_0023025B;
-    }
-    Push(c, c.esi);
-    CallAt(c, 0x0022C0F0, 0x0023025B);
-loc_0023025B:
-    c.ecx = R32(c.ebp + 0x568u);
-    SetLow8(c.eax, uint32_t(R8(c.ecx + 0x1D3Cu)));
-    if ((c.eax & 0xFF) == 0) {
-        c.edx = R32(c.ebp);
-        LoadSS(c, 0, R32(0x83F10Cu));
-        if (!(c.xmm[0].f[0] > F(c.edx + 0x148u))) goto loc_002302C9;
-    }
-    c.eax = R32(0x97A754u);
-    c.esi = R32(c.ebp);
-    Push(c, c.eax);
-    CallAt(c, 0x002B75C0, 0x0023028D);
-    c.ecx = R32(c.ebp + 0x568u);
-    if (c.ecx == 0) goto loc_002302C9;
-    c.esi = R32(c.ebp);
-    CallAt(c, 0x000B3690, 0x0023029F);
-    Push(c, c.esi);
-    CallAt(c, 0x0022C0F0, 0x002302A5);
-    c.eax = R32(c.ebp + 0x568u);
-    c.ecx = 0x8F0470u;
-    CallAt(c, 0x0002B0A0, 0x002302B5);
-    c.ecx = R32(c.ebp);
-    W32(c.ebp + 0x568u, 0x0u);
-    W8(c.ecx + 0x294u, uint8_t(0x0u));
-loc_002302C9:
-    c.esi = Pop(c);
-loc_002302CA:
-    c.edi = Pop(c);
-    c.ebp = Pop(c);
-    return Ret(c, 0x8);
-}
-
-// Ragdoll_StartPhysics (00234380): the ragdoll's physics started: old objects destroyed, state initialised and the
-// ragdoll built (in: EBX)
-void Ragdoll_StartPhysics(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    Push(c, c.ebp);
-    c.ebp = R32(c.esp + 0x8u);
-    Push(c, c.esi);
-    c.esi = R32(c.ebp + 0x568u);
-    if (c.esi != 0) {
-        c.ecx = c.esi;
-        W32(c.esi + 0x1D34u, c.ebx);
-        CallAt(c, 0x000B3640, 0x0023439D);
-        c.ecx = c.esi;
-        CallAt(c, 0x000B3050, 0x002343A4);
-        c.xmm[0] = X86Xmm{};
-        W8(c.esi + 0x1D3Cu, uint8_t(0x0u));
-        W32(c.esi + 0x1D38u, c.xmm[0].u[0]);
-        c.esi = Pop(c);
-        c.ebp = Pop(c);
-        return Ret(c, 0x4);
-    }
-    c.eax = R32(0x8FB484u);
-    ua = c.eax; ub = 0x6u;
-    Push(c, c.edi);
-    if (int32_t(ua) >= int32_t(ub)) goto loc_002343E1;
-    c.edi = R32(c.eax * 4 + 0x8FB450u);
-    c.eax = c.eax + 1u;
-    ua = c.edi;
-    W32(0x8FB484u, c.eax);
-    if (ua == 0) goto loc_002343E1;
-    Push(c, c.ebp);
-    CallAt(c, 0x00029CE0, 0x002343DD);
-    c.esi = c.eax;
-    goto loc_002343E3;
-loc_002343E1:
-    c.esi = 0u;
-loc_002343E3:
-    c.eax = R32(c.ebp);
-    Push(c, c.eax);
-    W32(c.ebp + 0x568u, c.esi);
-    Push(c, c.esi);
-    W32(c.esi + 0x1D34u, c.ebx);
-    CallAt(c, 0x00231860, 0x002343F9);
-    c.xmm[0] = X86Xmm{};
-    W32(c.esi + 0x1D40u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(0x83EB24u));
-    c.ecx = c.esi;
-    W32(c.esi + 0x1D44u, c.xmm[0].u[0]);
-    CallAt(c, 0x000B3050, 0x0023441B);
-    c.xmm[0] = X86Xmm{};
-    W8(c.esi + 0x1D3Cu, uint8_t(0x0u));
-    W32(c.esi + 0x1D38u, c.xmm[0].u[0]);
-    c.ebp = R32(c.ebp);
-    c.eax = R32(c.ebp + 0x2A4u);
-    c.edi = Pop(c);
-    c.eax = c.eax | 0x410000u;
-    c.esi = Pop(c);
-    W32(c.ebp + 0x2A4u, c.eax);
-    c.ebp = Pop(c);
-    return Ret(c, 0x4);
-}
-
 // PhysBody_Clear (002492F0): the physics body's script strings cleared and its fields reset (in: EDI)
 void PhysBody_Clear(X86Context& c) {
     c.xmm[0] = X86Xmm{};
@@ -2234,8 +2123,135 @@ DECOMP_FUNC(00225000) { decomp::Ragdoll_StorePointer(ctx); }
 DECOMP_FUNC(00225370) { decomp::Ragdoll_NoOpCallback(ctx); }
 DECOMP_FUNC(002256B0) { decomp::Ragdoll_SetJointDamping(ctx); }
 DECOMP_FUNC(00226220) { decomp::Ragdoll_CacheBip01Bones(ctx); }
-DECOMP_FUNC(002301F0) { decomp::Ragdoll_Update(ctx); }
-DECOMP_FUNC(00234380) { decomp::Ragdoll_StartPhysics(ctx); }
+namespace decomp::exact {
+// Ragdoll_Update (002301F0): the ragdoll's frame: settle, bodies written to the pose, bone poses blended, "ragdoll
+// done" notified and its physics freed when it ends
+static void Ragdoll_Update(X86Context& c) {
+    Push(c, c.ebp);  // 002301F0 push ebp
+    c.ebp = R32(c.esp + 0x8u);  // 002301F1 mov ebp, [esp+0x08]
+    Push(c, c.edi);  // 002301F5 push edi
+    c.edi = R32(c.ebp + 0x568u);  // 002301F6 mov edi, [ebp+0x568]
+    if (c.edi == 0) goto loc_002302CA;  // 002301FE jz 0x002302CA
+    c.eax = R32(c.esp + 0x10u);  // 00230204 mov eax, [esp+0x10]
+    Push(c, c.esi);  // 00230208 push esi
+    c.esi = R32(c.ebp);  // 00230209 mov esi, [ebp]
+    Push(c, c.eax);  // 0023020C push eax
+    CallAt(c, 0x00225C80, 0x00230212);  // 0023020D call 0x00225C80
+    c.ecx = c.edi;  // 00230212 mov ecx, edi
+    CallAt(c, 0x000B3690, 0x00230219);  // 00230214 call 0x000B3690
+    LoadSS(c, 0, R32(c.edi + 0x1D40u));  // 00230219 movss xmm0, dword ptr [edi+0x1D40]
+    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x14u);  // 00230221 addss xmm0, [esp+0x14]
+    LoadSS(c, 1, R32(c.edi + 0x1D44u));  // 00230227 movss xmm1, dword ptr [edi+0x1D44]
+    if (c.xmm[1].f[0] > c.xmm[0].f[0]) {  // 00230232 jbe 0x00230255
+        Push(c, c.ecx);  // 00230234 push ecx
+        W32(c.edi + 0x1D40u, c.xmm[0].u[0]);  // 00230235 movss [edi+0x1D40], xmm0
+        c.xmm[0].f[0] = c.xmm[0].f[0] / c.xmm[1].f[0];  // 0023023D divss xmm0, xmm1
+        W32(c.esp, c.xmm[0].u[0]);  // 00230241 movss [esp], xmm0
+        Push(c, c.esi);  // 00230246 push esi
+        c.edi = c.edi + 0x4B0u;  // 00230247 add edi, 0x4B0
+        Push(c, c.edi);  // 0023024D push edi
+        CallAt(c, 0x0022B500, 0x00230253);  // 0023024E call 0x0022B500
+        goto loc_0023025B;  // 00230253 jmp 0x0023025B
+    }
+    Push(c, c.esi);  // 00230255 push esi
+    CallAt(c, 0x0022C0F0, 0x0023025B);  // 00230256 call 0x0022C0F0
+loc_0023025B:
+    c.ecx = R32(c.ebp + 0x568u);  // 0023025B mov ecx, [ebp+0x568]
+    SetLow8(c.eax, uint32_t(R8(c.ecx + 0x1D3Cu)));  // 00230261 mov al, byte ptr [ecx+0x1D3C]
+    if ((c.eax & 0xFF) == 0) {  // 00230269 jnz 0x0023027F
+        c.edx = R32(c.ebp);  // 0023026B mov edx, [ebp]
+        LoadSS(c, 0, R32(0x83F10Cu));  // 0023026E movss xmm0, dword ptr [0x0083F10C]
+        if (!(c.xmm[0].f[0] > F(c.edx + 0x148u))) goto loc_002302C9;  // 0023027D jbe 0x002302C9
+    }
+    c.eax = R32(0x97A754u);  // 0023027F mov eax, [0x0097A754]
+    c.esi = R32(c.ebp);  // 00230284 mov esi, [ebp]
+    Push(c, c.eax);  // 00230287 push eax
+    CallAt(c, 0x002B75C0, 0x0023028D);  // 00230288 call 0x002B75C0
+    c.ecx = R32(c.ebp + 0x568u);  // 0023028D mov ecx, [ebp+0x568]
+    if (c.ecx == 0) goto loc_002302C9;  // 00230295 jz 0x002302C9
+    c.esi = R32(c.ebp);  // 00230297 mov esi, [ebp]
+    CallAt(c, 0x000B3690, 0x0023029F);  // 0023029A call 0x000B3690
+    Push(c, c.esi);  // 0023029F push esi
+    CallAt(c, 0x0022C0F0, 0x002302A5);  // 002302A0 call 0x0022C0F0
+    c.eax = R32(c.ebp + 0x568u);  // 002302A5 mov eax, [ebp+0x568]
+    c.ecx = 0x8F0470u;  // 002302AB mov ecx, 0x8F0470
+    CallAt(c, 0x0002B0A0, 0x002302B5);  // 002302B0 call 0x0002B0A0
+    c.ecx = R32(c.ebp);  // 002302B5 mov ecx, [ebp]
+    W32(c.ebp + 0x568u, 0x0u);  // 002302B8 mov dword ptr [ebp+0x568], 0x00
+    W8(c.ecx + 0x294u, uint8_t(0x0u));  // 002302C2 mov byte ptr [ecx+0x294], 0x00
+loc_002302C9:
+    c.esi = Pop(c);  // 002302C9 pop esi
+loc_002302CA:
+    c.edi = Pop(c);  // 002302CA pop edi
+    c.ebp = Pop(c);  // 002302CB pop ebp
+    return Ret(c, 0x8);  // 002302CC ret 0x08
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(002301F0) { decomp::exact::Ragdoll_Update(ctx); }
+namespace decomp::exact {
+// Ragdoll_StartPhysics (00234380): the ragdoll's physics started: old objects destroyed, state initialised and the
+// ragdoll built (in: EBX)
+static void Ragdoll_StartPhysics(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ebp);  // 00234380 push ebp
+    c.ebp = R32(c.esp + 0x8u);  // 00234381 mov ebp, [esp+0x08]
+    Push(c, c.esi);  // 00234385 push esi
+    c.esi = R32(c.ebp + 0x568u);  // 00234386 mov esi, [ebp+0x568]
+    if (c.esi != 0) {  // 0023438E jz 0x002343BB
+        c.ecx = c.esi;  // 00234390 mov ecx, esi
+        W32(c.esi + 0x1D34u, c.ebx);  // 00234392 mov [esi+0x1D34], ebx
+        CallAt(c, 0x000B3640, 0x0023439D);  // 00234398 call 0x000B3640
+        c.ecx = c.esi;  // 0023439D mov ecx, esi
+        CallAt(c, 0x000B3050, 0x002343A4);  // 0023439F call 0x000B3050
+        c.xmm[0] = X86Xmm{};  // 002343A4 xorps xmm0, xmm0
+        W8(c.esi + 0x1D3Cu, uint8_t(0x0u));  // 002343A7 mov byte ptr [esi+0x1D3C], 0x00
+        W32(c.esi + 0x1D38u, c.xmm[0].u[0]);  // 002343AE movss [esi+0x1D38], xmm0
+        c.esi = Pop(c);  // 002343B6 pop esi
+        c.ebp = Pop(c);  // 002343B7 pop ebp
+        return Ret(c, 0x4);  // 002343B8 ret 0x04
+    }
+    c.eax = R32(0x8FB484u);  // 002343BB mov eax, [0x008FB484]
+    ua = c.eax; ub = 0x6u;
+    Push(c, c.edi);  // 002343C3 push edi
+    if (int32_t(ua) >= int32_t(ub)) goto loc_002343E1;  // 002343C4 jnl 0x002343E1
+    c.edi = R32(c.eax * 4 + 0x8FB450u);  // 002343C6 mov edi, [eax*4+0x8FB450]
+    c.eax = c.eax + 1u;  // 002343CD inc eax
+    ua = c.edi;
+    W32(0x8FB484u, c.eax);  // 002343D0 mov [0x008FB484], eax
+    if (ua == 0) goto loc_002343E1;  // 002343D5 jz 0x002343E1
+    Push(c, c.ebp);  // 002343D7 push ebp
+    CallAt(c, 0x00029CE0, 0x002343DD);  // 002343D8 call 0x00029CE0
+    c.esi = c.eax;  // 002343DD mov esi, eax
+    goto loc_002343E3;  // 002343DF jmp 0x002343E3
+loc_002343E1:
+    c.esi = 0u;  // 002343E1 xor esi, esi
+loc_002343E3:
+    c.eax = R32(c.ebp);  // 002343E3 mov eax, [ebp]
+    Push(c, c.eax);  // 002343E6 push eax
+    W32(c.ebp + 0x568u, c.esi);  // 002343E7 mov [ebp+0x568], esi
+    Push(c, c.esi);  // 002343ED push esi
+    W32(c.esi + 0x1D34u, c.ebx);  // 002343EE mov [esi+0x1D34], ebx
+    CallAt(c, 0x00231860, 0x002343F9);  // 002343F4 call 0x00231860
+    c.xmm[0] = X86Xmm{};  // 002343F9 xorps xmm0, xmm0
+    W32(c.esi + 0x1D40u, c.xmm[0].u[0]);  // 002343FC movss [esi+0x1D40], xmm0
+    LoadSS(c, 0, R32(0x83EB24u));  // 00234404 movss xmm0, dword ptr [0x0083EB24]
+    c.ecx = c.esi;  // 0023440C mov ecx, esi
+    W32(c.esi + 0x1D44u, c.xmm[0].u[0]);  // 0023440E movss [esi+0x1D44], xmm0
+    CallAt(c, 0x000B3050, 0x0023441B);  // 00234416 call 0x000B3050
+    c.xmm[0] = X86Xmm{};  // 0023441B xorps xmm0, xmm0
+    W8(c.esi + 0x1D3Cu, uint8_t(0x0u));  // 0023441E mov byte ptr [esi+0x1D3C], 0x00
+    W32(c.esi + 0x1D38u, c.xmm[0].u[0]);  // 00234425 movss [esi+0x1D38], xmm0
+    c.ebp = R32(c.ebp);  // 0023442D mov ebp, [ebp]
+    c.eax = R32(c.ebp + 0x2A4u);  // 00234430 mov eax, [ebp+0x2A4]
+    c.edi = Pop(c);  // 00234436 pop edi
+    c.eax = c.eax | 0x410000u;  // 00234437 or eax, 0x410000
+    c.esi = Pop(c);  // 0023443C pop esi
+    W32(c.ebp + 0x2A4u, c.eax);  // 0023443D mov [ebp+0x2A4], eax
+    c.ebp = Pop(c);  // 00234443 pop ebp
+    return Ret(c, 0x4);  // 00234444 ret 0x04
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00234380) { decomp::exact::Ragdoll_StartPhysics(ctx); }
 DECOMP_FUNC(002492F0) { decomp::PhysBody_Clear(ctx); }
 
 // ---- from g_small5.cpp ----
@@ -2299,79 +2315,86 @@ void PhysRagdoll_AllocNext(X86Context& c) {
     return Ret(c);
 }
 
-// Ragdoll_CalcBasePose (00229910): the base pose of the entity's DObj (+0x440, then +0x22C) (in: EAX)
-void Ragdoll_CalcBasePose(X86Context& c) {
-    c.ecx = R32(c.eax + 0x440u);
-    c.edx = R32(c.ecx + 0x22Cu);
-    Push(c, c.edx);
-    CallAt(c, 0x00240F00, 0x00229922);
-    c.ecx = Pop(c);
-    return Ret(c);
-}
-
-// PhysRagdoll_SetOwnerAndBounds (00229D10): +0x124 set to eax and the ragdoll's bounds computed
-// (PhysRagdoll_ComputeBounds) (in: ECX, EAX)
-void PhysRagdoll_SetOwnerAndBounds(X86Context& c) {
-    Push(c, c.edi);
-    c.edi = c.ecx;
-    W32(c.edi + 0x124u, c.eax);
-    CallAt(c, 0x00229C90, 0x00229D1E);
-    c.edi = Pop(c);
-    return Ret(c);
-}
-
-// Ragdoll_UpdateBlend (0022EB70): the settle update, 0xB3690 on the body, then the blend time +0x1D40 raised by the
-// argument: the blend (0x22B500) while under +0x1D44, else on into 0x22C0F0 (ret 4) (in: EAX, ESI)
-void Ragdoll_UpdateBlend(X86Context& c) {
-    Push(c, c.edi);
-    c.edi = c.eax;
-    c.eax = R32(c.esp + 0x8u);
-    Push(c, c.eax);
-    CallAt(c, 0x00225C80, 0x0022EB7D);
-    c.ecx = c.edi;
-    CallAt(c, 0x000B3690, 0x0022EB84);
-    LoadSS(c, 0, R32(c.esp + 0x8u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.edi + 0x1D40u);
-    LoadSS(c, 1, R32(c.edi + 0x1D44u));
-    if (c.xmm[1].f[0] > c.xmm[0].f[0]) {
-        Push(c, c.ecx);
-        W32(c.edi + 0x1D40u, c.xmm[0].u[0]);
-        c.xmm[0].f[0] = c.xmm[0].f[0] / c.xmm[1].f[0];
-        W32(c.esp, c.xmm[0].u[0]);
-        Push(c, c.esi);
-        c.edi = c.edi + 0x4B0u;
-        Push(c, c.edi);
-        CallAt(c, 0x0022B500, 0x0022EBBE);
-        c.edi = Pop(c);
-        return Ret(c, 0x4);
-    }
-    c.edi = Pop(c);
-    W32(c.esp + 0x4u, c.esi);
-    return Jump(c, 0x0022C0F0);
-}
-
-// Phys_ApplyDefaultImpulse (002316E0): unless flag 0x400000 of +0x2A4 is set, 0x2303F0 with 0 and the range 1.0 to
-// -1.0 (in: EAX)
-void Phys_ApplyDefaultImpulse(X86Context& c) {
-    if ((R32(c.eax + 0x2A4u) & 0x400000u) == 0) {
-        Push(c, 0xBF800000u);
-        Push(c, 0x3F800000u);
-        Push(c, 0x0u);
-        Push(c, c.eax);
-        CallAt(c, 0x002303F0, 0x002316FE);
-        c.esp = c.esp + 0x10u;
-    }
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(002250E0) { decomp::PhysObj_ResetState(ctx); }
 DECOMP_FUNC(00225BA0) { decomp::Phys_FreeEntity(ctx); }
 DECOMP_FUNC(002266F0) { decomp::PhysRagdoll_AllocNext(ctx); }
-DECOMP_FUNC(00229910) { decomp::Ragdoll_CalcBasePose(ctx); }
-DECOMP_FUNC(00229D10) { decomp::PhysRagdoll_SetOwnerAndBounds(ctx); }
-DECOMP_FUNC(0022EB70) { decomp::Ragdoll_UpdateBlend(ctx); }
-DECOMP_FUNC(002316E0) { decomp::Phys_ApplyDefaultImpulse(ctx); }
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// Ragdoll_CalcBasePose (00229910): the base pose of the entity's DObj (+0x440, then +0x22C) (in: EAX)
+static void Ragdoll_CalcBasePose(X86Context& c) {
+    c.ecx = R32(c.eax + 0x440u);  // 00229910 mov ecx, [eax+0x440]
+    c.edx = R32(c.ecx + 0x22Cu);  // 00229916 mov edx, [ecx+0x22C]
+    Push(c, c.edx);  // 0022991C push edx
+    CallAt(c, 0x00240F00, 0x00229922);  // 0022991D call 0x00240F00
+    c.ecx = Pop(c);  // 00229922 pop ecx
+    return Ret(c);  // 00229923 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00229910) { decomp::exact::Ragdoll_CalcBasePose(ctx); }
+namespace decomp::exact {
+// PhysRagdoll_SetOwnerAndBounds (00229D10): +0x124 set to eax and the ragdoll's bounds computed
+// (PhysRagdoll_ComputeBounds) (in: ECX, EAX)
+static void PhysRagdoll_SetOwnerAndBounds(X86Context& c) {
+    Push(c, c.edi);  // 00229D10 push edi
+    c.edi = c.ecx;  // 00229D11 mov edi, ecx
+    W32(c.edi + 0x124u, c.eax);  // 00229D13 mov [edi+0x124], eax
+    CallAt(c, 0x00229C90, 0x00229D1E);  // 00229D19 call 0x00229C90
+    c.edi = Pop(c);  // 00229D1E pop edi
+    return Ret(c);  // 00229D1F ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00229D10) { decomp::exact::PhysRagdoll_SetOwnerAndBounds(ctx); }
+namespace decomp::exact {
+// Ragdoll_UpdateBlend (0022EB70): the settle update, 0xB3690 on the body, then the blend time +0x1D40 raised by the
+// argument: the blend (0x22B500) while under +0x1D44, else on into 0x22C0F0 (ret 4) (in: EAX, ESI)
+static void Ragdoll_UpdateBlend(X86Context& c) {
+    Push(c, c.edi);  // 0022EB70 push edi
+    c.edi = c.eax;  // 0022EB71 mov edi, eax
+    c.eax = R32(c.esp + 0x8u);  // 0022EB73 mov eax, [esp+0x08]
+    Push(c, c.eax);  // 0022EB77 push eax
+    CallAt(c, 0x00225C80, 0x0022EB7D);  // 0022EB78 call 0x00225C80
+    c.ecx = c.edi;  // 0022EB7D mov ecx, edi
+    CallAt(c, 0x000B3690, 0x0022EB84);  // 0022EB7F call 0x000B3690
+    LoadSS(c, 0, R32(c.esp + 0x8u));  // 0022EB84 movss xmm0, dword ptr [esp+0x08]
+    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.edi + 0x1D40u);  // 0022EB8A addss xmm0, [edi+0x1D40]
+    LoadSS(c, 1, R32(c.edi + 0x1D44u));  // 0022EB92 movss xmm1, dword ptr [edi+0x1D44]
+    if (c.xmm[1].f[0] > c.xmm[0].f[0]) {  // 0022EB9D jbe 0x0022EBC2
+        Push(c, c.ecx);  // 0022EB9F push ecx
+        W32(c.edi + 0x1D40u, c.xmm[0].u[0]);  // 0022EBA0 movss [edi+0x1D40], xmm0
+        c.xmm[0].f[0] = c.xmm[0].f[0] / c.xmm[1].f[0];  // 0022EBA8 divss xmm0, xmm1
+        W32(c.esp, c.xmm[0].u[0]);  // 0022EBAC movss [esp], xmm0
+        Push(c, c.esi);  // 0022EBB1 push esi
+        c.edi = c.edi + 0x4B0u;  // 0022EBB2 add edi, 0x4B0
+        Push(c, c.edi);  // 0022EBB8 push edi
+        CallAt(c, 0x0022B500, 0x0022EBBE);  // 0022EBB9 call 0x0022B500
+        c.edi = Pop(c);  // 0022EBBE pop edi
+        return Ret(c, 0x4);  // 0022EBBF ret 0x04
+    }
+    c.edi = Pop(c);  // 0022EBC2 pop edi
+    W32(c.esp + 0x4u, c.esi);  // 0022EBC3 mov [esp+0x04], esi
+    return Jump(c, 0x0022C0F0);  // 0022EBC7 jmp 0x0022C0F0
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0022EB70) { decomp::exact::Ragdoll_UpdateBlend(ctx); }
+namespace decomp::exact {
+// Phys_ApplyDefaultImpulse (002316E0): unless flag 0x400000 of +0x2A4 is set, 0x2303F0 with 0 and the range 1.0 to
+// -1.0 (in: EAX)
+static void Phys_ApplyDefaultImpulse(X86Context& c) {
+    if ((R32(c.eax + 0x2A4u) & 0x400000u) == 0) {  // 002316EA jnz 0x00231701
+        Push(c, 0xBF800000u);  // 002316EC push 0xBF800000
+        Push(c, 0x3F800000u);  // 002316F1 push 0x3F800000
+        Push(c, 0x0u);  // 002316F6 push 0x00
+        Push(c, c.eax);  // 002316F8 push eax
+        CallAt(c, 0x002303F0, 0x002316FE);  // 002316F9 call 0x002303F0
+        c.esp = c.esp + 0x10u;  // 002316FE add esp, 0x10
+    }
+    return Ret(c);  // 00231701 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(002316E0) { decomp::exact::Phys_ApplyDefaultImpulse(ctx); }
 
 // ---- from sys_small.cpp ----
 // Small system functions: collision pools and trace settings, physics resets, the sound system, the file system and
@@ -3731,70 +3754,6 @@ void Phys_TransformBodyPoints(X86Context& c) {
     return Ret(c, 0xC);
 }
 
-// Phys_InitSystem (00234450): the physics system started: x87 and SSE set to round and flush (controlfp, mxcsr
-// 0x6000), its parameters set (0xB4000, 0xB4190 with 90, 5, 150, 96, 54 and 300; 0xB4070, 0xB40D0, 0xB4130), its
-// callbacks registered (0xB4160, 0xB2FF0) and 0x225370 added to the list at 0x988780 (32 at most)
-void Phys_InitSystem(X86Context& c) {
-    c.esp = c.esp - 0x3Cu;
-    Push(c, 0x300u);
-    Push(c, 0x300u);
-    CallAt(c, 0x001F0A40, 0x00234462);
-    Push(c, 0x30000u);
-    Push(c, 0x20000u);
-    CallAt(c, 0x001F0A40, 0x00234471);
-    { uint32_t ea = (uint32_t)(c.esp + 0x10u); kernel::G<uint32_t>(ea) = c.mxcsr; }
-    c.eax = R32(c.esp + 0x10u);
-    c.eax = c.eax | 0x6000u;
-    W32(c.esp + 0x10u, c.eax);
-    { uint32_t ea = (uint32_t)(c.esp + 0x10u); x86_set_mxcsr(c, kernel::G<uint32_t>(ea)); }
-    c.esp = c.esp + 0x10u;
-    c.ecx = c.esp + 0xCu;
-    CallAt(c, 0x000B4000, 0x00234494);
-    c.ecx = 0x1u;
-    W32(c.esp + 0x1Cu, c.ecx);
-    c.eax = 0u;
-    W32(c.esp + 0x24u, c.ecx);
-    c.edx = 0x5u;
-    c.ecx = c.esp + 0xCu;
-    Push(c, c.ecx);
-    W32(c.esp + 0x10u, 0x5Au);
-    W32(c.esp + 0x14u, c.edx);
-    W32(c.esp + 0x18u, 0x96u);
-    W32(c.esp + 0x1Cu, 0x60u);
-    W32(c.esp + 0x30u, 0x36u);
-    W32(c.esp + 0x38u, c.eax);
-    W32(c.esp + 0x24u, c.eax);
-    W32(c.esp + 0x34u, c.eax);
-    W32(c.esp + 0x2Cu, c.edx);
-    W32(c.esp + 0x3Cu, 0x12Cu);
-    CallAt(c, 0x000B4190, 0x002344EE);
-    Push(c, 0x4138F5C3u);
-    Push(c, 0x4u);
-    Push(c, 0x4u);
-    CallAt(c, 0x000B4070, 0x002344FC);
-    Push(c, 0x43908000u);
-    Push(c, 0x8u);
-    Push(c, 0x4u);
-    CallAt(c, 0x000B40D0, 0x0023450A);
-    Push(c, 0x430D9C29u);
-    CallAt(c, 0x000B4130, 0x00234514);
-    Push(c, 0x233C30u);
-    CallAt(c, 0x000B4160, 0x0023451E);
-    c.edx = c.esp + 0x28u;
-    Push(c, c.edx);
-    W32(c.esp + 0x2Cu, 0x230E40u);
-    W32(c.esp + 0x30u, 0x22CEC0u);
-    CallAt(c, 0x000B2FF0, 0x00234538);
-    c.eax = R32(0x988780u);
-    c.esp = c.esp + 0x28u;
-    if (int32_t(c.eax) < int32_t(0x20u)) {
-        W32(c.eax * 4 + 0x988784u, 0x225370u);
-        W32(0x988780u, R32(0x988780u) + 1u);
-    }
-    c.esp = c.esp + 0x3Cu;
-    return Ret(c);
-}
-
 // Phys_ApplyFriction (0024AF10): a velocity (ecx) slowed by the argument times 300 over its length (to zero when
 // that is the whole length or the velocity is zero) and added to the position edx (in: ECX, EDX)
 void Phys_ApplyFriction(X86Context& c) {
@@ -3861,7 +3820,72 @@ void Phys_ApplyFriction(X86Context& c) {
 }  // namespace
 }  // namespace
 DECOMP_FUNC(00226420) { decomp::Phys_TransformBodyPoints(ctx); }
-DECOMP_FUNC(00234450) { decomp::Phys_InitSystem(ctx); }
+namespace decomp::exact {
+// Phys_InitSystem (00234450): the physics system started: x87 and SSE set to round and flush (controlfp, mxcsr
+// 0x6000), its parameters set (0xB4000, 0xB4190 with 90, 5, 150, 96, 54 and 300; 0xB4070, 0xB40D0, 0xB4130), its
+// callbacks registered (0xB4160, 0xB2FF0) and 0x225370 added to the list at 0x988780 (32 at most)
+static void Phys_InitSystem(X86Context& c) {
+    c.esp = c.esp - 0x3Cu;  // 00234450 sub esp, 0x3C
+    Push(c, 0x300u);  // 00234453 push 0x300
+    Push(c, 0x300u);  // 00234458 push 0x300
+    CallAt(c, 0x001F0A40, 0x00234462);  // 0023445D call 0x001F0A40
+    Push(c, 0x30000u);  // 00234462 push 0x30000
+    Push(c, 0x20000u);  // 00234467 push 0x20000
+    CallAt(c, 0x001F0A40, 0x00234471);  // 0023446C call 0x001F0A40
+    { uint32_t ea = (uint32_t)(c.esp + 0x10u); kernel::G<uint32_t>(ea) = c.mxcsr; }  // 00234471 stmxcsr [esp+0x10]
+    c.eax = R32(c.esp + 0x10u);  // 00234476 mov eax, [esp+0x10]
+    c.eax = c.eax | 0x6000u;  // 0023447A or eax, 0x6000
+    W32(c.esp + 0x10u, c.eax);  // 0023447F mov [esp+0x10], eax
+    { uint32_t ea = (uint32_t)(c.esp + 0x10u); x86_set_mxcsr(c, kernel::G<uint32_t>(ea)); }  // 00234483 ldmxcsr [esp+0x10]
+    c.esp = c.esp + 0x10u;  // 00234488 add esp, 0x10
+    c.ecx = c.esp + 0xCu;  // 0023448B lea ecx, [esp+0x0C]
+    CallAt(c, 0x000B4000, 0x00234494);  // 0023448F call 0x000B4000
+    c.ecx = 0x1u;  // 00234494 mov ecx, 0x01
+    W32(c.esp + 0x1Cu, c.ecx);  // 00234499 mov [esp+0x1C], ecx
+    c.eax = 0u;  // 0023449D xor eax, eax
+    W32(c.esp + 0x24u, c.ecx);  // 0023449F mov [esp+0x24], ecx
+    c.edx = 0x5u;  // 002344A3 mov edx, 0x05
+    c.ecx = c.esp + 0xCu;  // 002344A8 lea ecx, [esp+0x0C]
+    Push(c, c.ecx);  // 002344AC push ecx
+    W32(c.esp + 0x10u, 0x5Au);  // 002344AD mov dword ptr [esp+0x10], 0x5A
+    W32(c.esp + 0x14u, c.edx);  // 002344B5 mov [esp+0x14], edx
+    W32(c.esp + 0x18u, 0x96u);  // 002344B9 mov dword ptr [esp+0x18], 0x96
+    W32(c.esp + 0x1Cu, 0x60u);  // 002344C1 mov dword ptr [esp+0x1C], 0x60
+    W32(c.esp + 0x30u, 0x36u);  // 002344C9 mov dword ptr [esp+0x30], 0x36
+    W32(c.esp + 0x38u, c.eax);  // 002344D1 mov [esp+0x38], eax
+    W32(c.esp + 0x24u, c.eax);  // 002344D5 mov [esp+0x24], eax
+    W32(c.esp + 0x34u, c.eax);  // 002344D9 mov [esp+0x34], eax
+    W32(c.esp + 0x2Cu, c.edx);  // 002344DD mov [esp+0x2C], edx
+    W32(c.esp + 0x3Cu, 0x12Cu);  // 002344E1 mov dword ptr [esp+0x3C], 0x12C
+    CallAt(c, 0x000B4190, 0x002344EE);  // 002344E9 call 0x000B4190
+    Push(c, 0x4138F5C3u);  // 002344EE push 0x4138F5C3
+    Push(c, 0x4u);  // 002344F3 push 0x04
+    Push(c, 0x4u);  // 002344F5 push 0x04
+    CallAt(c, 0x000B4070, 0x002344FC);  // 002344F7 call 0x000B4070
+    Push(c, 0x43908000u);  // 002344FC push 0x43908000
+    Push(c, 0x8u);  // 00234501 push 0x08
+    Push(c, 0x4u);  // 00234503 push 0x04
+    CallAt(c, 0x000B40D0, 0x0023450A);  // 00234505 call 0x000B40D0
+    Push(c, 0x430D9C29u);  // 0023450A push 0x430D9C29
+    CallAt(c, 0x000B4130, 0x00234514);  // 0023450F call 0x000B4130
+    Push(c, 0x233C30u);  // 00234514 push 0x233C30
+    CallAt(c, 0x000B4160, 0x0023451E);  // 00234519 call 0x000B4160
+    c.edx = c.esp + 0x28u;  // 0023451E lea edx, [esp+0x28]
+    Push(c, c.edx);  // 00234522 push edx
+    W32(c.esp + 0x2Cu, 0x230E40u);  // 00234523 mov dword ptr [esp+0x2C], 0x230E40
+    W32(c.esp + 0x30u, 0x22CEC0u);  // 0023452B mov dword ptr [esp+0x30], 0x22CEC0
+    CallAt(c, 0x000B2FF0, 0x00234538);  // 00234533 call 0x000B2FF0
+    c.eax = R32(0x988780u);  // 00234538 mov eax, [0x00988780]
+    c.esp = c.esp + 0x28u;  // 0023453D add esp, 0x28
+    if (int32_t(c.eax) < int32_t(0x20u)) {  // 00234543 jnl 0x00234556
+        W32(c.eax * 4 + 0x988784u, 0x225370u);  // 00234545 mov dword ptr [eax*4+0x988784], 0x225370
+        W32(0x988780u, R32(0x988780u) + 1u);  // 00234550 inc [0x00988780]
+    }
+    c.esp = c.esp + 0x3Cu;  // 00234556 add esp, 0x3C
+    return Ret(c);  // 00234559 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00234450) { decomp::exact::Phys_InitSystem(ctx); }
 DECOMP_FUNC(0024AF10) { decomp::Phys_ApplyFriction(ctx); }
 
 // ---- from g_small6.cpp ----
@@ -3972,63 +3996,66 @@ void Phys_SwapVectorsScratch(X86Context& c) {
     return Ret(c);
 }
 
-// Phys_SetPoseFromBody (0022D3E0): the body's 16-word pose (+0x170) copied to its entity (+0x154)+0x160 and set
-// (G_SetPoseFromPhysics) (in: EAX)
-void Phys_SetPoseFromBody(X86Context& c) {
-    Push(c, c.esi);
-    Push(c, c.edi);
-    c.edi = R32(c.eax + 0x154u);
-    c.esi = c.eax + 0x170u;
-    c.edi = c.edi + 0x160u;
-    c.ecx = 0x10u;
-    x86_rep_movs(c, kernel::g_base, 4);
-    c.eax = R32(c.eax + 0x154u);
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    return Jump(c, 0x002DDF80);
-}
-
-// Phys_ApplyPendingDetach (00231710): when bit 1 of +0x450 is set it and bit 0 are cleared, 0x22D650 called, and
-// when bit 2 was set the 16-word pose at +0x460 copied back into the physics object (in: ECX)
-void Phys_ApplyPendingDetach(X86Context& c) {
-    uint32_t ua = 0;
-    Push(c, c.edi);
-    c.edi = c.ecx;
-    c.eax = R32(c.edi + 0x450u);
-    c.eax = c.eax >> 1u;
-    if (((c.eax & 0xFF) & 0x1u) == 0) goto loc_00231763;
-    c.eax = R32(c.edi + 0x450u);
-    Push(c, c.ebx);
-    c.eax = c.eax & 0xFFFFFFFDu;
-    c.ebx = c.eax;
-    c.ebx = c.ebx & 0xFFFFFFFEu;
-    W32(c.edi + 0x450u, c.eax);
-    W32(c.edi + 0x450u, c.ebx);
-    c.ebx = c.ebx >> 2u;
-    Push(c, c.edi);
-    SetLow8(c.ebx, (c.ebx & 0xFF) & 0x1u);
-    CallAt(c, 0x0022D650, 0x00231746);
-    ua = (c.ebx & 0xFF);
-    c.ebx = Pop(c);
-    if (ua == 0) goto loc_00231763;
-    c.edx = R32(c.edi + 0x444u);
-    Push(c, c.esi);
-    c.esi = c.edi + 0x460u;
-    c.edi = R32(c.edx + 0x8u);
-    c.ecx = 0x10u;
-    x86_rep_movs(c, kernel::g_base, 4);
-    c.esi = Pop(c);
-loc_00231763:
-    c.edi = Pop(c);
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(00225420) { decomp::Phys_FillContactRecord(ctx); }
 DECOMP_FUNC(00225960) { decomp::Phys_DetachBody(ctx); }
 DECOMP_FUNC(002260C0) { decomp::Phys_SwapVectorsScratch(ctx); }
-DECOMP_FUNC(0022D3E0) { decomp::Phys_SetPoseFromBody(ctx); }
-DECOMP_FUNC(00231710) { decomp::Phys_ApplyPendingDetach(ctx); }
+namespace decomp::exact {
+// Phys_SetPoseFromBody (0022D3E0): the body's 16-word pose (+0x170) copied to its entity (+0x154)+0x160 and set
+// (G_SetPoseFromPhysics) (in: EAX)
+static void Phys_SetPoseFromBody(X86Context& c) {
+    Push(c, c.esi);  // 0022D3E0 push esi
+    Push(c, c.edi);  // 0022D3E1 push edi
+    c.edi = R32(c.eax + 0x154u);  // 0022D3E2 mov edi, [eax+0x154]
+    c.esi = c.eax + 0x170u;  // 0022D3E8 lea esi, [eax+0x170]
+    c.edi = c.edi + 0x160u;  // 0022D3EE add edi, 0x160
+    c.ecx = 0x10u;  // 0022D3F4 mov ecx, 0x10
+    x86_rep_movs(c, kernel::g_base, 4);  // 0022D3F9 rep movsd
+    c.eax = R32(c.eax + 0x154u);  // 0022D3FB mov eax, [eax+0x154]
+    c.edi = Pop(c);  // 0022D401 pop edi
+    c.esi = Pop(c);  // 0022D402 pop esi
+    return Jump(c, 0x002DDF80);  // 0022D403 jmp 0x002DDF80
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0022D3E0) { decomp::exact::Phys_SetPoseFromBody(ctx); }
+namespace decomp::exact {
+// Phys_ApplyPendingDetach (00231710): when bit 1 of +0x450 is set it and bit 0 are cleared, 0x22D650 called, and
+// when bit 2 was set the 16-word pose at +0x460 copied back into the physics object (in: ECX)
+static void Phys_ApplyPendingDetach(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.edi);  // 00231710 push edi
+    c.edi = c.ecx;  // 00231711 mov edi, ecx
+    c.eax = R32(c.edi + 0x450u);  // 00231713 mov eax, [edi+0x450]
+    c.eax = c.eax >> 1u;  // 00231719 shr eax, 0x01
+    if (((c.eax & 0xFF) & 0x1u) == 0) goto loc_00231763;  // 0023171D jz 0x00231763
+    c.eax = R32(c.edi + 0x450u);  // 0023171F mov eax, [edi+0x450]
+    Push(c, c.ebx);  // 00231725 push ebx
+    c.eax = c.eax & 0xFFFFFFFDu;  // 00231726 and eax, 0xFFFFFFFD
+    c.ebx = c.eax;  // 00231729 mov ebx, eax
+    c.ebx = c.ebx & 0xFFFFFFFEu;  // 0023172B and ebx, 0xFFFFFFFE
+    W32(c.edi + 0x450u, c.eax);  // 0023172E mov [edi+0x450], eax
+    W32(c.edi + 0x450u, c.ebx);  // 00231734 mov [edi+0x450], ebx
+    c.ebx = c.ebx >> 2u;  // 0023173A shr ebx, 0x02
+    Push(c, c.edi);  // 0023173D push edi
+    SetLow8(c.ebx, (c.ebx & 0xFF) & 0x1u);  // 0023173E and bl, 0x01
+    CallAt(c, 0x0022D650, 0x00231746);  // 00231741 call 0x0022D650
+    ua = (c.ebx & 0xFF);
+    c.ebx = Pop(c);  // 00231748 pop ebx
+    if (ua == 0) goto loc_00231763;  // 00231749 jz 0x00231763
+    c.edx = R32(c.edi + 0x444u);  // 0023174B mov edx, [edi+0x444]
+    Push(c, c.esi);  // 00231751 push esi
+    c.esi = c.edi + 0x460u;  // 00231752 lea esi, [edi+0x460]
+    c.edi = R32(c.edx + 0x8u);  // 00231758 mov edi, [edx+0x08]
+    c.ecx = 0x10u;  // 0023175B mov ecx, 0x10
+    x86_rep_movs(c, kernel::g_base, 4);  // 00231760 rep movsd
+    c.esi = Pop(c);  // 00231762 pop esi
+loc_00231763:
+    c.edi = Pop(c);  // 00231763 pop edi
+    return Ret(c);  // 00231764 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00231710) { decomp::exact::Phys_ApplyPendingDetach(ctx); }
 
 // ---- a3 round 1 ----
 // Agent 3, round 1: small functions of 0x1E0000 and above: the at-exits of the ragdoll pools.

@@ -10963,21 +10963,6 @@ namespace {
 
 using namespace decomp::regs;
 
-// FX_SpawnBool (00234AF0): 0x9BD90 with the arguments and ecx and edx, its result as a bool in al
-void FX_SpawnBool(X86Context& c) {
-    Push(c, c.eax);
-    c.eax = R32(c.esp + 0xCu);
-    Push(c, c.ecx);
-    c.ecx = R32(c.esp + 0xCu);
-    Push(c, c.edx);
-    Push(c, c.eax);
-    Push(c, c.ecx);
-    CallAt(c, 0x0009BD90, 0x00234B02);
-    c.esp = c.esp + 0x14u;
-    SetLow8(c.eax, (c.eax != 0) ? 1u : 0u);
-    return Ret(c);
-}
-
 // FX_GetStats (00234B20): the effects' counts into a 16-byte record (esi): two counters and the two words at
 // 0x909EC0 (in: ESI)
 void FX_GetStats(X86Context& c) {
@@ -11044,7 +11029,23 @@ loc_00247B99:
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(00234AF0) { decomp::FX_SpawnBool(ctx); }
+namespace decomp::exact {
+// FX_SpawnBool (00234AF0): 0x9BD90 with the arguments and ecx and edx, its result as a bool in al
+static void FX_SpawnBool(X86Context& c) {
+    Push(c, c.eax);  // 00234AF0 push eax
+    c.eax = R32(c.esp + 0xCu);  // 00234AF1 mov eax, [esp+0x0C]
+    Push(c, c.ecx);  // 00234AF5 push ecx
+    c.ecx = R32(c.esp + 0xCu);  // 00234AF6 mov ecx, [esp+0x0C]
+    Push(c, c.edx);  // 00234AFA push edx
+    Push(c, c.eax);  // 00234AFB push eax
+    Push(c, c.ecx);  // 00234AFC push ecx
+    CallAt(c, 0x0009BD90, 0x00234B02);  // 00234AFD call 0x0009BD90
+    c.esp = c.esp + 0x14u;  // 00234B02 add esp, 0x14
+    SetLow8(c.eax, (c.eax != 0) ? 1u : 0u);  // 00234B07 setnz al
+    return Ret(c);  // 00234B0A ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00234AF0) { decomp::exact::FX_SpawnBool(ctx); }
 DECOMP_FUNC(00234B20) { decomp::FX_GetStats(ctx); }
 DECOMP_FUNC(00243760) { decomp::Effect_Call241200(ctx); }
 DECOMP_FUNC(00247B30) { decomp::FX_FadeByDistance(ctx); }
@@ -13503,38 +13504,6 @@ using namespace decomp::regs;
 // st(i) of the x87 stack
 inline double& ST_g_small6(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
 
-// FX_RegisterSystemPart (00234500): the run-on part of an effects system set up: parameters set (0xB40D0, 0xB4130,
-// 0xB4160), callbacks registered (0xB2FF0) and 0x225370 added to the shutdown list (0x988780) when it has room (in:
-// EBX)
-void FX_RegisterSystemPart(X86Context& c) {
-    c.ebx = c.ebx + 1u;
-    Push(c, 0x8u);
-    Push(c, 0x4u);
-    CallAt(c, 0x000B40D0, 0x0023450A);
-    Push(c, 0x430D9C29u);
-    CallAt(c, 0x000B4130, 0x00234514);
-    Push(c, 0x233C30u);
-    CallAt(c, 0x000B4160, 0x0023451E);
-    c.edx = c.esp + 0x28u;
-    Push(c, c.edx);
-    W32(c.esp + 0x2Cu, 0x230E40u);
-    W32(c.esp + 0x30u, 0x22CEC0u);
-    CallAt(c, 0x000B2FF0, 0x00234538);
-    c.eax = R32(0x988780u);
-    c.esp = c.esp + 0x28u;
-    if (int32_t(c.eax) < int32_t(0x20u)) {
-        W32(c.eax * 4 + 0x988784u, 0x225370u);
-        W32(0x988780u, R32(0x988780u) + 1u);
-    }
-    c.esp = c.esp + 0x3Cu;
-    return Ret(c);
-}
-
-// FX_ResetParticleSystemThunk1 (00234B10): a jump to FX_ResetParticleSystem
-void FX_ResetParticleSystemThunk1(X86Context& c) {
-    return Jump(c, 0x00094170);
-}
-
 // Color_PackFloat4 (00238300): four floats at esi (alpha at +0xC first) scaled by 0x83EB8C and truncated (_ftol)
 // into one ARGB word (in: ESI)
 void Color_PackFloat4(X86Context& c) {
@@ -13634,8 +13603,42 @@ loc_0024716B:
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(00234500) { decomp::FX_RegisterSystemPart(ctx); }
-DECOMP_FUNC(00234B10) { decomp::FX_ResetParticleSystemThunk1(ctx); }
+namespace decomp::exact {
+// FX_RegisterSystemPart (00234500): the run-on part of an effects system set up: parameters set (0xB40D0, 0xB4130,
+// 0xB4160), callbacks registered (0xB2FF0) and 0x225370 added to the shutdown list (0x988780) when it has room (in:
+// EBX)
+static void FX_RegisterSystemPart(X86Context& c) {
+    c.ebx = c.ebx + 1u;  // 00234500 inc ebx
+    Push(c, 0x8u);  // 00234501 push 0x08
+    Push(c, 0x4u);  // 00234503 push 0x04
+    CallAt(c, 0x000B40D0, 0x0023450A);  // 00234505 call 0x000B40D0
+    Push(c, 0x430D9C29u);  // 0023450A push 0x430D9C29
+    CallAt(c, 0x000B4130, 0x00234514);  // 0023450F call 0x000B4130
+    Push(c, 0x233C30u);  // 00234514 push 0x233C30
+    CallAt(c, 0x000B4160, 0x0023451E);  // 00234519 call 0x000B4160
+    c.edx = c.esp + 0x28u;  // 0023451E lea edx, [esp+0x28]
+    Push(c, c.edx);  // 00234522 push edx
+    W32(c.esp + 0x2Cu, 0x230E40u);  // 00234523 mov dword ptr [esp+0x2C], 0x230E40
+    W32(c.esp + 0x30u, 0x22CEC0u);  // 0023452B mov dword ptr [esp+0x30], 0x22CEC0
+    CallAt(c, 0x000B2FF0, 0x00234538);  // 00234533 call 0x000B2FF0
+    c.eax = R32(0x988780u);  // 00234538 mov eax, [0x00988780]
+    c.esp = c.esp + 0x28u;  // 0023453D add esp, 0x28
+    if (int32_t(c.eax) < int32_t(0x20u)) {  // 00234543 jnl 0x00234556
+        W32(c.eax * 4 + 0x988784u, 0x225370u);  // 00234545 mov dword ptr [eax*4+0x988784], 0x225370
+        W32(0x988780u, R32(0x988780u) + 1u);  // 00234550 inc [0x00988780]
+    }
+    c.esp = c.esp + 0x3Cu;  // 00234556 add esp, 0x3C
+    return Ret(c);  // 00234559 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00234500) { decomp::exact::FX_RegisterSystemPart(ctx); }
+namespace decomp::exact {
+// FX_ResetParticleSystemThunk1 (00234B10): a jump to FX_ResetParticleSystem
+static void FX_ResetParticleSystemThunk1(X86Context& c) {
+    return Jump(c, 0x00094170);  // 00234B10 jmp 0x00094170
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00234B10) { decomp::exact::FX_ResetParticleSystemThunk1(ctx); }
 DECOMP_FUNC(00238300) { decomp::Color_PackFloat4(ctx); }
 DECOMP_FUNC(0023B3E0) { decomp::Res_Construct_23B3E0(ctx); }
 DECOMP_FUNC(0023B6C0) { decomp::FX_ResetParticleSystemThunk2(ctx); }

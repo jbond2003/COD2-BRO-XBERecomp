@@ -338,34 +338,6 @@ namespace {
 
 using namespace decomp::regs;
 
-// R_CreateDefaultLightSet (00234980): a light set created with the ambient colour 0.4, 0.4, 0.4
-void R_CreateDefaultLightSet(X86Context& c) {
-    Push(c, c.esi);
-    CallAt(c, 0x0006F7C0, 0x00234986);
-    Push(c, 0x3ECCCCCDu);
-    Push(c, 0x3ECCCCCDu);
-    Push(c, 0x3ECCCCCDu);
-    c.esi = c.eax;
-    CallAt(c, 0x0006F8D0, 0x0023499C);
-    c.esp = c.esp + 0xCu;
-    c.eax = c.esi;
-    c.esi = Pop(c);
-    return Ret(c);
-}
-
-// R_IsNotLoadingFrame (002349B0): 0 when both 0x95F6E4 and 0x988810 are set, else 1 (in al)
-void R_IsNotLoadingFrame(X86Context& c) {
-    c.eax = R32(0x95F6E4u);
-    if (c.eax == 0) goto loc_002349C5;
-    c.eax = R32(0x988810u);
-    if (c.eax == 0) goto loc_002349C5;
-    SetLow8(c.eax, 0u);
-    return Ret(c);
-loc_002349C5:
-    SetLow8(c.eax, 0x1u);
-    return Ret(c);
-}
-
 // R_FreeLoadingTexture (00234D70): the texture at 0x95F6C8 freed (nglFreeTexture) and the slot cleared
 void R_FreeLoadingTexture(X86Context& c) {
     c.eax = R32(0x95F6C8u);
@@ -863,8 +835,40 @@ loc_0024733D:
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(00234980) { decomp::R_CreateDefaultLightSet(ctx); }
-DECOMP_FUNC(002349B0) { decomp::R_IsNotLoadingFrame(ctx); }
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// R_CreateDefaultLightSet (00234980): a light set created with the ambient colour 0.4, 0.4, 0.4
+static void R_CreateDefaultLightSet(X86Context& c) {
+    Push(c, c.esi);  // 00234980 push esi
+    CallAt(c, 0x0006F7C0, 0x00234986);  // 00234981 call 0x0006F7C0
+    Push(c, 0x3ECCCCCDu);  // 00234986 push 0x3ECCCCCD
+    Push(c, 0x3ECCCCCDu);  // 0023498B push 0x3ECCCCCD
+    Push(c, 0x3ECCCCCDu);  // 00234990 push 0x3ECCCCCD
+    c.esi = c.eax;  // 00234995 mov esi, eax
+    CallAt(c, 0x0006F8D0, 0x0023499C);  // 00234997 call 0x0006F8D0
+    c.esp = c.esp + 0xCu;  // 0023499C add esp, 0x0C
+    c.eax = c.esi;  // 0023499F mov eax, esi
+    c.esi = Pop(c);  // 002349A1 pop esi
+    return Ret(c);  // 002349A2 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00234980) { decomp::exact::R_CreateDefaultLightSet(ctx); }
+namespace decomp::exact {
+// R_IsNotLoadingFrame (002349B0): 0 when both 0x95F6E4 and 0x988810 are set, else 1 (in al)
+static void R_IsNotLoadingFrame(X86Context& c) {
+    c.eax = R32(0x95F6E4u);  // 002349B0 mov eax, [0x0095F6E4]
+    if (c.eax == 0) goto loc_002349C5;  // 002349B7 jz 0x002349C5
+    c.eax = R32(0x988810u);  // 002349B9 mov eax, [0x00988810]
+    if (c.eax == 0) goto loc_002349C5;  // 002349C0 jz 0x002349C5
+    SetLow8(c.eax, 0u);  // 002349C2 xor al, al
+    return Ret(c);  // 002349C4 ret
+loc_002349C5:
+    SetLow8(c.eax, 0x1u);  // 002349C5 mov al, 0x01
+    return Ret(c);  // 002349C7 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(002349B0) { decomp::exact::R_IsNotLoadingFrame(ctx); }
 DECOMP_FUNC(00234D70) { decomp::R_FreeLoadingTexture(ctx); }
 DECOMP_FUNC(00235730) { decomp::R_TransformPoint(ctx); }
 DECOMP_FUNC(002357F0) { decomp::R_RotateVector(ctx); }
@@ -1580,32 +1584,6 @@ struct CullResult {
     bool tested;       // a plane was tested: xmm0 the last distance, xmm1 minus the radius, xmm3 the last product
     float dist, neg_radius, product;
 };
-CullResult R_CullPointAndRadius(uint32_t point, float radius) {
-    CullResult r{};
-    if (at<uint32_t>(title_global<uint32_t>(0x0095E6C8), 0x20)) {
-        r.result = 1;
-        return r;
-    }
-    r.tested = true;
-    r.neg_radius = 0.0f - radius;
-    for (uint32_t plane = 0x0095E518; plane < 0x0095E568; plane += 0x14) {
-        float d = at<float>(plane, 0) * at<float>(point, 0);
-        float t = at<float>(plane, 8) * at<float>(point, 8);
-        d = d + t;
-        t = at<float>(point, 4) * at<float>(plane, 4);
-        d = d + t;
-        d = d - at<float>(plane, 0xC);
-        r.dist = d, r.product = t;
-        if (r.neg_radius > d) {
-            r.result = 2;
-            return r;
-        }
-        if (radius >= d) r.clipped = 1;
-    }
-    r.result = r.clipped != 0;
-    return r;
-}
-
 // an entity's level of detail distance: its distance from the view origin (0x0095e3a0) scaled by the LOD scale and
 // bias (0x0095e4d0, 0x0095e4cc), divided by the entity's own scale (+0x38) unless that is 0; x87 at the game's
 // precision, the distance through the C library's square root. `flags` the ah lahf leaves from the scale's compare,
@@ -1955,7 +1933,12 @@ uint32_t R_DrawFilledRect(uint32_t color, const uint32_t a[5]) {
 }  // namespace
 
 // the stubs this build leaves empty: the cube map shots, the debug lines and strings, slot 26, end of registration
-DECOMP_FUNC(00235C50) { decomp::ReturnCdecl(ctx); }
+namespace decomp::exact {
+static void Func_00235C50(X86Context& c) {
+    return Ret(c);  // 00235C50 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00235C50) { decomp::exact::Func_00235C50(ctx); }
 DECOMP_FUNC(00235C60) { decomp::ReturnCdecl(ctx); }
 DECOMP_FUNC(00235F60) { decomp::ReturnCdecl(ctx); }
 DECOMP_FUNC(00235F70) { decomp::ReturnCdecl(ctx); }
@@ -2050,24 +2033,52 @@ DECOMP_FUNC(00235CC0) {
     decomp::ReturnCdecl(ctx);
 }
 namespace {
-// R_CullPointAndRadius's registers: eax the result, edx whether a plane crossed; xmm0, xmm1 and xmm3 the last
-// plane's distance, minus the radius and the last product
-void SetCullRegs(X86Context& ctx, const decomp::CullResult& r) {
-    ctx.eax = r.result;
-    ctx.edx = r.clipped;
-    if (r.tested) {
-        decomp::SetXmm_tr_main(ctx, 0, decomp::Bits(r.dist));
-        decomp::SetXmm_tr_main(ctx, 1, decomp::Bits(r.neg_radius));
-        decomp::SetXmm_tr_main(ctx, 3, decomp::Bits(r.product));
-    }
-}
 }  // namespace
 
 // R_CullPointAndRadius (ecx the point, xmm2 the radius)
-DECOMP_FUNC(00235890) {
-    SetCullRegs(ctx, decomp::R_CullPointAndRadius(ctx.ecx, ctx.xmm[2].f[0]));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// R_CullPointAndRadius's registers: eax the result, edx whether a plane crossed; xmm0, xmm1 and xmm3 the last
+// plane's distance, minus the radius and the last product
+static void R_CullPointAndRadius(X86Context& c) {
+    uint32_t ua = 0;
+    c.eax = R32(0x95E6C8u);  // 00235890 mov eax, [0x0095E6C8]
+    Push(c, c.esi);  // 00235895 push esi
+    c.esi = R32(c.eax + 0x20u);  // 00235896 mov esi, [eax+0x20]
+    c.edx = 0u;  // 00235899 xor edx, edx
+    ua = c.esi;
+    c.esi = Pop(c);  // 0023589D pop esi
+    if (ua != 0) {  // 0023589E jz 0x002358A6
+        c.eax = 0x1u;  // 002358A0 mov eax, 0x01
+        return Ret(c);  // 002358A5 ret
+    }
+    c.xmm[1] = X86Xmm{};  // 002358A6 xorps xmm1, xmm1
+    c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[2].f[0];  // 002358A9 subss xmm1, xmm2
+    c.eax = 0x95E51Cu;  // 002358AD mov eax, 0x95E51C
+loc_002358B2:
+    LoadSS(c, 0, R32(c.eax - 0x4u));  // 002358B2 movss xmm0, dword ptr [eax-0x04]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.ecx);  // 002358B7 mulss xmm0, [ecx]
+    LoadSS(c, 3, R32(c.eax + 0x4u));  // 002358BB movss xmm3, dword ptr [eax+0x04]
+    c.xmm[3].f[0] = c.xmm[3].f[0] * F(c.ecx + 0x8u);  // 002358C0 mulss xmm3, [ecx+0x08]
+    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[3].f[0];  // 002358C5 addss xmm0, xmm3
+    LoadSS(c, 3, R32(c.ecx + 0x4u));  // 002358C9 movss xmm3, dword ptr [ecx+0x04]
+    c.xmm[3].f[0] = c.xmm[3].f[0] * F(c.eax);  // 002358CE mulss xmm3, [eax]
+    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[3].f[0];  // 002358D2 addss xmm0, xmm3
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.eax + 0x8u);  // 002358D6 subss xmm0, [eax+0x08]
+    if (!(c.xmm[1].f[0] > c.xmm[0].f[0])) {  // 002358DE jnbe 0x002358FC
+        if (c.xmm[2].f[0] >= c.xmm[0].f[0]) {  // 002358E3 jb 0x002358EA
+            c.edx = 0x1u;  // 002358E5 mov edx, 0x01
+        }
+        c.eax = c.eax + 0x14u;  // 002358EA add eax, 0x14
+        if (int32_t(c.eax) < int32_t(0x95E56Cu)) goto loc_002358B2;  // 002358F2 jl 0x002358B2
+        c.eax = 0u;  // 002358F4 xor eax, eax
+        SetLow8(c.eax, (c.edx != 0) ? 1u : 0u);  // 002358F8 setnz al
+        return Ret(c);  // 002358FB ret
+    }
+    c.eax = 0x2u;  // 002358FC mov eax, 0x02
+    return Ret(c);  // 00235901 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00235890) { decomp::exact::R_CullPointAndRadius(ctx); }
 
 // R_CullLocalPointAndRadius (eax the point, xmm2 the radius): the world point on the game's stack, ecx its address
 namespace decomp::exact {
@@ -7075,27 +7086,6 @@ namespace {
 
 using namespace decomp::regs;
 
-// R_EmptyUnused_2349D0 (002349D0): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_2349D0(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_2349E0 (002349E0): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_2349E0(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_2349F0 (002349F0): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_2349F0(X86Context& c) {
-    return Ret(c);
-}
-
 // R_EmptyUnused_234CA0 (00234CA0): an empty function (ret only); nothing in the game's code or data refers to it (no
 // caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
 // address
@@ -7532,9 +7522,33 @@ void R_EmptyUnused_248560(X86Context& c) {
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002349D0) { decomp::R_EmptyUnused_2349D0(ctx); }
-DECOMP_FUNC(002349E0) { decomp::R_EmptyUnused_2349E0(ctx); }
-DECOMP_FUNC(002349F0) { decomp::R_EmptyUnused_2349F0(ctx); }
+namespace decomp::exact {
+// R_EmptyUnused_2349D0 (002349D0): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+static void R_EmptyUnused_2349D0(X86Context& c) {
+    return Ret(c);  // 002349D0 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(002349D0) { decomp::exact::R_EmptyUnused_2349D0(ctx); }
+namespace decomp::exact {
+// R_EmptyUnused_2349E0 (002349E0): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+static void R_EmptyUnused_2349E0(X86Context& c) {
+    return Ret(c);  // 002349E0 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(002349E0) { decomp::exact::R_EmptyUnused_2349E0(ctx); }
+namespace decomp::exact {
+// R_EmptyUnused_2349F0 (002349F0): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+static void R_EmptyUnused_2349F0(X86Context& c) {
+    return Ret(c);  // 002349F0 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(002349F0) { decomp::exact::R_EmptyUnused_2349F0(ctx); }
 DECOMP_FUNC(00234CA0) { decomp::R_EmptyUnused_234CA0(ctx); }
 DECOMP_FUNC(00234CB0) { decomp::R_EmptyUnused_234CB0(ctx); }
 DECOMP_FUNC(00235A30) { decomp::R_EmptyUnused_235A30(ctx); }

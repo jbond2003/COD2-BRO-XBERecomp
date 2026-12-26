@@ -8935,11 +8935,6 @@ namespace {
 
 using namespace decomp::regs;
 
-// Com_EmptyUnused_234AC0 (00234AC0)
-void Com_EmptyUnused_234AC0(X86Context& c) {
-    return Ret(c);
-}
-
 // Q_EmptyUnused_248880 (00248880): an empty function (ret only); nothing in the game's code or data refers to it (no
 // caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
 // address
@@ -9136,7 +9131,13 @@ void Com_EmptyUnused_2AC440(X86Context& c) {
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(00234AC0) { decomp::Com_EmptyUnused_234AC0(ctx); }
+namespace decomp::exact {
+// Com_EmptyUnused_234AC0 (00234AC0)
+static void Com_EmptyUnused_234AC0(X86Context& c) {
+    return Ret(c);  // 00234AC0 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00234AC0) { decomp::exact::Com_EmptyUnused_234AC0(ctx); }
 DECOMP_FUNC(00248880) { decomp::Q_EmptyUnused_248880(ctx); }
 DECOMP_FUNC(00248890) { decomp::Q_EmptyUnused_248890(ctx); }
 DECOMP_FUNC(002488A0) { decomp::Q_EmptyUnused_2488A0(ctx); }
