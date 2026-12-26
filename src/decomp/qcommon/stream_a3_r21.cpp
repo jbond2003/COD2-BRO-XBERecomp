@@ -4,6 +4,7 @@
 //
 // Written register for register (src/decomp/regs.h) from drafts of tools/decomp/draft.py, each reviewed against its
 // listing in generated/game. Checked with autotest.py's made-up cases and the play check.
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -88,7 +89,7 @@ loc_00298601:
         FstpF_a3_r21(c, c.esp + 0x1Cu);  // 00298638 fstp [esp+0x1C]
         x87_push(c, double(F(c.esp + 0x1Cu)));  // 0029863C fld [esp+0x1C]
         c.esp = c.esp + 0xCu;  // 00298640 add esp, 0x0C
-        { uint32_t ea = (uint32_t)(c.esp + 0x14u); double s = (double)kernel::G<float>(ea); double d = ST_a3_r21(c, 0); ST_a3_r21(c, 0) = x87_prec(c, (d * s)); }  // 00298643 fmul [esp+0x14]
+        { uint32_t ea = (uint32_t)(c.esp + 0x14u); double s = (double)kernel::G<float>(ea); double d = ST_a3_r21(c, 0); ST_a3_r21(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00298643 fmul [esp+0x14]
         c.eax = c.ebx;  // 00298647 mov eax, ebx
         FstpF_a3_r21(c, c.esp + 0x10u);  // 00298649 fstp [esp+0x10]
         CallAt(c, 0x00013890, 0x00298652);  // 0029864D call 0x00013890
@@ -135,7 +136,7 @@ loc_00298601:
     FstpF_a3_r21(c, c.esp + 0x1Cu);  // 002986A5 fstp [esp+0x1C]
     x87_push(c, double(F(c.esp + 0x1Cu)));  // 002986A9 fld [esp+0x1C]
     c.esp = c.esp + 0xCu;  // 002986AD add esp, 0x0C
-    { uint32_t ea = (uint32_t)(c.esp + 0x14u); double s = (double)kernel::G<float>(ea); double d = ST_a3_r21(c, 0); ST_a3_r21(c, 0) = x87_prec(c, (d * s)); }  // 002986B0 fmul [esp+0x14]
+    { uint32_t ea = (uint32_t)(c.esp + 0x14u); double s = (double)kernel::G<float>(ea); double d = ST_a3_r21(c, 0); ST_a3_r21(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002986B0 fmul [esp+0x14]
     c.eax = c.ebx;  // 002986B4 mov eax, ebx
     FstpF_a3_r21(c, c.esp + 0x10u);  // 002986B6 fstp [esp+0x10]
     c.ecx = R32(c.esp + 0x10u);  // 002986BA mov ecx, [esp+0x10]

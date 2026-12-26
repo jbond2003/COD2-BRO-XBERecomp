@@ -2,6 +2,7 @@
 // instruction, as a mission script function already decompiled (only the addresses differ: the section's own
 // callees, globals, keys and return addresses), generated from that function's body with every address moved
 // to the copy's own and checked against the copy's listing line by line.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -3566,7 +3567,7 @@ void BroLvl_buchholz_LocationalTraceSurface(X86Context& c) {
     W32(c.fs_base, c.esp);  // 00761E7E mov fs:[0x00000000], esp
     c.esp = c.esp - 0x30u;  // 00761E85 sub esp, 0x30
     LoadSS(c, 0, R32(c.esp + 0x4Cu));  // 00761E88 movss xmm0, dword ptr [esp+0x4C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EEACu);  // 00761E8E addss xmm0, [0x0083EEAC]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EEACu));  // 00761E8E addss xmm0, [0x0083EEAC]
     c.xmm[0].f[0] = c.xmm[0].f[0] - F(0x83EC28u);  // 00761E96 subss xmm0, [0x0083EC28]
     LoadSS(c, 1, R32(c.esp + 0x48u));  // 00761E9E movss xmm1, dword ptr [esp+0x48]
     LoadSS(c, 2, R32(c.esp + 0x44u));  // 00761EA4 movss xmm2, dword ptr [esp+0x44]

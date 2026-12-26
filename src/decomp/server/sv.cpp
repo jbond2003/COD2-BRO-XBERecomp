@@ -26,26 +26,7 @@ struct KeepEsp {
 };
 }  // namespace
 
-// a constant 4-vector (a, a, b, a) built on the frame and stored with movaps; xmm0 the vector, xmm1 b
-void StaticInit_Vec4(uint32_t to, uint32_t a_va, uint32_t b_va) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t a = title_global<uint32_t>(a_va), b = title_global<uint32_t>(b_va);
-    const uint32_t v[4] = {a, a, b, a};
-    for (uint32_t i = 0; i < 4; i++) title_global<uint32_t>(to + i * 4) = v[i], ctx.xmm[0].u[i] = v[i];
-    ctx.xmm[1].u[0] = b;
-    ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
-}
 }  // namespace
-
-// the constant 4-vectors at 0x00960110 and 0x0095ff70
-DECOMP_FUNC(003767B0) {
-    decomp::StaticInit_Vec4(0x00960110, 0x0083F1F4, 0x0083F180);
-    decomp::ReturnCdecl(ctx);
-}
-DECOMP_FUNC(003767F0) {
-    decomp::StaticInit_Vec4(0x0095FF70, 0x00830C1C, 0x0083ECDC);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from eng_small4.cpp ----
 // Small stream, zone, FX/sound component, network, path node, entity and client helpers in 0x270000-0x2F3FFF, decompiled from drafts of tools/decomp/draft.py.
@@ -62,141 +43,8 @@ namespace {
 
 using namespace decomp::regs;
 
-// SV_ConnectionlessPacket (002B8200): a connectionless packet: its command line tokenized and the known commands
-// handled (in: EAX)
-void SV_ConnectionlessPacket(X86Context& c) {
-    uint32_t ua = 0;
-    Push(c, c.ebx);
-    Push(c, c.ebp);
-    Push(c, c.esi);
-    Push(c, c.edi);
-    c.edi = c.eax;
-    W32(c.edi + 0x10u, 0x0u);
-    CallAt(c, 0x002AA5B0, 0x002B8212);
-    CallAt(c, 0x002AA480, 0x002B8217);
-    Push(c, 0x0u);
-    CallAt(c, 0x002AA8B0, 0x002B821E);
-    c.eax = R32(0x934248u);
-    c.esp = c.esp + 0x4u;
-    ua = c.eax;
-    c.esi = 0x82DFEBu;
-    if (int32_t(ua) != 0) {
-        c.esi = R32(0x92DF90u);
-    }
-    c.edi = R32(c.esp + 0x14u);
-    c.ebx = R32(c.esp + 0x18u);
-    c.ebp = R32(c.esp + 0x1Cu);
-    c.ecx = R32(c.esp + 0x20u);
-    c.edx = R32(c.esp + 0x24u);
-    c.esp = c.esp - 0x14u;
-    c.eax = c.esp;
-    W32(c.eax, c.edi);
-    W32(c.eax + 0x4u, c.ebx);
-    W32(c.eax + 0x8u, c.ebp);
-    W32(c.eax + 0xCu, c.ecx);
-    W32(c.eax + 0x10u, c.edx);
-    CallAt(c, 0x002AA2F0, 0x002B8261);
-    c.esp = c.esp + 0x14u;
-    if (c.esi != 0) {
-        Push(c, 0x1869Fu);
-        Push(c, 0x8341E4u);
-        Push(c, c.esi);
-        CallAt(c, 0x000441C0, 0x002B8278);
-        c.esp = c.esp + 0xCu;
-        if (c.eax == 0) goto loc_002B82A2;
-    }
-    c.ecx = R32(c.esp + 0x20u);
-    c.edx = R32(c.esp + 0x24u);
-    c.esp = c.esp - 0x14u;
-    c.eax = c.esp;
-    W32(c.eax, c.edi);
-    W32(c.eax + 0x4u, c.ebx);
-    W32(c.eax + 0x8u, c.ebp);
-    W32(c.eax + 0xCu, c.ecx);
-    W32(c.eax + 0x10u, c.edx);
-    CallAt(c, 0x002AA2F0, 0x002B829F);
-    c.esp = c.esp + 0x14u;
-loc_002B82A2:
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebp = Pop(c);
-    c.ebx = Pop(c);
-    return Ret(c);
-}
-
-// SV_RestartClient (002F2E70): the client restarted: connected again, its game called and a game frame run (in: EDI,
-// EDX)
-void SV_RestartClient(X86Context& c) {
-    uint32_t ua = 0;
-    c.eax = R32(0x927E8Cu);
-    c.ecx = c.edi;
-    c.ecx = c.ecx - c.eax;
-    c.eax = 0x22B63CBFu;
-    { const int64_t p = int64_t(int32_t(c.eax)) * int32_t(c.ecx); c.eax = uint32_t(p); c.edx = uint32_t(uint64_t(p) >> 32); }
-    c.ecx = R32(0x95F534u);
-    c.edx = uint32_t(int32_t(c.edx) >> 9u);
-    c.eax = c.edx;
-    c.eax = c.eax >> 31u;
-    Push(c, c.ebx);
-    c.ebx = R32(c.esp + 0xCu);
-    c.eax = c.eax + c.edx;
-    Push(c, c.esi);
-    c.esi = R32(c.ecx + c.eax * 4 + 0x4u);
-    c.eax = R32(c.esi + 0x224u);
-    W32(c.edi + 0x164u, c.eax);
-    c.eax = R32(c.esi + 0x224u);
-    Push(c, c.eax);
-    CallAt(c, 0x00251730, 0x002F2EB2);
-    c.edx = R32(0x95F50Cu);
-    W32(c.edi + 0x168u, 0xFFFFFFFFu);
-    c.esi = R32(c.esi + 0x224u);
-    Push(c, c.esi);
-    Push(c, 0x3u);
-    CallAt(c, 0x002A84E0, 0x002F2ED0);
-    c.eax = R32(c.esp + 0x18u);
-    c.esp = c.esp + 0xCu;
-    if (c.eax != 0) {
-        if (c.ebx != 0) goto loc_002F2F45;
-    }
-    Push(c, 0x32u);
-    CallAt(c, 0x002C4E50, 0x002F2EE6);
-    c.eax = R32(0x93FC28u);
-    c.esp = c.esp + 0x4u;
-    c.eax = c.eax + 1u;
-    ua = c.eax;
-    W32(0x93FC28u, c.eax);
-    c.esi = 0x1u;
-    if (ua == 0) {
-        W32(0x93FC28u, c.esi);
-    }
-    c.edx = R32(0x95F50Cu);
-    Push(c, c.ebx);
-    Push(c, 0x7u);
-    W32(0x95F510u, c.esi);
-    CallAt(c, 0x002A84E0, 0x002F2F15);
-    c.eax = R32(0x93FC28u);
-    c.esp = c.esp + 0x8u;
-    c.eax = c.eax + 1u;
-    ua = c.eax;
-    W32(0x93FC28u, c.eax);
-    if (ua == 0) {
-        W32(0x93FC28u, c.esi);
-    }
-    Push(c, 0x32u);
-    W32(0x95F510u, c.esi);
-    CallAt(c, 0x00274660, 0x002F2F38);
-    c.esp = c.esp + 0x4u;
-    W32(0x95F510u, 0x0u);
-loc_002F2F45:
-    c.esi = Pop(c);
-    c.ebx = Pop(c);
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002B8200) { decomp::SV_ConnectionlessPacket(ctx); }
-DECOMP_FUNC(002F2E70) { decomp::SV_RestartClient(ctx); }
-
 // ---- from eng_small5.cpp ----
 // Small engine helpers (messages, parsing, keys, client, script, animation and text) in 0x2A0000-0x2F3FFF,
 // decompiled from drafts of tools/decomp/draft.py.
@@ -212,29 +60,6 @@ namespace decomp {
 namespace {
 
 using namespace decomp::regs;
-
-// Table_GetOrDefault (002A8680): entry ecx of the table (+0xC) when it has one (+4) and its flag (+0x10) is set,
-// else the default 0x8FEF0C (in: EAX, ECX)
-void Table_GetOrDefault(X86Context& c) {
-    c.edx = R32(c.eax + 0x4u);
-    if (c.edx != 0) {
-        c.edx = R32(c.eax + 0x10u);
-        if (R32(c.edx + c.ecx * 4) != 0x0u) goto loc_002A8696;
-    }
-    c.eax = R32(0x8FEF0Cu);
-    return Ret(c);
-loc_002A8696:
-    c.eax = R32(c.eax + 0xCu);
-    c.eax = R32(c.eax + c.ecx * 4);
-    return Ret(c);
-}
-
-// SV_GetSnapshotNum (002A8CA0): +0x20 of 0x93F7FC
-void SV_GetSnapshotNum(X86Context& c) {
-    c.eax = R32(0x93F7FCu);
-    c.eax = R32(c.eax + 0x20u);
-    return Ret(c);
-}
 
 // SV_InitMessageBuffers (002AAC00): the two 8 KB message buffers (0x92BF90 at 0x935328, 0x929CE0 at 0x929C10) set up
 // empty
@@ -288,30 +113,13 @@ loc_002AFA35:
     return Ret(c);
 }
 
-// SV_SendServerCommandSlot (002B82B0): the client's command sequence (+0x18) raised and the command edx added in its
-// slot (of 64) (in: EAX)
-void SV_SendServerCommandSlot(X86Context& c) {
-    c.ecx = R32(c.eax + 0x18u);
-    c.ecx = c.ecx + 1u;
-    W32(c.eax + 0x18u, c.ecx);
-    Push(c, c.edx);
-    c.ecx = c.ecx & 0x3Fu;
-    Push(c, c.ecx);
-    CallAt(c, 0x002AF3D0, 0x002B82C1);
-    c.esp = c.esp + 0x8u;
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002A8680) { decomp::Table_GetOrDefault(ctx); }
-DECOMP_FUNC(002A8CA0) { decomp::SV_GetSnapshotNum(ctx); }
 DECOMP_FUNC(002AAC00) { decomp::SV_InitMessageBuffers(ctx); }
 DECOMP_FUNC(002AB2D0) { decomp::SV_GetGameField08(ctx); }
 DECOMP_FUNC(002AF320) { decomp::ClearState927C38(ctx); }
 DECOMP_FUNC(002AF340) { decomp::SV_UnlinkAndClearOwner(ctx); }
 DECOMP_FUNC(002AFA20) { decomp::SV_IsNotState9to11(ctx); }
-DECOMP_FUNC(002B82B0) { decomp::SV_SendServerCommandSlot(ctx); }
-
 // ---- from g_loop_small4.cpp ----
 // Small actor, ragdoll, renderer, game entity, path node, localisation and module helpers with loops or calls through tables in 0x200000-0x2F3FFF, decompiled from drafts of tools/decomp/draft.py.
 // Checked against the original with made-up cases (tools/decomp/tests/g_loop_small4.h) and in play.
@@ -327,139 +135,8 @@ namespace {
 
 using namespace decomp::regs;
 
-// SV_ClearServer (002B82D0): the server's state cleared: client frames and script strings released
-void SV_ClearServer(X86Context& c) {
-    Push(c, c.ebp);
-    c.ebp = c.esp;
-    c.esp = c.esp - 0x8u;
-    Push(c, c.ebx);
-    Push(c, c.esi);
-    c.esi = R32(0x927E8Cu);
-    if (c.esi != 0) {
-        CallAt(c, 0x002AF4F0, 0x002B82E7);
-    }
-    c.esi = 0x964CE0u;
-    c.esp = c.esp;
-loc_002B82F0:
-    c.ecx = R32(c.esi);
-    if (c.ecx != 0) {
-        CallAt(c, 0x0011D5B0, 0x002B82FB);
-        W32(c.esi, 0x0u);
-    }
-    c.esi = c.esi + 0x4u;
-    if (int32_t(c.esi) < int32_t(0x965CE0u)) goto loc_002B82F0;
-    Push(c, 0x406u);
-    Push(c, 0x0u);
-    Push(c, 0x964CD0u);
-    W32(c.ebp - 0x8u, 0x1018u);
-    W32(c.ebp - 0x4u, 0x0u);
-    CallAt(c, 0x00293BE0, 0x002B832B);
-    c.esp = c.esp + 0xCu;
-    c.ecx = R32(c.ebp - 0x8u);
-    c.eax = c.ecx;
-    c.ecx = c.ecx & 0x3u;
-    if (c.ecx == 0) goto loc_002B835E;
-    c.eax = c.eax & 0xFFFFFFFCu;
-    c.ebx = 0x964CD0u;
-    c.ebx = c.ebx + c.eax;
-    c.eax = R32(c.ebp - 0x4u);
-    if (int32_t(c.ecx) >= int32_t(0x2u)) {
-        W16(c.ebx, uint16_t((c.eax & 0xFFFF)));
-        if (c.ecx == 0x2u) goto loc_002B835E;
-        W8(c.ebx + 0x2u, uint8_t((c.eax & 0xFF)));
-        goto loc_002B835E;
-    }
-    if (c.ecx == 0x0u) goto loc_002B835E;
-    W8(c.ebx, uint8_t((c.eax & 0xFF)));
-loc_002B835E:
-    c.esi = Pop(c);
-    W32(0x92F548u, 0x0u);
-    c.ebx = Pop(c);
-    c.esp = c.ebp;
-    c.ebp = Pop(c);
-    return Ret(c);
-}
-
-// LevelPersist_Free (002C1FF0): the level's persistent data freed (in: EAX)
-void LevelPersist_Free(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    Push(c, c.ebx);
-    Push(c, c.esi);
-    Push(c, c.edi);
-    c.edi = c.eax;
-    c.eax = R32(c.edi + 0x580u);
-    c.ebx = 0u;
-    if (c.eax != c.ebx) {
-        Push(c, c.eax);
-        CallAt(c, 0x000428D0, 0x002C2007);
-        c.esp = c.esp + 0x4u;
-    }
-    c.esi = c.edi + 0x570u;
-    W32(c.edi + 0x580u, c.ebx);
-    W32(c.edi + 0x584u, c.ebx);
-    W32(c.edi + 0x588u, c.ebx);
-    CallAt(c, 0x00015810, 0x002C2027);
-    c.eax = R32(c.esi + 0x4u);
-    Push(c, c.eax);
-    CallAt(c, 0x000428D0, 0x002C2030);
-    W32(c.esi + 0x4u, c.ebx);
-    c.eax = R32(c.edi + 0x560u);
-    c.esp = c.esp + 0x4u;
-    if (c.eax != c.ebx) {
-        Push(c, c.eax);
-        CallAt(c, 0x000939B0, 0x002C2046);
-        c.esp = c.esp + 0x4u;
-        W32(c.edi + 0x560u, c.ebx);
-    }
-    Push(c, c.ebp);
-    c.ecx = c.edi + 0x55Cu;
-    CallAt(c, 0x0011D640, 0x002C205B);
-    c.ecx = c.edi + 0x558u;
-    CallAt(c, 0x0011D640, 0x002C2066);
-    c.esi = c.edi + 0x554u;
-    c.ebp = 0x10u;
-loc_002C2071:
-    c.esi = c.esi - 0x1Cu;
-    c.ecx = c.esi;
-    CallAt(c, 0x0011D640, 0x002C207B);
-    c.ebp = c.ebp - 1u;
-    if (c.ebp != 0) goto loc_002C2071;
-    c.eax = R32(c.edi + 0x364u);
-    ua = c.eax; ub = c.ebx;
-    c.ebp = Pop(c);
-    if (ua != ub) {
-        Push(c, c.eax);
-        CallAt(c, 0x000428D0, 0x002C208F);
-        c.esp = c.esp + 0x4u;
-    }
-    c.esi = c.edi + 0x354u;
-    W32(c.edi + 0x364u, c.ebx);
-    W32(c.edi + 0x368u, c.ebx);
-    W32(c.edi + 0x36Cu, c.ebx);
-    CallAt(c, 0x00015810, 0x002C20AF);
-    c.ecx = R32(c.esi + 0x4u);
-    Push(c, c.ecx);
-    CallAt(c, 0x000428D0, 0x002C20B8);
-    W32(c.esi + 0x4u, c.ebx);
-    c.esi = c.edi + 0x20u;
-    c.esp = c.esp + 0x4u;
-    c.edi = 0x6u;
-loc_002C20C6:
-    c.esi = c.esi - 0x4u;
-    c.ecx = c.esi;
-    CallAt(c, 0x0011D640, 0x002C20D0);
-    c.edi = c.edi - 1u;
-    if (c.edi != 0) goto loc_002C20C6;
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebx = Pop(c);
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002B82D0) { decomp::SV_ClearServer(ctx); }
-DECOMP_FUNC(002C1FF0) { decomp::LevelPersist_Free(ctx); }
-
 // ---- from g_mid_small4.cpp ----
 // Mid-sized actor, game entity, vehicle, weapon, path node and localisation functions with drafts complete in 0x200000-0x2F3FFF, decompiled from drafts of tools/decomp/draft.py.
 // Checked against the original with made-up cases (tools/decomp/tests/g_mid_small4.h) and in play.
@@ -804,30 +481,6 @@ namespace {
 
 using namespace decomp::regs;
 
-// SV_IsClientReady (00298070): 0 when +0xC is set and either 0x940A04's +0x20 is set or +0x10 differs from
-// 0x93F7FC's +0x20, else 1 (in: ECX)
-void SV_IsClientReady(X86Context& c) {
-    uint32_t ua = 0;
-    c.eax = R32(c.ecx + 0xCu);
-    if (c.eax == 0) goto loc_0029809B;
-    c.edx = R32(0x940A04u);
-    Push(c, c.esi);
-    c.esi = R32(c.edx + 0x20u);
-    ua = c.esi;
-    c.esi = Pop(c);
-    if (ua == 0) {
-        if (c.eax == 0) goto loc_0029809B;
-        c.eax = R32(c.ecx + 0x10u);
-        c.ecx = R32(0x93F7FCu);
-        if (c.eax == R32(c.ecx + 0x20u)) goto loc_0029809B;
-    }
-    c.eax = 0u;
-    return Ret(c);
-loc_0029809B:
-    c.eax = 0x1u;
-    return Ret(c);
-}
-
 // AddPointToBounds2 (00299E90): the mins at eax lowered to ecx's and the maxs at edx raised to esi's (in: EAX, ECX,
 // ESI, EDX)
 void AddPointToBounds2(X86Context& c) {
@@ -870,7 +523,6 @@ void AddPointToBounds2(X86Context& c) {
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(00298070) { decomp::SV_IsClientReady(ctx); }
 DECOMP_FUNC(00299E90) { decomp::AddPointToBounds2(ctx); }
 
 // ---- from scr_game_api.cpp ----
@@ -1127,49 +779,6 @@ uint32_t SV_AllocSector(uint32_t mins, uint32_t maxs) {
     return sector;
 }
 
-// SV_AreaEntities: the entities in the box mins to maxs (4 floats each) whose contents match contentmask, at most
-// maxcount into list, gathered by SV_AreaEntities_r (0x002c72e0) from the sector tree at 0x00935664; returns their
-// count. The query record is 16-aligned on the stack: mins +0x10, maxs +0x20, list +0x30, count +0x34, maxcount
-// +0x38, contentmask +0x3c
-uint32_t SV_AreaEntities(uint32_t mins, uint32_t maxs, uint32_t list, uint32_t maxcount, uint32_t contentmask) {
-    GuestArray<uint32_t, 0x10> parms({});
-    const uint32_t p = parms.addr();
-    for (uint32_t i = 0; i < 4; i++) {
-        at<uint32_t>(p, 0x10 + i * 4) = at<uint32_t>(mins, i * 4);
-        at<uint32_t>(p, 0x20 + i * 4) = at<uint32_t>(maxs, i * 4);
-    }
-    at<uint32_t>(p, 0x30) = list;
-    at<uint32_t>(p, 0x34) = 0;
-    at<uint32_t>(p, 0x38) = maxcount;
-    at<uint32_t>(p, 0x3C) = contentmask;
-    Call(0x002C72E0, {0x00935664, p});
-    return at<uint32_t>(p, 0x34);
-}
-
-// SV_ClearAcknowledgedCommands: a client's reliable commands (texts +0xc, lengths +0x10, 0x40 of them) cleared
-// back from the one before its sequence (+0x1c) until the sequence's own slot or an empty one: each text's bytes
-// zeroed and its pointer and length set to 0. Nothing when the client has none (+4). eax as the game leaves it
-uint32_t SV_ClearAcknowledgedCommands(uint32_t client) {
-    if (!at<uint32_t>(client, 4)) return 0;
-    const uint32_t seq = at<uint32_t>(client, 0x1C);
-    const int32_t stop = int32_t(seq & 0x3F);
-    int32_t i = int32_t((seq - 1) & 0x3F);
-    uint32_t texts = at<uint32_t>(client, 0x0C);
-    uint32_t text = at<uint32_t>(texts, uint32_t(i) * 4);
-    while (text) {
-        const uint32_t len = at<uint32_t>(at<uint32_t>(client, 0x10), uint32_t(i) * 4);
-        for (uint32_t n = 0; n < len; n++) at<uint8_t>(text, n) = 0;
-        texts = at<uint32_t>(client, 0x0C);
-        at<uint32_t>(texts, uint32_t(i) * 4) = 0;
-        at<uint32_t>(at<uint32_t>(client, 0x10), uint32_t(i) * 4) = 0;
-        if (--i < 0) i = 0x3F;
-        if (i == stop) break;
-        texts = at<uint32_t>(client, 0x0C);
-        text = at<uint32_t>(texts, uint32_t(i) * 4);
-    }
-    return texts;
-}
-
 // SV_SetBrushModel: an entity's brush model by its index (+6, a word): none for 0, the world's (0x0095f504) for
 // 0x1fe and 0x1ff, else the index looked up in the model handle +0x220 (or the level's, 0x0095f638 +0x34, for -1)
 // by 0x002afb10 (the table 0x0095f500 in ebx); its bounds (CM_ModelBounds 0x002b2790) become the entity's mins
@@ -1241,43 +850,6 @@ uint32_t SV_UnlinkEntity(uint32_t ent) {
         sector = at<uint32_t>(sector, 0x18);
     } while (sector);
     return 0;
-}
-
-// SV_UpdateServerCommandsToClient: the reliable commands the client has not acknowledged (+0x1c) up to its last
-// (+0x18) written to the message: for each the byte 5, its sequence (4 bytes, low first) and its text
-// (MSG_WriteString 0x002b1b60, the string in eax and the message in ebx; the text +0xc of its slot modulo 0x40, or
-// the empty string at 0x008fef0c when the client has no commands +4 or the slot's length +0x10 is 0); then the last
-// sent (+0x20) is the last. eax as the game leaves it
-uint32_t SV_UpdateServerCommandsToClient(uint32_t msg, uint32_t client) {
-    uint32_t i = at<uint32_t>(client, 0x1C) + 1;
-    if (int32_t(i) > int32_t(at<uint32_t>(client, 0x18))) {
-        at<uint32_t>(client, 0x20) = at<uint32_t>(client, 0x18);
-        return i;
-    }
-    X86Context& c = *t_ctx;
-    GuestPush saved({i, c.ebx, c.ebp, c.edi});  // the sequence's slot and the saved registers
-    const uint32_t none = title_global<uint32_t>(0x008FEF0C);
-    auto put = [&](uint8_t b) {
-        const uint32_t n = at<uint32_t>(msg, 0x0C);
-        at<uint8_t>(at<uint32_t>(msg, 4), n) = b;
-        at<uint32_t>(msg, 0x0C) = n + 1;
-    };
-    do {
-        put(5);
-        put(uint8_t(i));
-        put(uint8_t(i >> 8));
-        put(uint8_t(i >> 16));
-        put(uint8_t(i >> 24));
-        const uint32_t slot = i & 0x3F;
-        uint32_t text = none;
-        if (at<uint32_t>(client, 4) && at<uint32_t>(at<uint32_t>(client, 0x10), slot * 4))
-            text = at<uint32_t>(at<uint32_t>(client, 0x0C), slot * 4);
-        CallRegs(0x002B1B60, {{&X86Context::eax, text}, {&X86Context::ebx, msg}, {&X86Context::ebp, none}}, {});
-        i++;
-    } while (int32_t(i) <= int32_t(at<uint32_t>(client, 0x18)));
-    const uint32_t last = at<uint32_t>(client, 0x18);
-    at<uint32_t>(client, 0x20) = last;
-    return last;
 }
 
 // SV_BuildClientSnapshot: the client's entity (the handle +0x164: index the low 12 bits, below 0x540, in the table
@@ -1544,16 +1116,6 @@ void SV_SplitSector(uint32_t node, uint32_t mins, uint32_t maxs) {
 }
 }  // namespace
 
-// easy, medium, hard
-DECOMP_FUNC(002C5140) {
-    ctx.eax = decomp::SetSkill(0x00832FE0, 2);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(002C5200) {
-    ctx.eax = decomp::SetSkill(0x0083300C, 0);
-    decomp::ReturnCdecl(ctx);
-}
 
 DECOMP_FUNC(002AF5E0) {
     ctx.eax = decomp::SV_ShutdownGameProgs(ctx.eax);
@@ -1584,19 +1146,6 @@ DECOMP_FUNC(002AAE40) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the mins in ecx, the maxs in eax, the list, its size and the content mask on the stack
-DECOMP_FUNC(002CC400) {
-    using decomp::Arg;
-    ctx.eax = decomp::SV_AreaEntities(ctx.ecx, ctx.eax, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the client in esi
-DECOMP_FUNC(002A8610) {
-    ctx.eax = decomp::SV_ClearAcknowledgedCommands(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the entity in eax
 DECOMP_FUNC(002D87A0) {
     ctx.eax = decomp::SV_SetBrushModel(ctx.eax);
@@ -1606,12 +1155,6 @@ DECOMP_FUNC(002D87A0) {
 // the entity in eax
 DECOMP_FUNC(002AACB0) {
     ctx.eax = decomp::SV_UnlinkEntity(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the message in eax, the client in esi
-DECOMP_FUNC(002B80F0) {
-    ctx.eax = decomp::SV_UpdateServerCommandsToClient(ctx.eax, ctx.esi);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -1709,19 +1252,6 @@ namespace {
 
 using namespace decomp::regs;
 
-// SV_GameSystemCalls (002A8750): __break 1 "Bad game system trap" with the trap number; -1.
-void SV_GameSystemCalls(X86Context& c) {
-    c.eax = R32(c.esp + 0x4u);
-    c.ecx = R32(c.eax);
-    Push(c, c.ecx);
-    Push(c, 0x832DF8u);
-    Push(c, 0x1u);
-    CallAt(c, 0x002938F0, 0x002A8763);
-    c.esp = c.esp + 0xCu;
-    c.eax = c.eax | 0xFFFFFFFFu;
-    return Ret(c);
-}
-
 // SV_MapRestartComp_f (002C0100)
 void SV_MapRestartComp_f(X86Context& c) {
     Push(c, 0x8DD1D8u);
@@ -1752,47 +1282,10 @@ void SV_MapRestartInternal_f(X86Context& c) {
     return Ret(c);
 }
 
-// SV_InitGameProgs (002F2D30): Q3's SV_InitGameProgs - VM_Create("game", SV_GameSystemCalls) into gvm (__break 0
-// when null), no saved game buffer, VM_Call(0, Com_Milliseconds(), 0, savegame, sv +0), the client's +0x164
-// cleared.
-void SV_InitGameProgs(X86Context& c) {
-    uint32_t ua = 0;
-    Push(c, 0x2A8750u);
-    Push(c, 0x832DF0u);
-    CallAt(c, 0x002F2B80, 0x002F2D3F);
-    c.esp = c.esp + 0x8u;
-    ua = c.eax;
-    W32(0x95F50Cu, c.eax);
-    if (ua == 0) {
-        Push(c, 0x832DD4u);
-        Push(c, c.eax);
-        CallAt(c, 0x002938F0, 0x002F2D56);
-        c.esp = c.esp + 0x8u;
-    }
-    c.eax = R32(0x964CD0u);
-    c.ecx = R32(c.esp + 0x4u);
-    Push(c, c.eax);
-    Push(c, c.ecx);
-    Push(c, 0x0u);
-    W32(0x965CE4u, 0x0u);
-    W32(0x965CE0u, 0x0u);
-    CallAt(c, 0x0029C6B0, 0x002F2D7F);
-    c.edx = R32(0x95F50Cu);
-    Push(c, c.eax);
-    Push(c, 0x0u);
-    CallAt(c, 0x002A84E0, 0x002F2D8D);
-    c.edx = R32(0x927E8Cu);
-    c.esp = c.esp + 0x14u;
-    W32(c.edx + 0x164u, 0x0u);
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002A8750) { decomp::SV_GameSystemCalls(ctx); }
 DECOMP_FUNC(002C0100) { decomp::SV_MapRestartComp_f(ctx); }
 DECOMP_FUNC(002CFC20) { decomp::SV_MapRestartInternal_f(ctx); }
-DECOMP_FUNC(002F2D30) { decomp::SV_InitGameProgs(ctx); }
-
 // ---- from sv_configstring.cpp ----
 // A server configstring set and sent to the client.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
@@ -2006,118 +1499,6 @@ bool Below(float a, float b) { return a < b || std::isnan(a) || std::isnan(b); }
 constexpr uint32_t kModelBoundsCull = 0x002C0F60;  // a box (eax mins, edi maxs) against a trace (esi start), xmm4 frac
 constexpr uint32_t kTraceStaticModel = 0x002CC880;
 }  // namespace
-
-// SV_TraceStaticModel: a trace (tw: fraction +0x20; results its first 0x40 bytes) from start to end against one static
-// model (its XModel +0x68, origin +0x90, axis +0xb8) for the contents mask. The model's skeleton is built on the
-// stack (alloca: 64 bytes a bone of its first lod's skeleton, none when it has none), the segment taken into the
-// model's space and traced (0x23d070) into a record on the frame that starts from the trace's fraction. On a hit
-// (not below 0) the record's end position is start + (end - start) * fraction, its normal turned back into the world
-// and normalized (__CIsqrt; left as it is when its length is exactly 0) and the record copied into the trace. The
-// frame and the skeleton sit where the game's do, so the callees see the same stack
-void SV_TraceStaticModel(uint32_t start, uint32_t model, uint32_t tw, uint32_t end, uint32_t mask, uint32_t entry) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t ebp = (entry - 8) & ~15u;
-    const uint32_t trace = ebp - 0x60, ls = ebp - 0x1C, le = ebp - 0x10;
-    at<uint32_t>(ebp, -0x30) = 0;
-    at<uint32_t>(ebp, -0x2C) = 0;
-    at<uint32_t>(trace, 0x20) = at<uint32_t>(tw, 0x20);
-    const uint32_t xmodel = at<uint32_t>(model, 0x68);
-    uint32_t lod = 0;
-    while (!at<uint32_t>(xmodel, 0x24 + lod * 4)) lod++;
-    const uint32_t skel = at<uint32_t>(at<uint32_t>(xmodel, 0x24 + lod * 4), 8);
-    const uint32_t bones = skel ? at<uint32_t>(skel, 0x10) : 0;
-    const uint32_t size = ((bones << 6) + 3) & ~3u;
-    const uint32_t buf = ebp - 0x70 - size;
-    at<uint32_t>(ebp, -4) = buf;
-    SetXmmLow(0, at<float>(tw, 0x20));
-    {
-        GameEsp game(buf);
-        CallScratch(0x0023DF00, {}, {xmodel, buf, 0});
-    }
-    const float ox = at<float>(model, 0x90), oy = at<float>(model, 0x94), oz = at<float>(model, 0x98);
-    // a point into the model's space: (m[6] dz + m[3] dy) + m[0] dx and so on
-    auto local = [&](uint32_t p, uint32_t out) {
-        const float dx = at<float>(p, 0) - ox, dy = at<float>(p, 4) - oy, dz = at<float>(p, 8) - oz;
-        for (uint32_t i = 0; i < 3; i++) {
-            float a = at<float>(model, 0xD0 + i * 4) * dz;
-            const float b = at<float>(model, 0xC4 + i * 4) * dy;
-            a = a + b;
-            const float c = at<float>(model, 0xB8 + i * 4) * dx;
-            at<float>(out, i * 4) = a + c;
-        }
-    };
-    local(start, ls);
-    local(end, le);
-    {
-        // the registers as the game's last point leaves them
-        const float dx = at<float>(end, 0) - ox, dy = at<float>(end, 4) - oy;
-        SetXmmLow(0, dx);
-        SetXmmLow(1, at<float>(model, 0xC0) * dx);
-        SetXmmLow(2, at<float>(model, 0xCC) * dy);
-        SetXmmLow(3, at<float>(le, 8));
-        SetXmmLow(4, at<float>(model, 0xBC) * dx);
-    }
-    uint32_t hit;
-    {
-        GameEsp game(buf - 0xC);
-        hit = CallScratch(0x0023D070, {}, {xmodel, trace, buf, ls, le, mask});
-    }
-    if (int32_t(hit) < 0) return;
-    const float frac = at<float>(trace, 0x20);
-    for (uint32_t i = 0; i < 3; i++) {
-        float v = at<float>(end, i * 4) - at<float>(start, i * 4);
-        v = v * frac;
-        at<float>(trace, i * 4) = v + at<float>(start, i * 4);
-    }
-    const float nx = at<float>(trace, 0x10), ny = at<float>(trace, 0x14), nz = at<float>(trace, 0x18);
-    float w[3];
-    for (uint32_t i = 0; i < 3; i++) {
-        float a = at<float>(model, 0xBC + i * 12) * ny;
-        const float b = at<float>(model, 0xC0 + i * 12) * nz;
-        a = a + b;
-        const float c = at<float>(model, 0xB8 + i * 12) * nx;
-        w[i] = a + c;
-    }
-    float sq = w[2] * w[2];
-    const float yy = w[1] * w[1];
-    sq = sq + yy;
-    const float xx = w[0] * w[0];
-    sq = sq + xx;
-    at<float>(ebp, -8) = w[2];
-    at<float>(ebp, -0xC) = w[1];
-    at<float>(ebp, -0x10) = w[0];
-    at<uint32_t>(ebp, -0x30) = 0;
-    x87_push(ctx, double(sq));
-    {
-        GameEsp game(buf);
-        CallScratch(0x0033ACF4, {}, {});
-    }
-    const float len = float(X87_ST(0));
-    x87_pop(ctx);
-    at<float>(ebp, -4) = len;
-    x87_push(ctx, double(g(0x0083EAFC)));
-    x87_push(ctx, double(len));
-    const float zero = g(0x0083EAFC);
-    x87_pop(ctx);
-    x87_pop(ctx);
-    const uint32_t ah = (len != len || zero != zero) ? 0x47 : len == zero ? 0x42 : len < zero ? 0x03 : 0x02;
-    ctx.eax = (ctx.eax & ~0xFF00u) | (ah << 8);
-    float r[3] = {w[0], w[1], w[2]};
-    if (ah != 0x42) {
-        const float inv = g(0x0083EB20) / len;
-        r[0] = inv * w[0];
-        r[1] = inv * w[1];
-        r[2] = inv * w[2];
-    }
-    for (int i = 0; i < 6; i++) ctx.xmm[i].u[1] = ctx.xmm[i].u[2] = ctx.xmm[i].u[3] = 0;
-    ctx.xmm[1].f[0] = r[0], ctx.xmm[2].f[0] = r[1], ctx.xmm[0].f[0] = r[2];
-    ctx.xmm[3].f[0] = sq, ctx.xmm[4].f[0] = nz, ctx.xmm[5].f[0] = nx;
-    at<float>(trace, 0x10) = r[0];
-    at<float>(trace, 0x14) = r[1];
-    at<float>(trace, 0x18) = r[2];
-    for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(tw, i) = at<uint32_t>(trace, i);
-    ctx.ecx = 0;
-}
 
 // SV_TraceStaticModels_r: a trace (tw: fraction +0x20, contents mask +0x40, start +0x50, end +0x60) through the static
 // model sector tree from node (axis +0, contents +4, the split +0xc, models +0x14, children +0x1c/+0x20) for the
@@ -2432,12 +1813,6 @@ DECOMP_FUNC(0023DA30) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the start in eax, the static model in ecx; the trace, the end and the contents mask on the stack
-DECOMP_FUNC(002CC880) {
-    using decomp::Arg;
-    decomp::SV_TraceStaticModel(ctx.eax, ctx.ecx, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
 namespace decomp {
 namespace {
 
@@ -2469,77 +1844,8 @@ constexpr uint32_t kAngleEpsilon = 0x008FEF08;  // below it (absolute) a flatten
 }  // namespace
 
 
-// the entity of an entity handle: the table at 0x0097a968 (0x540 slots of {entity, serial}), the handle's low 12
-// bits the slot and the rest its serial; 0 for a stale handle. ecx and edx as the game's lookup leaves them
-uint32_t EntityFromHandle(uint32_t handle) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t slot = handle & 0xFFF;
-    ctx.ecx = handle;
-    if (int32_t(slot) >= 0x540) return 0;
-    ctx.edx = title_global<uint32_t>(0x0097A96C + slot * 8);
-    ctx.ecx = handle >> 12;
-    if (ctx.ecx != ctx.edx) return 0;
-    return title_global<uint32_t>(0x0097A968 + slot * 8);
-}
-
-// SV_EntityVisibleFromPoint: whether the entity of a handle can be seen from a point (Q3's PVS test of
-// SV_AddEntitiesVisibleFromPoint): not when it is unlinked (+0xd0) or hidden (+0xd4 bit 1); always when broadcast
-// (+0xd4 bit 0x20), when +0x1a8 is set or when it has no clusters (+0x1b4); else the point's leaf, area, cluster
-// and PVS row: not when neither of the entity's areas (+0x1fc, +0x200) is connected to the point's; then visible
-// when one of its clusters (+0x1b8) is in the row; else when it has a last cluster (+0x1f8), the clusters from the
-// last one looked at up to it searched, read as Q3 does (not visible when the first in the row is the last one)
-uint32_t SV_EntityVisibleFromPoint(uint32_t point, uint32_t handle) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t ent = EntityFromHandle(handle);
-    ctx.eax = at<uint32_t>(ent, 0xD0);
-    if (!ctx.eax) return 0;
-    ctx.eax = at<uint32_t>(ent, 0xD4);
-    if (ctx.eax & 1) return 0;
-    if (ctx.eax & 0x20) return 1;
-    if (at<uint32_t>(ent, 0x1A8)) return 1;
-    if (!at<uint32_t>(ent, 0x1B4)) return 1;
-    // CM_PointLeafnum, CM_LeafArea, CM_LeafCluster, CM_ClusterPVS, CM_AreasConnected: register calls, the leaf kept
-    // in edx across CM_LeafArea as the game's code has it
-    const uint32_t leaf = CallScratch(0x002C1060, {{&X86Context::eax, 0}, {&X86Context::edx, point}}, {});
-    const uint32_t area = CallScratch(0x002AB2E0, {{&X86Context::edx, leaf}}, {});
-    const uint32_t cluster = CallScratch(0x002AB300, {{&X86Context::eax, ctx.edx}}, {});
-    const uint32_t row = CallScratch(0x002AAF90, {{&X86Context::ecx, cluster}}, {});
-    if (!CallScratch(0x002AAEC0, {{&X86Context::ecx, at<uint32_t>(ent, 0x1FC)}, {&X86Context::edx, area}}, {}) &&
-        !CallScratch(0x002AAEC0, {{&X86Context::ecx, at<uint32_t>(ent, 0x200)}, {&X86Context::edx, area}}, {}))
-        return 0;
-    auto in_row = [&](uint32_t c) {
-        ctx.edx = 1u << (c & 7);
-        ctx.ecx = (uint32_t(int32_t(c) >> 3) & ~0xFFu) | at<uint8_t>(row + uint32_t(int32_t(c) >> 3), 0);
-        return (at<uint8_t>(row + uint32_t(int32_t(c) >> 3), 0) & uint8_t(ctx.edx)) != 0;
-    };
-    uint32_t c = 0;
-    int32_t i = 0;
-    const int32_t count = int32_t(at<uint32_t>(ent, 0x1B4));
-    ctx.ecx = uint32_t(count);
-    for (; i < int32_t(at<uint32_t>(ent, 0x1B4)); i++) {
-        c = at<uint32_t>(ent, 0x1B8 + uint32_t(i) * 4);
-        if (in_row(c)) break;
-        ctx.ecx = at<uint32_t>(ent, 0x1B4);
-    }
-    if (uint32_t(i) != at<uint32_t>(ent, 0x1B4)) return 1;
-    const int32_t last = int32_t(at<uint32_t>(ent, 0x1F8));
-    if (!last) return 0;
-    int32_t l = int32_t(c);
-    if (l > last) return 1;
-    for (; l <= last; l++)
-        if (in_row(uint32_t(l))) break;
-    return l != last ? 1u : 0u;
-}
-
 }  // namespace
 
-// start, mins, the entity's handle, the contents mask and the capsule flag on the stack, end in edi, maxs in ebx; the
-// answer in eax
-// the point and the entity's handle on the stack; the answer in eax
-DECOMP_FUNC(002CA1A0) {
-    ctx.eax = decomp::SV_EntityVisibleFromPoint(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from a1_r27.cpp ----
 // Agent 1, round 27: small functions from 0x2F4550 to 0x302210: the game interface entries the tables at
@@ -2817,20 +2123,8 @@ namespace {
 
 using namespace decomp::regs;
 
-// SV_EmptyUnused_2A87D0 (002A87D0)
-void SV_EmptyUnused_2A87D0(X86Context& c) {
-    return Ret(c);
-}
-
-// SV_EmptyUnused_2A8830 (002A8830)
-void SV_EmptyUnused_2A8830(X86Context& c) {
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002A87D0) { decomp::SV_EmptyUnused_2A87D0(ctx); }
-DECOMP_FUNC(002A8830) { decomp::SV_EmptyUnused_2A8830(ctx); }
-
 // ---- from a3_r12.cpp ----
 // Run-on parts and small renderer, client game, stream, effects command, network and server functions (batch r12),
 // decompiled from drafts of tools/decomp/draft.py.
@@ -2865,70 +2159,8 @@ namespace {
 
 using namespace decomp::regs;
 
-// FxSystem_FreeLevel (002991C0): the level's effects system (eax) emptied: its effects (components and blocks)
-// freed, its +0x808 objects deleted (vtable slot 0 with 1) and the 64 script strings at +0xB1C released, last first
-// (in: EAX)
-void FxSystem_FreeLevel(X86Context& c) {
-    uint32_t ua = 0;
-    Push(c, c.ebx);
-    Push(c, c.esi);
-    c.esi = c.eax;
-    c.eax = R32(c.esi);
-    c.ebx = 0u;
-    ua = c.eax;
-    Push(c, c.edi);
-    if (int32_t(ua) == 0) goto loc_002991F5;
-    Push(c, c.ebp);
-    c.ebp = c.esi + 0x4u;
-loc_002991D1:
-    c.edi = R32(c.ebp);
-    if (c.edi != 0) {
-        Push(c, c.edi);
-        CallAt(c, 0x00296D10, 0x002991DE);
-        c.ecx = R32(0x95F5BCu);
-        Push(c, c.edi);
-        CallAt(c, 0x00044910, 0x002991EA);
-    }
-    c.eax = R32(c.esi);
-    c.ebx = c.ebx + 1u;
-    c.ebp = c.ebp + 0x4u;
-    if (c.ebx < c.eax) goto loc_002991D1;
-    c.ebp = Pop(c);
-loc_002991F5:
-    c.eax = R32(c.esi + 0x804u);
-    c.ebx = 0u;
-    if (int32_t(c.eax) == 0) goto loc_00299221;
-    c.edi = c.esi + 0x808u;
-loc_00299207:
-    c.ecx = R32(c.edi);
-    if (c.ecx != 0) {
-        c.eax = R32(c.ecx);
-        Push(c, 0x1u);
-        CallAt(c, R32(c.eax), 0x00299213);
-    }
-    c.eax = R32(c.esi + 0x804u);
-    c.ebx = c.ebx + 1u;
-    c.edi = c.edi + 0x4u;
-    if (c.ebx < c.eax) goto loc_00299207;
-loc_00299221:
-    c.esi = c.esi + 0x8F1Cu;
-    c.edi = 0x40u;
-    c.esp = c.esp;
-loc_00299230:
-    c.esi = c.esi - 0x210u;
-    c.ecx = c.esi;
-    CallAt(c, 0x0011D640, 0x0029923D);
-    c.edi = c.edi - 1u;
-    if (c.edi != 0) goto loc_00299230;
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebx = Pop(c);
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002991C0) { decomp::FxSystem_FreeLevel(ctx); }
-
 // ---- from a3_r16.cpp ----
 // agent 3, batch r16: vehicle spawn, stream, file system, sound, script and server reload functions,
 // decompiled from drafts of tools/decomp/draft.py.
@@ -2945,133 +2177,8 @@ namespace {
 
 using namespace decomp::regs;
 
-// CheckReloadStatus (002F3DE0): the name in SmokeDoggy's notes: with a server whose map (+0x28) is not the loaded
-// one, the reload name (0x93EF68) and pending flag (0x929C00) cleared, 0; a pending restart runs SV_MapRestart(0),
-// 1; a reload name runs the save it names (0x2A1FD0 twice, the save's map name, 0x2C8D60, Z_Free), then the restart
-// (SV_MapRestart(1)) or, failing that, "spdevmap %s" with sv_cheats on else "spmap %s" queued
-void CheckReloadStatus(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    Push(c, c.ebp);
-    c.ebp = c.esp;
-    c.esp = c.esp & 0xFFFFFFF8u;
-    c.esp = c.esp - 0x108u;
-    c.eax = R32(0x927E8Cu);
-    Push(c, c.ebx);
-    Push(c, c.ebp);
-    c.ebx = 0u;
-    ua = c.eax; ub = c.ebx;
-    Push(c, c.esi);
-    Push(c, c.edi);
-    if (ua == ub) goto loc_002F3E1C;
-    c.eax = R32(c.eax + 0x28u);
-    if (c.eax == R32(0x964CD8u)) goto loc_002F3E1C;
-    W8(0x93EF68u, uint8_t((c.ebx & 0xFF)));
-    W32(0x929C00u, c.ebx);
-loc_002F3E12:
-    c.eax = 0u;
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebp = Pop(c);
-    c.ebx = Pop(c);
-    c.esp = c.ebp;
-    c.ebp = Pop(c);
-    return Ret(c);
-loc_002F3E1C:
-    if (R32(0x929C00u) != c.ebx) {
-        Push(c, c.ebx);
-        CallAt(c, 0x002F2F50, 0x002F3E2A);
-        c.esp = c.esp + 0x4u;
-        c.eax = 0x1u;
-        c.edi = Pop(c);
-        c.esi = Pop(c);
-        c.ebp = Pop(c);
-        c.ebx = Pop(c);
-        c.esp = c.ebp;
-        c.ebp = Pop(c);
-        return Ret(c);
-    }
-    if (uint32_t(R8(0x93EF68u)) == (c.ebx & 0xFF)) goto loc_002F3E12;
-    c.eax = 0u;
-loc_002F3E44:
-    SetLow8(c.ecx, uint32_t(R8(c.eax + 0x93EF68u)));
-    W8(c.esp + c.eax * 1 + 0x18u, uint8_t((c.ecx & 0xFF)));
-    c.eax = c.eax + 1u;
-    if ((c.ecx & 0xFF) != (c.ebx & 0xFF)) goto loc_002F3E44;
-    c.ecx = c.esp + 0x18u;
-    Push(c, c.ebx);
-    Push(c, c.ecx);
-    W8(0x93EF68u, uint8_t((c.ebx & 0xFF)));
-    CallAt(c, 0x002A1FD0, 0x002F3E64);
-    c.esp = c.esp + 0x8u;
-    if (int32_t(c.eax) < 0) goto loc_002F3E12;
-    c.edx = c.esp + 0x14u;
-    Push(c, c.edx);
-    c.eax = c.esp + 0x1Cu;
-    Push(c, c.eax);
-    CallAt(c, 0x002A1FD0, 0x002F3E7A);
-    c.ebp = R32(c.esp + 0x1Cu);
-    c.ecx = uint32_t(R8(c.ebp + 0x4u));
-    c.edx = c.ecx;
-    c.ecx = c.ecx >> 2u;
-    c.esi = c.ebp + 0x5u;
-    c.edi = c.esp + 0xA0u;
-    x86_rep_movs(c, kernel::g_base, 4);
-    c.ecx = c.edx;
-    c.ecx = c.ecx & 0x3u;
-    x86_rep_movs(c, kernel::g_base, 1);
-    c.eax = uint32_t(R8(c.ebp + 0x4u));
-    W8(c.esp + c.eax * 1 + 0xA0u, uint8_t((c.ebx & 0xFF)));
-    c.ebx = R32(0x95F4C4u);
-    c.esp = c.esp + 0x8u;
-    CallAt(c, 0x002C8D60, 0x002F3EB3);
-    Push(c, c.ebp);
-    CallAt(c, 0x000428D0, 0x002F3EB9);
-    c.ecx = R32(0x93FCF0u);
-    c.eax = R32(c.ecx + 0x20u);
-    c.esp = c.esp + 0x4u;
-    if (c.eax == 0) goto loc_002F3EF0;
-    c.edx = R32(0x929C08u);
-    c.eax = R32(c.edx + 0x4u);
-    c.ecx = c.esp + 0x98u;
-    CallAt(c, 0x002B00F0, 0x002F3EDE);
-    if (c.eax != 0) goto loc_002F3EF0;
-    Push(c, 0x1u);
-    CallAt(c, 0x002F2F50, 0x002F3EE9);
-    c.esp = c.esp + 0x4u;
-    if (c.eax != 0) goto loc_002F3F2B;
-loc_002F3EF0:
-    Push(c, 0x8340D0u);
-    CallAt(c, 0x00299710, 0x002F3EFA);
-    c.esp = c.esp + 0x4u;
-    if (c.eax == 0) goto loc_002F3F14;
-    c.ecx = R32(c.eax + 0x20u);
-    if (c.ecx == 0) goto loc_002F3F14;
-    c.eax = c.esp + 0x18u;
-    Push(c, c.eax);
-    Push(c, 0x832F98u);
-    goto loc_002F3F1E;
-loc_002F3F14:
-    c.ecx = c.esp + 0x18u;
-    Push(c, c.ecx);
-    Push(c, 0x832F8Cu);
-loc_002F3F1E:
-    CallAt(c, 0x002A93D0, 0x002F3F23);
-    c.esp = c.esp + 0x8u;
-    CallAt(c, 0x002AABB0, 0x002F3F2B);
-loc_002F3F2B:
-    c.edi = Pop(c);
-    c.eax = 0x1u;
-    c.esi = Pop(c);
-    c.ebp = Pop(c);
-    c.ebx = Pop(c);
-    c.esp = c.ebp;
-    c.ebp = Pop(c);
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002F3DE0) { decomp::CheckReloadStatus(ctx); }
-
 // ---- from a3_r9.cpp ----
 // Small common, file system, shake and effects command helpers in 0x290000-0x2AFFFF (batch r9),
 // decompiled from drafts of tools/decomp/draft.py.
@@ -3108,76 +2215,6 @@ using namespace decomp::regs;
 
 // st(i) of the x87 stack
 inline double& ST(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
-
-// SV_GetClientView (002A8790): a client's (eax, 0 or 1 after a warning) 11-word view copied from the server's client
-// table (0x927E8C, 0xEC0 each) to edx (in: EAX)
-void SV_GetClientView(X86Context& c) {
-    if (int32_t(c.eax) >= 0) {
-        if (int32_t(c.eax) < int32_t(0x1u)) goto loc_002A87A9;
-    }
-    Push(c, c.eax);
-    Push(c, 0x832E34u);
-    Push(c, 0x1u);
-    CallAt(c, 0x002938F0, 0x002A87A6);
-    c.esp = c.esp + 0xCu;
-loc_002A87A9:
-    c.ecx = R32(0x927E8Cu);
-    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0xEC0u));
-    Push(c, c.esi);
-    Push(c, c.edi);
-    c.esi = c.eax + c.ecx * 1 + 0x30u;
-    c.ecx = 0xBu;
-    c.edi = c.edx;
-    x86_rep_movs(c, kernel::g_base, 4);
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    return Ret(c);
-}
-
-// SV_SendClientView (002A8800): a client's view (11 words at edx) copied into eax+0x30 and its game told (VM_Call 6)
-// (in: EAX, EDX)
-void SV_SendClientView(X86Context& c) {
-    Push(c, c.esi);
-    Push(c, c.edi);
-    c.edi = c.eax + 0x30u;
-    c.eax = R32(c.eax + 0x164u);
-    c.esi = c.edx;
-    c.edx = R32(0x95F50Cu);
-    Push(c, c.eax);
-    c.ecx = 0xBu;
-    Push(c, 0x6u);
-    x86_rep_movs(c, kernel::g_base, 4);
-    CallAt(c, 0x002A84E0, 0x002A8822);
-    c.esp = c.esp + 0x8u;
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    return Ret(c);
-}
-
-// Netchan_ProcessClient (002B81C0): Netchan_Process of the client's channel (eax+0x690) (in: EAX)
-void Netchan_ProcessClient(X86Context& c) {
-    c.eax = c.eax + 0x690u;
-    return Jump(c, 0x002B13B0);
-}
-
-// Netchan_SendClientByte8 (002B81D0): the byte 8 appended to the message (eax) and sent (Netchan_Transmit) on the
-// client's channel (the argument +0x690) (in: EAX)
-void Netchan_SendClientByte8(X86Context& c) {
-    c.ecx = R32(c.eax + 0x4u);
-    c.edx = R32(c.eax + 0xCu);
-    W8(c.ecx + c.edx * 1, uint8_t(0x8u));
-    c.ecx = R32(c.eax + 0xCu);
-    c.ecx = c.ecx + 1u;
-    W32(c.eax + 0xCu, c.ecx);
-    c.eax = R32(c.eax + 0x4u);
-    Push(c, c.eax);
-    c.eax = R32(c.esp + 0x8u);
-    Push(c, c.ecx);
-    c.eax = c.eax + 0x690u;
-    CallAt(c, 0x002B1480, 0x002B81F4);
-    c.esp = c.esp + 0x8u;
-    return Ret(c);
-}
 
 // SV_SendPlayerHealthPart (002BB940): the run-on part of a server frame: the player's health as percentages (x87,
 // _ftol) compared with the last sent and sent on change (in: EBX)
@@ -3257,44 +2294,6 @@ void Netchan_SendClientByte8Time(X86Context& c) {
     c.eax = c.eax + 0x690u;
     CallAt(c, 0x002B1480, 0x002BFCE0);
     c.esp = c.esp + 0x8u;
-    return Ret(c);
-}
-
-// SV_ClientEnterWorld (002CA2E0): a client (ebx) given its player entity (added to the list 0x97A8C0 and connected
-// when new) and its game told (VM_Call 3); the run-on part follows (in: EBX, EDX)
-void SV_ClientEnterWorld(X86Context& c) {
-    c.eax = R32(0x927E8Cu);
-    c.ecx = c.ebx;
-    c.ecx = c.ecx - c.eax;
-    c.eax = 0x22B63CBFu;
-    { const int64_t p = int64_t(int32_t(c.eax)) * int32_t(c.ecx); c.eax = uint32_t(p); c.edx = uint32_t(uint64_t(p) >> 32); }
-    c.ecx = R32(0x95F534u);
-    c.edx = uint32_t(int32_t(c.edx) >> 9u);
-    c.eax = c.edx;
-    c.eax = c.eax >> 31u;
-    c.eax = c.eax + c.edx;
-    Push(c, c.esi);
-    c.esi = R32(c.ecx + c.eax * 4 + 0x4u);
-    c.eax = R32(c.esi + 0x224u);
-    W32(c.ebx + 0x164u, c.eax);
-    c.eax = R32(c.esi + 0x224u);
-    if (c.eax == 0) {
-        Push(c, c.edi);
-        c.edi = 0x97A8C0u;
-        CallAt(c, 0x0024F060, 0x002CA326);
-        c.edi = Pop(c);
-    }
-    W32(c.ebx + 0x168u, 0xFFFFFFFFu);
-    c.eax = R32(c.esi + 0x224u);
-    Push(c, c.eax);
-    CallAt(c, 0x00251730, 0x002CA33D);
-    c.esi = R32(c.esi + 0x224u);
-    c.edx = R32(0x95F50Cu);
-    Push(c, c.esi);
-    Push(c, 0x3u);
-    CallAt(c, 0x002A84E0, 0x002CA351);
-    c.esp = c.esp + 0xCu;
-    c.esi = Pop(c);
     return Ret(c);
 }
 
@@ -3422,14 +2421,9 @@ void SV_ConnectLocalClient(X86Context& c) {
 
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002A8790) { decomp::SV_GetClientView(ctx); }
-DECOMP_FUNC(002A8800) { decomp::SV_SendClientView(ctx); }
-DECOMP_FUNC(002B81C0) { decomp::Netchan_ProcessClient(ctx); }
-DECOMP_FUNC(002B81D0) { decomp::Netchan_SendClientByte8(ctx); }
 DECOMP_FUNC(002BB940) { decomp::SV_SendPlayerHealthPart(ctx); }
 DECOMP_FUNC(002BC970) { decomp::SV_ClearGlobals(ctx); }
 DECOMP_FUNC(002BFCB0) { decomp::Netchan_SendClientByte8Time(ctx); }
-DECOMP_FUNC(002CA2E0) { decomp::SV_ClientEnterWorld(ctx); }
 DECOMP_FUNC(002CF880) { decomp::AnimTree_BlendIfModel(ctx); }
 DECOMP_FUNC(002D86B0) { decomp::SV_ShutdownServer(ctx); }
 DECOMP_FUNC(002D8750) { decomp::AnimTree_AdvanceTimeIfModel(ctx); }

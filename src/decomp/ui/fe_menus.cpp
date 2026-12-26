@@ -180,10 +180,6 @@ uint32_t ShowYesNoDialog(uint32_t title, uint32_t yes, uint32_t no) {
     return Layout();
 }
 
-uint32_t PauseMenu_ShowQuitDialog() {
-    Frame frame({t_ctx->esi, t_ctx->edi});
-    return ShowYesNoDialog(0x0082C8C8, 0x0032DD00, 0x0030E6A0);  // "MEM_QUIT_WARNING"
-}
 
 // MissionSuccessFailMenu_OnRetryYes: the reload flag 0x95ee08 and g_reloading set, the "reboot" command run; al 0
 uint32_t MissionSuccessFailMenu_OnRetryYes() {
@@ -194,10 +190,6 @@ uint32_t MissionSuccessFailMenu_OnRetryYes() {
 }  // namespace
 }  // namespace
 
-DECOMP_FUNC(00336580) {
-    ctx.eax = decomp::PauseMenu_ShowQuitDialog();
-    decomp::ReturnCdecl(ctx);
-}
 
 DECOMP_FUNC(0032D340) {
     ctx.eax = decomp::MissionSuccessFailMenu_OnRetryYes();
@@ -448,89 +440,10 @@ uint32_t FrontEndMenu_Dtor(uint32_t menu, uint32_t vtable, uint32_t panel_offset
 }
 }  // namespace
 
-// panel +0x34
-uint32_t PauseMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x008289F8, 0x34, false, {}); }
-
-// panel +0x34
-uint32_t LoadingMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00829180, 0x34, false, {}); }
-
-// panel +0x34
-uint32_t LoadAfricaMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x0082A1F8, 0x34, false, {}); }
-
-// panel +0x34
-uint32_t LoadSicilyMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00828718, 0x34, false, {}); }
-
-// panel +0x34
-uint32_t LoadMaubeugeMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x008295A0, 0x34, false, {}); }
-
 // panel +0x34, child +0x38
 uint32_t InGameLiveOptionsMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x0083C8E0, 0x34, false, {{0x38, false}}); }
 }  // namespace
 
-DECOMP_FUNC(00012B80) {
-    ctx.eax = decomp::PauseMenu_Dtor(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00012CA0) {
-    ctx.eax = decomp::LoadingMenu_Dtor(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00012D20) {
-    ctx.eax = decomp::LoadAfricaMenu_Dtor(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00012DA0) {
-    ctx.eax = decomp::LoadSicilyMenu_Dtor(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00012E20) {
-    ctx.eax = decomp::LoadMaubeugeMenu_Dtor(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00012BE0) {
-    const uint32_t menu = ctx.ecx;
-    decomp::PauseMenu_Dtor(menu);
-    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
-    ctx.eax = menu;
-    ctx.esp += 4 + 4;
-}
-
-DECOMP_FUNC(00012D00) {
-    const uint32_t menu = ctx.ecx;
-    decomp::LoadingMenu_Dtor(menu);
-    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
-    ctx.eax = menu;
-    ctx.esp += 4 + 4;
-}
-
-DECOMP_FUNC(00012D80) {
-    const uint32_t menu = ctx.ecx;
-    decomp::LoadAfricaMenu_Dtor(menu);
-    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
-    ctx.eax = menu;
-    ctx.esp += 4 + 4;
-}
-
-DECOMP_FUNC(00012E00) {
-    const uint32_t menu = ctx.ecx;
-    decomp::LoadSicilyMenu_Dtor(menu);
-    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
-    ctx.eax = menu;
-    ctx.esp += 4 + 4;
-}
-
-DECOMP_FUNC(00012E80) {
-    const uint32_t menu = ctx.ecx;
-    decomp::LoadMaubeugeMenu_Dtor(menu);
-    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
-    ctx.eax = menu;
-    ctx.esp += 4 + 4;
-}
 
 DECOMP_FUNC(0002BD30) {
     const uint32_t menu = ctx.ecx;

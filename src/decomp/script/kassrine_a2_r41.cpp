@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -1469,14 +1470,14 @@ loc_0054DCA0:
     c.eax = R32(c.edi);  // 0054DD82 mov eax, [edi]
     W32(c.esp + 0x28u, c.eax);  // 0054DD84 mov [esp+0x28], eax
     x87_push(c, double(F(c.esp + 0x28u)));  // 0054DD88 fld [esp+0x28]
-    { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0054DD8C fadd st0, st1
+    { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s)); }  // 0054DD8C fadd st0, st1
     FstpF(c, c.esp);  // 0054DD8E fstp [esp]
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 0054DD91 fstp st0
     goto loc_0054DDA9;  // 0054DD93 jmp 0x0054DDA9
 loc_0054DD95:
     Push(c, 0x40800000u);  // 0054DD95 push 0x40800000
     CallAt(c, R32(0x922230u), 0x0054DDA0);  // 0054DD9A call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83ECE8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0054DDA0 fadd [0x0083ECE8]
+    { uint32_t ea = (uint32_t)(0x83ECE8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0054DDA0 fadd [0x0083ECE8]
     FstpF(c, c.esp);  // 0054DDA6 fstp [esp]
 loc_0054DDA9:
     CallAt(c, 0x0011E4F0, 0x0054DDAE);  // 0054DDA9 call 0x0011E4F0

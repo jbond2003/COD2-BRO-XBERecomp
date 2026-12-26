@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -999,7 +1000,7 @@ loc_0058EC21:
             }
             Push(c, 0x40000000u);  // 0058ECB2 push 0x40000000
             CallAt(c, R32(0x922230u), 0x0058ECBD);  // 0058ECB7 call [0x00922230]
-            { uint32_t ea = (uint32_t)(0x83EBA8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0058ECBD fadd [0x0083EBA8]
+            { uint32_t ea = (uint32_t)(0x83EBA8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0058ECBD fadd [0x0083EBA8]
             FstpF(c, c.esp);  // 0058ECC3 fstp [esp]
             CallAt(c, 0x0011E4F0, 0x0058ECCB);  // 0058ECC6 call 0x0011E4F0
             c.esp = c.esp + 0x4u;  // 0058ECCB add esp, 0x04
@@ -1007,7 +1008,7 @@ loc_0058EC21:
         }
         Push(c, 0x40000000u);  // 0058ECD3 push 0x40000000
         CallAt(c, R32(0x922230u), 0x0058ECDE);  // 0058ECD8 call [0x00922230]
-        { uint32_t ea = (uint32_t)(0x83EDC8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0058ECDE fadd [0x0083EDC8]
+        { uint32_t ea = (uint32_t)(0x83EDC8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0058ECDE fadd [0x0083EDC8]
         FstpF(c, c.esp);  // 0058ECE4 fstp [esp]
         CallAt(c, 0x0011E4F0, 0x0058ECEC);  // 0058ECE7 call 0x0011E4F0
         c.esp = c.esp + 0x4u;  // 0058ECEC add esp, 0x04
@@ -1015,7 +1016,7 @@ loc_0058EC21:
     }
     Push(c, 0x40000000u);  // 0058ECF4 push 0x40000000
     CallAt(c, R32(0x922230u), 0x0058ECFF);  // 0058ECF9 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83EB20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0058ECFF fadd [0x0083EB20]
+    { uint32_t ea = (uint32_t)(0x83EB20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0058ECFF fadd [0x0083EB20]
     FstpF(c, c.esp);  // 0058ED05 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x0058ED0D);  // 0058ED08 call 0x0011E4F0
     c.esp = c.esp + 0x4u;  // 0058ED0D add esp, 0x04

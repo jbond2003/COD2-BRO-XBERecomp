@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -128,18 +129,18 @@ void BroLvl_oran_PlaneTurretFire(X86Context& c) {
     c.ecx = R32(c.esp + 0x3Cu);  // 00467886 mov ecx, [esp+0x3C]
     W32(c.esp + 0x64u, c.edx);  // 0046788A mov [esp+0x64], edx
     LoadSS(c, 1, R32(c.esp + 0x64u));  // 0046788E movss xmm1, dword ptr [esp+0x64]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 00467894 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 00467894 mulss xmm1, xmm0
     W32(c.esp + 0x30u, c.xmm[1].u[0]);  // 00467898 movss [esp+0x30], xmm1
     W32(c.esp + 0x5Cu, c.eax);  // 0046789E mov [esp+0x5C], eax
     W32(c.esp + 0x60u, c.ecx);  // 004678A2 mov [esp+0x60], ecx
     LoadSS(c, 1, R32(c.esp + 0x60u));  // 004678A6 movss xmm1, dword ptr [esp+0x60]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 004678AC mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 004678AC mulss xmm1, xmm0
     c.eax = c.esp + 0x20u;  // 004678B0 lea eax, [esp+0x20]
     Push(c, c.eax);  // 004678B4 push eax
     W32(c.esp + 0x38u, c.xmm[1].u[0]);  // 004678B5 movss [esp+0x38], xmm1
     LoadSS(c, 1, R32(c.esp + 0x60u));  // 004678BB movss xmm1, dword ptr [esp+0x60]
     c.ecx = c.esp + 0x54u;  // 004678C1 lea ecx, [esp+0x54]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 004678C5 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 004678C5 mulss xmm1, xmm0
     LoadSS(c, 0, R32(0x922EB8u));  // 004678C9 movss xmm0, dword ptr [0x00922EB8]
     Push(c, c.ecx);  // 004678D1 push ecx
     Push(c, c.esi);  // 004678D2 push esi
@@ -153,14 +154,14 @@ void BroLvl_oran_PlaneTurretFire(X86Context& c) {
     c.ecx = R32(c.esp + 0x64u);  // 004678FC mov ecx, [esp+0x64]
     W32(c.esp + 0x68u, c.edx);  // 00467900 mov [esp+0x68], edx
     LoadSS(c, 2, R32(c.esp + 0x68u));  // 00467904 movss xmm2, dword ptr [esp+0x68]
-    c.xmm[2].f[0] = c.xmm[2].f[0] + F(c.esp + 0x98u);  // 0046790A addss xmm2, [esp+0x98]
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(c.esp + 0x98u));  // 0046790A addss xmm2, [esp+0x98]
     W32(c.esp + 0x6Cu, c.eax);  // 00467913 mov [esp+0x6C], eax
     LoadSS(c, 1, R32(c.esp + 0x6Cu));  // 00467917 movss xmm1, dword ptr [esp+0x6C]
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.esp + 0x40u);  // 0046791D addss xmm1, [esp+0x40]
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(c.esp + 0x40u));  // 0046791D addss xmm1, [esp+0x40]
     c.edx = c.esp + 0x30u;  // 00467923 lea edx, [esp+0x30]
     W32(c.esp + 0x70u, c.ecx);  // 00467927 mov [esp+0x70], ecx
     LoadSS(c, 0, R32(c.esp + 0x70u));  // 0046792B movss xmm0, dword ptr [esp+0x70]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x3Cu);  // 00467931 addss xmm0, [esp+0x3C]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x3Cu));  // 00467931 addss xmm0, [esp+0x3C]
     Push(c, c.edx);  // 00467937 push edx
     c.eax = c.esp + 0x6Cu;  // 00467938 lea eax, [esp+0x6C]
     Push(c, c.eax);  // 0046793C push eax
@@ -293,18 +294,18 @@ void BroLvl_oran_PlaneTurretFire(X86Context& c) {
     c.edx = R32(c.esp + 0x54u);  // 00467BA0 mov edx, [esp+0x54]
     W32(c.esp + 0x4Cu, c.eax);  // 00467BA4 mov [esp+0x4C], eax
     LoadSS(c, 1, R32(c.esp + 0x4Cu));  // 00467BA8 movss xmm1, dword ptr [esp+0x4C]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 00467BAE mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 00467BAE mulss xmm1, xmm0
     W32(c.esp + 0x44u, c.ecx);  // 00467BB2 mov [esp+0x44], ecx
     W32(c.esp + 0x34u, c.xmm[1].u[0]);  // 00467BB6 movss [esp+0x34], xmm1
     W32(c.esp + 0x48u, c.edx);  // 00467BBC mov [esp+0x48], edx
     LoadSS(c, 1, R32(c.esp + 0x48u));  // 00467BC0 movss xmm1, dword ptr [esp+0x48]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 00467BC6 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 00467BC6 mulss xmm1, xmm0
     c.ecx = c.esp + 0x24u;  // 00467BCA lea ecx, [esp+0x24]
     Push(c, c.ecx);  // 00467BCE push ecx
     W32(c.esp + 0x34u, c.xmm[1].u[0]);  // 00467BCF movss [esp+0x34], xmm1
     LoadSS(c, 1, R32(c.esp + 0x48u));  // 00467BD5 movss xmm1, dword ptr [esp+0x48]
     c.edx = c.esp + 0x48u;  // 00467BDB lea edx, [esp+0x48]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 00467BDF mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 00467BDF mulss xmm1, xmm0
     LoadSS(c, 0, R32(0x922EB8u));  // 00467BE3 movss xmm0, dword ptr [0x00922EB8]
     Push(c, c.edx);  // 00467BEB push edx
     Push(c, c.esi);  // 00467BEC push esi
@@ -318,14 +319,14 @@ void BroLvl_oran_PlaneTurretFire(X86Context& c) {
     c.edx = R32(c.esp + 0x58u);  // 00467C16 mov edx, [esp+0x58]
     W32(c.esp + 0x44u, c.eax);  // 00467C1A mov [esp+0x44], eax
     LoadSS(c, 2, R32(c.esp + 0x44u));  // 00467C1E movss xmm2, dword ptr [esp+0x44]
-    c.xmm[2].f[0] = c.xmm[2].f[0] + F(c.esp + 0x98u);  // 00467C24 addss xmm2, [esp+0x98]
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(c.esp + 0x98u));  // 00467C24 addss xmm2, [esp+0x98]
     W32(c.esp + 0x48u, c.ecx);  // 00467C2D mov [esp+0x48], ecx
     LoadSS(c, 1, R32(c.esp + 0x48u));  // 00467C31 movss xmm1, dword ptr [esp+0x48]
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.esp + 0x3Cu);  // 00467C37 addss xmm1, [esp+0x3C]
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(c.esp + 0x3Cu));  // 00467C37 addss xmm1, [esp+0x3C]
     c.eax = c.esp + 0x34u;  // 00467C3D lea eax, [esp+0x34]
     W32(c.esp + 0x4Cu, c.edx);  // 00467C41 mov [esp+0x4C], edx
     LoadSS(c, 0, R32(c.esp + 0x4Cu));  // 00467C45 movss xmm0, dword ptr [esp+0x4C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x40u);  // 00467C4B addss xmm0, [esp+0x40]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x40u));  // 00467C4B addss xmm0, [esp+0x40]
     Push(c, c.eax);  // 00467C51 push eax
     c.ecx = c.esp + 0x48u;  // 00467C52 lea ecx, [esp+0x48]
     Push(c, c.ecx);  // 00467C56 push ecx

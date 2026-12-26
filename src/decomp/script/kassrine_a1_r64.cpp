@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -344,7 +345,7 @@ loc_00531A6A:
     if (EvenParity(ua & ub)) {  // 00531A79 jnp 0x00531A95
         W32(c.esp, c.ecx);  // 00531A7B mov [esp], ecx
         LoadSS(c, 0, R32(c.esp));  // 00531A7E movss xmm0, dword ptr [esp]
-        c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB34u);  // 00531A83 mulss xmm0, [0x0083EB34]
+        c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EB34u));  // 00531A83 mulss xmm0, [0x0083EB34]
         W32(c.esp + 0xCu, c.xmm[0].u[0]);  // 00531A8B movss [esp+0x0C], xmm0
         c.ecx = R32(c.esp + 0xCu);  // 00531A91 mov ecx, [esp+0x0C]
     }

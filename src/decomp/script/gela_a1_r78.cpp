@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -998,7 +999,7 @@ void BroLvl_gela_SuppressLines_WaitTillLoop_5CC190(X86Context& c) {
     CallAt(c, 0x0011E570, 0x005CC212);  // 005CC20D call 0x0011E570
     Push(c, 0x3FC00000u);  // 005CC212 push 0x3FC00000
     CallAt(c, R32(0x922230u), 0x005CC21D);  // 005CC217 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83EBA8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 005CC21D fadd [0x0083EBA8]
+    { uint32_t ea = (uint32_t)(0x83EBA8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 005CC21D fadd [0x0083EBA8]
     c.esp = c.esp + 0x8u;  // 005CC223 add esp, 0x08
     FstpF(c, c.esp);  // 005CC226 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x005CC22E);  // 005CC229 call 0x0011E4F0
@@ -1069,7 +1070,7 @@ loc_005CC2A1:
     CallAt(c, 0x0011E570, 0x005CC309);  // 005CC304 call 0x0011E570
     Push(c, 0x3FC00000u);  // 005CC309 push 0x3FC00000
     CallAt(c, R32(0x922230u), 0x005CC314);  // 005CC30E call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83EBA8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 005CC314 fadd [0x0083EBA8]
+    { uint32_t ea = (uint32_t)(0x83EBA8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 005CC314 fadd [0x0083EBA8]
     c.esp = c.esp + 0x8u;  // 005CC31A add esp, 0x08
     FstpF(c, c.esp);  // 005CC31D fstp [esp]
     CallAt(c, 0x0011E4F0, 0x005CC325);  // 005CC320 call 0x0011E4F0

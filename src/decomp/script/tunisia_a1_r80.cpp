@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -284,10 +285,10 @@ void BroLvl_tunisia_StukaFlyby_Wait_4B7A70(X86Context& c) {
     c.xmm[2].f[0] = c.xmm[2].f[0] - F(0x7F6A60u);  // 004B7B17 subss xmm2, [0x007F6A60]
     W32(c.esp + 0x40u, c.edx);  // 004B7B1F mov [esp+0x40], edx
     LoadSS(c, 1, R32(c.esp + 0x40u));  // 004B7B23 movss xmm1, dword ptr [esp+0x40]
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.esp + 0x4Cu);  // 004B7B29 addss xmm1, [esp+0x4C]
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(c.esp + 0x4Cu));  // 004B7B29 addss xmm1, [esp+0x4C]
     W32(c.esp + 0x44u, c.eax);  // 004B7B2F mov [esp+0x44], eax
     LoadSS(c, 0, R32(c.esp + 0x44u));  // 004B7B33 movss xmm0, dword ptr [esp+0x44]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x1Cu);  // 004B7B39 addss xmm0, [esp+0x1C]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x1Cu));  // 004B7B39 addss xmm0, [esp+0x1C]
     W32(c.esp + 0x3Cu, c.xmm[2].u[0]);  // 004B7B3F movss [esp+0x3C], xmm2
     c.ecx = R32(c.esp + 0x3Cu);  // 004B7B45 mov ecx, [esp+0x3C]
     W32(c.esp + 0x40u, c.xmm[1].u[0]);  // 004B7B49 movss [esp+0x40], xmm1
@@ -319,13 +320,13 @@ void BroLvl_tunisia_StukaFlyby_Wait_4B7A70(X86Context& c) {
     c.eax = R32(c.eax + 0x8u);  // 004B7BBD mov eax, [eax+0x08]
     W32(c.esp + 0x4Cu, c.ecx);  // 004B7BC0 mov [esp+0x4C], ecx
     LoadSS(c, 2, R32(c.esp + 0x4Cu));  // 004B7BC4 movss xmm2, dword ptr [esp+0x4C]
-    c.xmm[2].f[0] = c.xmm[2].f[0] + F(0x7F6A60u);  // 004B7BCA addss xmm2, [0x007F6A60]
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(0x7F6A60u));  // 004B7BCA addss xmm2, [0x007F6A60]
     W32(c.esp + 0x50u, c.edx);  // 004B7BD2 mov [esp+0x50], edx
     LoadSS(c, 1, R32(c.esp + 0x50u));  // 004B7BD6 movss xmm1, dword ptr [esp+0x50]
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.esp + 0x5Cu);  // 004B7BDC addss xmm1, [esp+0x5C]
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(c.esp + 0x5Cu));  // 004B7BDC addss xmm1, [esp+0x5C]
     W32(c.esp + 0x54u, c.eax);  // 004B7BE2 mov [esp+0x54], eax
     LoadSS(c, 0, R32(c.esp + 0x54u));  // 004B7BE6 movss xmm0, dword ptr [esp+0x54]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x2Cu);  // 004B7BEC addss xmm0, [esp+0x2C]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x2Cu));  // 004B7BEC addss xmm0, [esp+0x2C]
     c.esp = c.esp + 0x20u;  // 004B7BF2 add esp, 0x20
     W32(c.esp + 0x2Cu, c.xmm[2].u[0]);  // 004B7BF5 movss [esp+0x2C], xmm2
     W32(c.esp + 0x30u, c.xmm[1].u[0]);  // 004B7BFB movss [esp+0x30], xmm1
@@ -402,7 +403,7 @@ void BroLvl_tunisia_StukaFlyby_Wait_4B7A70(X86Context& c) {
     c.eax = c.esp + 0x40u;  // 004B7D0C lea eax, [esp+0x40]
     c.xmm[1] = c.xmm[0];  // 004B7D10 movaps xmm1, xmm0
     c.xmm[1].f[0] = c.xmm[1].f[0] - F(0x7FD4DCu);  // 004B7D13 subss xmm1, [0x007FD4DC]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(0x83EB24u);  // 004B7D1B mulss xmm1, [0x0083EB24]
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], F(0x83EB24u));  // 004B7D1B mulss xmm1, [0x0083EB24]
     Push(c, c.eax);  // 004B7D23 push eax
     Push(c, c.esi);  // 004B7D24 push esi
     c.ebx = uint32_t(sse_cvtt(c.xmm[1].f[0]));  // 004B7D25 cvttss2si ebx, xmm1

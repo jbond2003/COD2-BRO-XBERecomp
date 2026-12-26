@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -231,7 +232,7 @@ void BroLvl_liberator_SetupBombTargets(X86Context& c) {
     c.edx = R32(c.esp + 0x38u);  // 00583BF0 mov edx, [esp+0x38]
     W32(c.esp + 0x40u, c.ecx);  // 00583BF4 mov [esp+0x40], ecx
     LoadSS(c, 0, R32(c.esp + 0x40u));  // 00583BF8 movss xmm0, dword ptr [esp+0x40]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x805688u);  // 00583BFE addss xmm0, [0x00805688]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x805688u));  // 00583BFE addss xmm0, [0x00805688]
     W32(c.esp + 0x3Cu, c.eax);  // 00583C06 mov [esp+0x3C], eax
     LoadSS(c, 2, R32(c.esp + 0x3Cu));  // 00583C0A movss xmm2, dword ptr [esp+0x3C]
     W32(c.esp + 0x44u, c.edx);  // 00583C10 mov [esp+0x44], edx
@@ -515,7 +516,7 @@ void BroLvl_liberator_SetupBombTargets(X86Context& c) {
     LoadSS(c, 1, R32(c.esp + 0x40u));  // 00583FF5 movss xmm1, dword ptr [esp+0x40]
     W32(c.esp + 0x3Cu, c.eax);  // 00583FFB mov [esp+0x3C], eax
     LoadSS(c, 2, R32(c.esp + 0x3Cu));  // 00583FFF movss xmm2, dword ptr [esp+0x3C]
-    c.xmm[2].f[0] = c.xmm[2].f[0] + F(0x83F010u);  // 00584005 addss xmm2, [0x0083F010]
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(0x83F010u));  // 00584005 addss xmm2, [0x0083F010]
     W32(c.esp + 0x44u, c.edx);  // 0058400D mov [esp+0x44], edx
     LoadSS(c, 0, R32(c.esp + 0x44u));  // 00584011 movss xmm0, dword ptr [esp+0x44]
     W32(c.esp + 0x40u, c.xmm[1].u[0]);  // 00584017 movss [esp+0x40], xmm1

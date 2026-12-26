@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -264,7 +265,7 @@ loc_004EF710:
     c.eax = R32(0x921DD0u);  // 004EF79C mov eax, [0x00921DD0]
     W32(c.esp + 0x24u, c.ecx);  // 004EF7A1 mov [esp+0x24], ecx
     LoadSS(c, 0, R32(c.esp + 0x24u));  // 004EF7A5 movss xmm0, dword ptr [esp+0x24]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x2Cu);  // 004EF7AB addss xmm0, [esp+0x2C]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x2Cu));  // 004EF7AB addss xmm0, [esp+0x2C]
     Push(c, c.edx);  // 004EF7B1 push edx
     Push(c, c.eax);  // 004EF7B2 push eax
     W32(c.esp + 0x34u, c.xmm[0].u[0]);  // 004EF7B3 movss [esp+0x34], xmm0

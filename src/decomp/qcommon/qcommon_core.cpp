@@ -48,45 +48,7 @@ constexpr uint32_t kStrncpy = 0x001EED80;
 constexpr uint32_t kStrlwr = 0x001FA3B2;
 }  // namespace
 
-// AnimName_Set (ecx the record; name): h = rotl(h, 5) ^ c over the name, letters through tolower; then the name copied
-// (strncpy of 27, the last byte left 0 by the clearing) and lowered. Returns the record
-void AnimName_Set(X86Context& c) {
-    const uint32_t esp0 = c.esp, ebx0 = c.ebx, ebp0 = c.ebp, esi0 = c.esi, edi0 = c.edi;
-    c.ebx = 0;
-    c.esi = c.ecx;
-    c.ebp = c.esi + 4;
-    c.edi = kernel::R32(esp0 + 4);
-    for (uint32_t i = 0; i < 8; i++) kernel::W32(c.esi + i * 4, 0);
-    c.esp = esp0 - 0x10;
-    if (kernel::G<uint8_t>(c.edi) != 0) {
-        do {
-            c.eax = uint32_t(int32_t(kernel::G<int8_t>(c.edi)));
-            Raw(kIsAlpha, {c.eax});
-            if (c.eax != 0) {
-                c.ecx = uint32_t(int32_t(kernel::G<int8_t>(c.edi)));
-                Raw(kToLower, {c.ecx});
-            } else {
-                c.eax = uint32_t(int32_t(kernel::G<int8_t>(c.edi)));
-            }
-            c.ecx = kernel::R32(c.esi);
-            c.edx = (c.ecx >> 27) | (c.ecx << 5);
-            c.edx ^= c.eax;
-            c.edi++;
-            kernel::W32(c.esi, c.edx);
-        } while (kernel::G<uint8_t>(c.edi) != 0);
-        c.edi = kernel::R32(esp0 + 4);
-    }
-    Raw(kStrncpy, {c.ebp, c.edi, 0x1B});
-    c.esp = esp0 - 0x1C;  // strncpy's arguments are taken off with the next call's
-    Raw(kStrlwr, {c.ebp});
-    c.eax = c.esi;
-    c.ebx = ebx0, c.ebp = ebp0, c.esi = esi0, c.edi = edi0;
-    c.esp = esp0 + 8;
-}
 }  // namespace
-
-// ecx the record, the name on the stack (ret 4)
-DECOMP_FUNC(00011060) { decomp::AnimName_Set(ctx); }
 
 // ---- from anim_script.cpp ----
 // The AI's animation scripts: the per-script weight tables, the script objects and their teardown, the name hash,
@@ -1649,21 +1611,8 @@ namespace {
 
 using namespace decomp::regs;
 
-// List_AppendPair (002A8CD0): edx at +0x10 and the argument at +0x19C of slot +0xC of the list at eax, then the
-// count raised (ret 4) (in: EAX, EDX)
-void List_AppendPair(X86Context& c) {
-    c.ecx = R32(c.eax + 0xCu);
-    W32(c.eax + c.ecx * 4 + 0x10u, c.edx);
-    c.ecx = R32(c.eax + 0xCu);
-    c.edx = R32(c.esp + 0x4u);
-    W32(c.eax + c.ecx * 4 + 0x19Cu, c.edx);
-    W32(c.eax + 0xCu, R32(c.eax + 0xCu) + 1u);
-    return Ret(c, 0x4);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002A8CD0) { decomp::List_AppendPair(ctx); }
-
 // ---- from g_scr_runtime.cpp ----
 // The game's side of the script runtime: name hashes through the script interface, the script threads' handles,
 // script memory (the small-block heap 0x0095f4a4 and the large heap 0x0095f4a0), the queued notifies without a
@@ -1908,21 +1857,6 @@ uint32_t BuyHead(uint32_t size) {
     return node;
 }
 
-// std_list_BuyNode8: a node (next, prev, then the 8-byte value read through `value`) from Z_Malloc
-uint32_t BuyNode8(uint32_t value, uint32_t next, uint32_t prev) {
-    X86Context& c = *t_ctx;
-    const uint32_t node = CallS(kZMalloc, {0x10});
-    if (node != 0) {
-        at<uint32_t>(node, 0) = next;
-        at<uint32_t>(node, 4) = prev;
-        at<uint32_t>(node, 8) = at<uint32_t>(value, 0);
-        c.edx = at<uint32_t>(value, 4);
-        at<uint32_t>(node, 0xC) = c.edx;
-    }
-    c.ecx = kernel::R32(c.fs_base);
-    return node;
-}
-
 // std_vector_Tidy4: a vector's storage (+4) given back to Z_Free and its three pointers (+4 first, +8 last, +0xc end)
 // cleared
 uint32_t VectorTidy(uint32_t vec) {
@@ -1934,69 +1868,6 @@ uint32_t VectorTidy(uint32_t vec) {
     return eax;
 }
 
-// the array's old data given back to the small heap when it owns it, else to the script heap; eax as that leaves it
-void FreeOld(uint32_t old) {
-    const uint32_t heap = title_global<uint32_t>(kSmallHeap);
-    if ((CallS(kSmallHeapOwns, {old}, {{kEcx, heap}}) & 0xFF) != 0) {
-        CallS(kSmallHeapFree, {old}, {{kEcx, title_global<uint32_t>(kSmallHeap)}});
-    } else {
-        CallS(kHeapFreeIn, {old}, {{kEcx, title_global<uint32_t>(kScriptHeap)}});
-    }
-}
-
-// DynArray_Reserve: an array (data +0, capacity +4, count +8) given room for n words when it has less: new zeroed
-// data, the words copied over, the old data freed
-void Reserve(uint32_t array, uint32_t n) {
-    X86Context& c = *t_ctx;
-    if (n <= at<uint32_t>(array, 4)) return;
-    const uint32_t data = CallS(kAllocIntsZeroed, {n, at<uint32_t>(array, 8)});
-    c.eax = 0;
-    for (c.ecx = at<uint32_t>(array, 8); c.eax < c.ecx; c.ecx = at<uint32_t>(array, 8)) {
-        c.edx = at<uint32_t>(at<uint32_t>(array, 0), c.eax * 4);
-        at<uint32_t>(data, c.eax * 4) = c.edx;
-        c.eax++;
-    }
-    if (const uint32_t old = at<uint32_t>(array, 0); old != 0) FreeOld(old);
-    at<uint32_t>(array, 0) = data;
-    at<uint32_t>(array, 4) = n;
-}
-
-// DynArray_ResizeZeroed: the count set to n; new slots within the capacity set to 0; past it, new zeroed data of the
-// given capacity, the old words copied over and the old data freed
-void ResizeZeroed(uint32_t array, uint32_t n, uint32_t capacity) {
-    X86Context& c = *t_ctx;
-    if (n > at<uint32_t>(array, 4)) {
-        const uint32_t data = CallS(kAllocIntsZeroed2, {capacity}, {{kEcx, array}});
-        for (c.eax = 0;; c.eax++) {
-            c.ecx = std::min(at<uint32_t>(array, 8), n);
-            if (c.eax >= c.ecx) break;
-            c.ecx = at<uint32_t>(array, 0);
-            c.edx = at<uint32_t>(c.ecx, c.eax * 4);
-            at<uint32_t>(data, c.eax * 4) = c.edx;
-        }
-        if (const uint32_t old = at<uint32_t>(array, 0); old != 0) FreeOld(old);
-        c.eax = capacity;
-        at<uint32_t>(array, 0) = data;
-        at<uint32_t>(array, 8) = n;
-        at<uint32_t>(array, 4) = capacity;
-        return;
-    }
-    c.eax = at<uint32_t>(array, 8);
-    if (n > c.eax) {
-        c.ecx = at<uint32_t>(array, 0);
-        c.eax = c.ecx + c.eax * 4;
-        c.ecx += n * 4;
-        if (c.eax != c.ecx) {
-            for (; c.eax != c.ecx; c.eax += 4) {
-                if (c.eax != 0) at<uint32_t>(c.eax, 0) = 0;
-            }
-            at<uint32_t>(array, 8) = n;
-            return;
-        }
-    }
-    at<uint32_t>(array, 8) = n;
-}
-
 }  // namespace
 }  // namespace
 
@@ -2006,28 +1877,10 @@ DECOMP_FUNC(000215E0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// std_list_BuyNode8: the value's pointer in ecx; next and prev on the stack (removed by the function)
-DECOMP_FUNC(00015850) {
-    ctx.eax = decomp::BuyNode8(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    ctx.esp += 12;
-}
-
 // std_vector_Tidy4: the vector in ecx
 DECOMP_FUNC(00028AD0) {
     ctx.eax = decomp::VectorTidy(ctx.ecx);
     decomp::ReturnCdecl(ctx);
-}
-
-// DynArray_Reserve: the array in ecx, the word count on the stack (removed by the function)
-DECOMP_FUNC(00015A10) {
-    decomp::Reserve(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 8;
-}
-
-// DynArray_ResizeZeroed: the array in ecx, the count and the capacity on the stack (removed by the function)
-DECOMP_FUNC(00015A90) {
-    decomp::ResizeZeroed(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    ctx.esp += 12;
 }
 
 // ---- from qcommon_containers.cpp ----
@@ -2380,32 +2233,6 @@ void BitMask64_Unpack(X86Context& c, uint32_t args) {
 namespace {
 constexpr uint32_t kMemAlignedFree = 0x000939B0;
 
-// DynArray_PushBack: a word added at the end (the value read through a pointer), the array grown to count + 4 first
-// when full (its old data back to the small heap or the script heap)
-void DynArray_PushBack(X86Context& c, uint32_t array, uint32_t value_ptr) {
-    if (at<uint32_t>(array, 8) >= at<uint32_t>(array, 4)) {
-        const uint32_t count = at<uint32_t>(array, 8);
-        const uint32_t data = CallScratch(kAllocIntsZeroed, {{&X86Context::ecx, array}}, {count + 4, count + 1});
-        for (uint32_t i = 0; i < at<uint32_t>(array, 8); i++) {
-            at<uint32_t>(data, i * 4) = at<uint32_t>(at<uint32_t>(array, 0), i * 4);
-        }
-        if (const uint32_t old = at<uint32_t>(array, 0); old != 0) {
-            if ((CallScratch(kSmallHeapOwns, {{&X86Context::ecx, title_global<uint32_t>(kSmallHeap)}}, {old}) & 0xFF) != 0) {
-                CallScratch(kSmallHeapFree, {{&X86Context::ecx, title_global<uint32_t>(kSmallHeap)}}, {old});
-            } else {
-                CallScratch(kHeapFreeIn, {{&X86Context::ecx, title_global<uint32_t>(kScriptHeap)}}, {old});
-            }
-        }
-        at<uint32_t>(array, 0) = data;
-        at<uint32_t>(array, 4) = count + 4;
-    }
-    c.eax = at<uint32_t>(array, 8);
-    c.edx = at<uint32_t>(value_ptr, 0);
-    c.ecx = at<uint32_t>(array, 0);
-    at<uint32_t>(c.ecx, c.eax * 4) = c.edx;
-    at<uint32_t>(array, 8)++;
-}
-
 // a pointer vector (data +0, capacity +4, count +8, signed) given new data of a capacity from Mem_AlignedAlloc, its
 // pointers copied over and the old data freed
 void PtrVector_Grow(X86Context& c, uint32_t vec, uint32_t capacity) {
@@ -2454,12 +2281,6 @@ void PtrVector_Resize_qcommon_containers(X86Context& c, uint32_t vec, uint32_t n
 }
 }  // namespace
 }  // namespace
-
-// the array in ecx, the value's pointer on the stack (removed by the function)
-DECOMP_FUNC(00015B50) {
-    decomp::DynArray_PushBack(ctx, ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 8;
-}
 
 // the vector in esi, the value's pointer on the stack (removed by the function)
 DECOMP_FUNC(000138C0) {
@@ -2581,24 +2402,6 @@ DECOMP_FUNC(000B88C0) {
 namespace decomp {
 namespace {
 
-// std_list_Clear: a list's nodes (head +4, size +8) freed, the head linked to itself and the size 0; eax and ecx
-// left at the head
-void std_list_Clear(X86Context& c, uint32_t list) {
-    c.ecx = at<uint32_t>(list, 4);
-    c.eax = at<uint32_t>(c.ecx, 0);
-    at<uint32_t>(c.ecx, 0) = c.ecx;
-    c.ecx = at<uint32_t>(list, 4);
-    at<uint32_t>(c.ecx, 4) = c.ecx;
-    at<uint32_t>(list, 8) = 0;
-    if (c.eax == at<uint32_t>(list, 4)) return;
-    do {
-        const uint32_t next = at<uint32_t>(c.eax, 0);
-        CallScratch(kZFree, {}, {c.eax});
-        c.ecx = at<uint32_t>(list, 4);
-        c.eax = next;
-    } while (c.eax != c.ecx);
-}
-
 // std_string_DestroyRange: each std::string (0x1c bytes) in [first, last) freed when it had a buffer of its own
 // (capacity +0x18 at least 16) and made empty (capacity 15, size +0x14 0, text +4 "")
 void std_string_DestroyRange(X86Context& c, uint32_t first, uint32_t last) {
@@ -2615,15 +2418,8 @@ void std_string_DestroyRange(X86Context& c, uint32_t first, uint32_t last) {
 }  // namespace
 }  // namespace
 
-// the list in esi
-DECOMP_FUNC(00015810) {
-    decomp::std_list_Clear(ctx, ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
 // std_list_Clear_2: the same, the list in ecx
 DECOMP_FUNC(00028B00) {
-    decomp::std_list_Clear(ctx, ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -2965,46 +2761,6 @@ void HashMap_FindKey(X86Context& ctx, uint32_t map, uint32_t key_addr, uint32_t 
     at<uint32_t>(out, 0) = ctx.ecx;
 }
 
-// NameTable12_FindFrom1: the 12-byte record (+0 its name) of a table (+0 count, +4 records) whose name matches,
-// record 0 left out; 0 for none
-uint32_t NameTable12_FindFrom1(X86Context& ctx, uint32_t table, uint32_t name, uint32_t esp0) {
-    at<uint32_t>(esp0, -4) = ctx.ebx;  // its pushes
-    at<uint32_t>(esp0, -8) = ctx.ebp;
-    at<uint32_t>(esp0, -12) = ctx.esi;
-    at<uint32_t>(esp0, -16) = ctx.edi;
-    const uint32_t count = at<uint32_t>(table, 0);
-    if (count <= 1) return 0;
-    const uint32_t records = at<uint32_t>(table, 4);
-    ctx.edx = records;
-    for (uint32_t i = 1; i < count; i++) {
-        uint32_t s = at<uint32_t>(records, i * 12);
-        uint32_t t = name;
-        bool same;
-        for (;;) {
-            uint8_t c = at<uint8_t>(s, 0);
-            ctx.ecx = (ctx.ecx & ~0xFFu) | c;
-            if (c != at<uint8_t>(t, 0)) { same = false; break; }
-            if (c == 0) { same = true; break; }
-            c = at<uint8_t>(s, 1);
-            ctx.ecx = (ctx.ecx & ~0xFFu) | c;
-            if (c != at<uint8_t>(t, 1)) { same = false; break; }
-            s += 2, t += 2;
-            if (c == 0) { same = true; break; }
-        }
-        if (same) {
-            ctx.ecx = i * 3;
-            return records + i * 12;
-        }
-    }
-    return 0;
-}
-
-// BlockTail80_Clear: the words +0x80 to +0xfc of a block cleared; ecx 0, as the game leaves it
-void BlockTail80_Clear(X86Context& ctx, uint32_t block) {
-    ctx.ecx = 0;
-    for (uint32_t o = 0x80; o < 0x100; o += 4) at<uint32_t>(block, o) = 0;
-}
-
 // the SEH frame of the std library's helpers below (push ebp; push -1; push the scope table; push fs:[0]; sub 8;
 // push ebx, esi, edi), written where the game writes it, its record unlinked again at the end; ecx the record's old
 // link (fs:[0]) as the game leaves it, esp0 the return address
@@ -3276,12 +3032,6 @@ void Mem_SetAllocatorHooks(X86Context& c, uint32_t hooks) {
 
 }  // namespace
 
-// the hooks' table on the stack
-DECOMP_FUNC(000938F0) {
-    decomp::Mem_SetAllocatorHooks(ctx, decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
 // the block on the stack
 DECOMP_FUNC(00042680) {
     ctx.eax = decomp::Heap_Free(decomp::Arg(ctx, 0), ctx.esp);
@@ -3366,18 +3116,6 @@ DECOMP_FUNC(000289C0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the table in eax, the name on the stack (removed by the function)
-DECOMP_FUNC(00026050) {
-    ctx.eax = decomp::NameTable12_FindFrom1(ctx, ctx.eax, decomp::Arg(ctx, 0), ctx.esp);
-    ctx.esp += 8;
-}
-
-// the block in eax
-DECOMP_FUNC(000261D0) {
-    decomp::BlockTail80_Clear(ctx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 // last in edx, first and dest on the stack
 DECOMP_FUNC(0001B880) {
     ctx.eax = decomp::std_UninitializedCopy4_2(ctx, ctx.edx, ctx.esp);
@@ -3390,11 +3128,6 @@ DECOMP_FUNC(00015790) {
     ctx.esp += 12;
 }
 
-// the node in esi, its links in ecx and edx, the source in eax
-DECOMP_FUNC(000158E0) {
-    ctx.eax = decomp::NameMap_NodeCtor(ctx, ctx.esi, ctx.eax, ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
 // out, the body and the vector on the stack
 DECOMP_FUNC(0002AC30) {
     decomp::PhysBody_RotateVector(ctx, ctx.esp);
@@ -3640,59 +3373,13 @@ uint32_t LowZero(uint32_t reg) { return reg & ~0xFFu; }
 uint32_t Save_GetLastResult() { return title_global<uint32_t>(kLastResult); }
 void Save_SetLastResult(uint32_t result) { title_global<uint32_t>(kLastResult) = result; }
 void Save_SetPort(uint32_t port) { title_global<uint32_t>(kPort) = port; }
-int32_t Save_FirstPort() { return 0; }
-int32_t Save_LastPort() { return 8; }
-
-// the drive name of every port copied from names (0x40 bytes each, by port); ecx's low byte the last zero copied
-void Save_SetDriveNames(X86Context& c, uint32_t names) {
-    for (int32_t port = Save_FirstPort(); port <= Save_LastPort(); port++) {
-        CopyBytes(kDriveNames + uint32_t(port) * 0x40, names + uint32_t(port) * 0x40);
-        c.ecx = LowZero(c.ecx);
-    }
-    c.eax = uint32_t(Save_LastPort());
-}
 
 // the save system set up: the value kept, the default drive names, no port (8) and no result; returns the result (0)
 uint32_t Save_Init(X86Context& c, uint32_t value) {
     title_global<uint32_t>(kInitValue) = value;
-    Save_SetDriveNames(c, kDefaultDriveNames);
     Save_SetPort(8);
     Save_SetLastResult(0);
     return Save_GetLastResult();
-}
-
-// a device error as the game's own code: none 0, 0x70 (disk full) -3, 0x55 -17, 0x48f -10, anything else -1
-int32_t Save_TranslateError(int32_t error) {
-    switch (error) {
-    case 0: return 0;
-    case 0x70: return -3;
-    case 0x55: return -17;
-    case 0x48F: return -10;
-    default: return -1;
-    }
-}
-
-// a size of bytes (64 bits, lo and hi) in 16 KB blocks, rounded up; ecx the high word, as the game leaves it
-uint32_t BytesToBlocks(X86Context& c, uint32_t lo, uint32_t hi) {
-    const uint64_t bytes = (uint64_t(hi) << 32 | lo) + 0x3FFF;
-    const uint32_t rlo = uint32_t(bytes), rhi = uint32_t(bytes >> 32);
-    c.ecx = rhi >> 14;
-    return (rlo >> 14) | (rhi << 18);
-}
-
-// port 0..8 as its controller (port / 2) and slot (port % 2): 0 and both written, else -18 and nothing written. The
-// game reads the controller from a table of four on its stack, so port 8 reads the word past it: the return address
-// (ret, the word at the entry esp). ecx and edx as the game leaves them
-int32_t Save_PortToDevice(X86Context& c, int32_t port, uint32_t controller, uint32_t slot, uint32_t ret) {
-    if (port < 0 || port > 8) {
-        c.ecx = uint32_t(port), c.edx = 0;
-        return -18;
-    }
-    const uint32_t half = uint32_t(port / 2);
-    at<uint32_t>(controller, 0) = half < 4 ? half : ret;
-    at<uint32_t>(slot, 0) = uint32_t(port % 2);
-    c.ecx = slot, c.edx = controller;
-    return 0;
 }
 
 // SaveRequest_SetFileName and SaveRequest_Init: the request's file name copied from name and its file list emptied;
@@ -3833,55 +3520,9 @@ DECOMP_FUNC(000D0E30) {
     decomp::ReturnCdecl(ctx);
 }
 
-// Save_GetOpState
-DECOMP_FUNC(000D0E40) {
-    ctx.eax = decomp::title_global<uint32_t>(decomp::kOpState);
-    decomp::ReturnCdecl(ctx);
-}
-
-// Save_SetDriveNames: the names on the stack
-DECOMP_FUNC(000D0E60) {
-    decomp::Save_SetDriveNames(ctx, Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-// SaveRequest_Init: the request in ecx, the name on the stack (removed by the function); returns the request, ecx 0
-// and edx past the name's zero as the game leaves them
-DECOMP_FUNC(000D11D0) {
-    const uint32_t req = ctx.ecx;
-    ctx.edx = decomp::SaveRequest_Reset(req, Arg(ctx, 0));
-    ctx.eax = req, ctx.ecx = 0;
-    ctx.esp += 8;
-}
-
-// Save_TranslateError: the error on the stack
-DECOMP_FUNC(000D1360) {
-    ctx.eax = uint32_t(decomp::Save_TranslateError(int32_t(Arg(ctx, 0))));
-    decomp::ReturnCdecl(ctx);
-}
-
-// Save_LastPort
-DECOMP_FUNC(000D13D0) {
-    ctx.eax = uint32_t(decomp::Save_LastPort());
-    decomp::ReturnCdecl(ctx);
-}
-
 // Save_Init: the value on the stack
 DECOMP_FUNC(000D1410) {
     ctx.eax = decomp::Save_Init(ctx, Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-// BytesToBlocks: the size's low and high words on the stack
-DECOMP_FUNC(000D1610) {
-    ctx.eax = decomp::BytesToBlocks(ctx, Arg(ctx, 0), Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
-
-// Save_PortToDevice: the port and where the controller and slot go on the stack
-DECOMP_FUNC(000D1630) {
-    ctx.eax = uint32_t(decomp::Save_PortToDevice(ctx, int32_t(Arg(ctx, 0)), Arg(ctx, 1), Arg(ctx, 2),
-                                                 kernel::R32(ctx.esp)));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -4540,31 +4181,6 @@ void Ent_GetNarrow(X86Context& c, uint32_t size, uint32_t sub, uint32_t cb, uint
     c.eax = (c.eax & ~mask) | load(c.eax + off);
 }
 
-// VehPathNode_GetString (out, node index): out made as a copy of the node's script string at off (+4 its name, +0x10
-// its target), an empty string for index -1 or a missing node; eax out
-void VehPathNode_GetString(X86Context& c, uint32_t off, uint32_t ret_copy, uint32_t ret_empty) {
-    const uint32_t esp0 = c.esp, esi0 = c.esi;
-    c.ecx = R32_scr_entfields(esp0 + 8);
-    c.eax = R32_scr_entfields(c.ecx * 4 + kPathNodes);
-    W32_scr_entfields(esp0 - 4, c.esi);
-    c.esp = esp0 - 4;
-    c.esi = R32_scr_entfields(esp0 + 4);
-    if (c.eax != 0 && c.ecx != 0xFFFFFFFFu) {
-        c.eax += off;
-        c.esp = esp0 - 8;
-        W32_scr_entfields(c.esp, c.eax);
-        c.ecx = c.esi;
-        Raw_scr_entfields(kStrCopy, {}, ret_copy);
-    } else {
-        c.esp = esp0 - 8;
-        W32_scr_entfields(c.esp, 0);
-        c.ecx = c.esi;
-        Raw_scr_entfields(kStrInit, {}, ret_empty);
-    }
-    c.eax = c.esi;
-    c.esi = esi0;
-    c.esp = esp0;
-}
 }  // namespace
 #define ENT_GET_INT(addr, sub, cb, off, ret) \
     DECOMP_FUNC(addr) {                      \
@@ -4796,16 +4412,6 @@ ENT_GET_WORD(0001A2D0, 0x240, 0x008D2140, 0x12A0, 0x0001A324)
 ENT_GET_WORD(0001AF80, 0x244, 0x008D2158, 0x48, 0x0001AFD1)
 ENT_GET_WORD(0001B060, 0x244, 0x008D20E8, 0x050, 0x0001B0B1)
 ENT_GET_WORD(0001B2C0, 0x244, 0x008D2160, 0x3C, 0x0001B311)
-
-// the vehicle path nodes' strings: (out, node index) on the stack
-DECOMP_FUNC(00016A30) {
-    decomp::VehPathNode_GetString(ctx, 0x04, 0x00016A54, 0x00016A65);
-    decomp::ReturnCdecl(ctx);
-}
-DECOMP_FUNC(00016C20) {
-    decomp::VehPathNode_GetString(ctx, 0x10, 0x00016C44, 0x00016C55);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from scr_fields.cpp ----
 // The script object's named fields (key tables keyed by a name's hash): the small functions the game has one copy of
@@ -5046,20 +4652,6 @@ DECOMP_FUNC(00129210) { ScrField_InitInt(ctx, 0x00129210, 0xE2C9CCDD, kUndefined
 DECOMP_FUNC(00129250) { ScrField_IsIntSet(ctx, 0x00129250, 0xE2C9CCDD, kUndefinedInt); }
 DECOMP_FUNC(001292B0) { ScrField_InitInt(ctx, 0x001292B0, 0x7F3C9F90, kUndefinedInt); }
 DECOMP_FUNC(00129350) { ScrField_InitByte(ctx, 0x00129350, 0x19738AF8); }
-DECOMP_FUNC(0012B450) { ScrField_IsFloatSet(ctx, 0x0012B450, 0xDF09FD77); }
-DECOMP_FUNC(0012B580) { ScrField_InitFloat(ctx, 0x0012B580, 0x3873520A); }
-DECOMP_FUNC(0012B660) { ScrField_InitString(ctx, 0x0012B660, 0x1A7E7545, 0x00458DA0); }
-DECOMP_FUNC(0012B690) { ScrField_IsStringSet(ctx, 0x0012B690, 0x1A7E7545); }
-DECOMP_FUNC(0012B870) { ScrField_IsIntSet(ctx, 0x0012B870, 0x8473DD9D, kUndefinedInt); }
-DECOMP_FUNC(0012B970) { ScrField_InitZero(ctx, 0x0012B970, 0x384AD510); }
-DECOMP_FUNC(0012BAF0) { ScrField_InitString(ctx, 0x0012BAF0, 0x05D2529A, 0x00458DA0); }
-DECOMP_FUNC(0012BB80) { ScrField_InitFloat(ctx, 0x0012BB80, 0x07355C08); }
-DECOMP_FUNC(0012BBD0) { ScrField_IsFloatSet(ctx, 0x0012BBD0, 0x07355C08); }
-DECOMP_FUNC(0012BE10) { ScrField_InitInt(ctx, 0x0012BE10, 0x380A75C4, kUndefinedInt); }
-DECOMP_FUNC(0012C010) { ScrField_InitFloat(ctx, 0x0012C010, 0xB873524F); }
-DECOMP_FUNC(0012C190) { ScrField_InitFloat(ctx, 0x0012C190, 0xBE149B8C); }
-DECOMP_FUNC(0012C1E0) { ScrField_IsFloatSet(ctx, 0x0012C1E0, 0xBE149B8C); }
-DECOMP_FUNC(0012C980) { ScrField_InitFloat(ctx, 0x0012C980, 0x766FE577); }
 DECOMP_FUNC(0012DA10) { ScrField_InitInt(ctx, 0x0012DA10, 0x147BEB00, kUndefinedInt); }
 DECOMP_FUNC(0012DC90) { ScrField_InitByte(ctx, 0x0012DC90, 0x0FC14A52); }
 DECOMP_FUNC(0012DD40) { ScrField_InitByte(ctx, 0x0012DD40, 0x2EECEFB8); }

@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -163,7 +164,7 @@ void BroLvl_eiledorf_Ent_RotateYaw_PlaySound_Door_Kick_Metal(X86Context& c) {
         { ST(c, 0) = std::fabs(ST(c, 0)); }  // 007454C9 fabs
         W32(c.esp + 0x8u, c.eax);  // 007454CB mov [esp+0x08], eax
         x87_push(c, double(F(c.esp + 0x8u)));  // 007454CF fld [esp+0x08]
-        { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 007454D3 fmul st0, st1
+        { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s)); }  // 007454D3 fmul st0, st1
         Push(c, 0x0u);  // 007454D5 push 0x00
         Push(c, 0x0u);  // 007454D7 push 0x00
         FstpF(c, c.esp + 0x10u);  // 007454D9 fstp [esp+0x10]

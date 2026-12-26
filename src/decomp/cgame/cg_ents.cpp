@@ -401,68 +401,6 @@ uint32_t CG_GetEntityEyePosition(uint32_t out, uint32_t handle, uint32_t tag_nam
     return 1;
 }
 
-// a tracer local entity (type 2) for a shot from start (ecx) to end (eax): it starts a random 0..32 ms from now at
-// start, minus the time it takes to cover the distance from the end pulled back by cg_tracerLength (0x94ca78) at
-// cg_tracerSpeed (0x94a330) units a second, and moves along the shot at that speed; weapons of kind 3 or 4 (def
-// +0xa8) get flag 0x20. The argument slot keeps the last distance, as the game leaves it.
-void CG_SpawnTracer(uint32_t end, uint32_t start, uint32_t weapon) {
-    const uint32_t entry = t_ctx->esp;
-    StackDepth frame_depth(0x30);  // locals, ebx, esi, edi
-    const float sx = at<float>(start, 0), sy = at<float>(start, 4), sz = at<float>(start, 8);
-    const float ex = at<float>(end, 0), ey = at<float>(end, 4), ez = at<float>(end, 8);
-    float dz = ez - sz;
-    float dx = ex - sx;
-    float dy = ey - sy;
-    const uint32_t def = title_global<uint32_t>(title_global<uint32_t>(0x0095F4D8) + weapon * 4);
-    float sq = dz * dz;
-    const float yy = dy * dy;
-    sq = sq + yy;
-    const float xx = dx * dx;
-    sq = sq + xx;
-    at<float>(entry, 4) = sq;
-    const float length = CrtSqrt(double(sq));
-    at<float>(entry, 4) = length;
-    if (!(double(length) == double(g(0x0083EAFC)))) {  // 0
-        const float inv = g(0x0083EB20) / length;
-        dx = inv * dx;
-        dy = inv * dy;
-        dz = inv * dz;
-    }
-    const float back = 0.0f - g(0x0094CA78);
-    float px = back * dx;
-    px = px + ex;
-    px = px - sx;
-    float pz = back * dz;
-    pz = pz + ez;
-    float py = back * dy;
-    pz = pz - sz;
-    py = py + ey;
-    py = py - sy;
-    double d = X87(double(pz) * double(pz));
-    d = X87(d + X87(double(py) * double(py)));
-    d = X87(d + X87(double(px) * double(px)));
-    const float dist = CrtSqrt(d);
-    at<float>(entry, 4) = dist;
-    const uint32_t le = Call(0x002795D0, {});  // CG_AllocLocalEntity
-    at<int16_t>(le, 8) = 2;
-    const int32_t r = int32_t(Call(0x001EFCC0, {}));  // rand
-    double travel = X87(double(dist) * double(g(0x0083EC74)));  // -1000
-    const int32_t start_time = Wrap(uint32_t(r % 0x21) + title_global<uint32_t>(kTime));
-    travel = X87(travel / double(g(0x0094A330)));
-    x87_push(*t_ctx, travel);
-    const uint32_t ms = Call(0x001F0BF4, {});  // _ftol
-    at<uint32_t>(le, 0x0C) = uint32_t(start_time) - ms;
-    if (def != 0 && (at<uint32_t>(def, 0xA8) == 3 || at<uint32_t>(def, 0xA8) == 4)) at<int16_t>(le, 0x0A) = 0x20;
-    at<float>(le, 0x1C) = sx;
-    at<float>(le, 0x20) = sy;
-    at<float>(le, 0x24) = sz;
-    at<int32_t>(le, 0x14) = start_time;
-    at<uint32_t>(le, 0x10) = 2;
-    at<float>(le, 0x28) = g(0x0094A330) * dx;
-    at<float>(le, 0x2C) = g(0x0094A330) * dy;
-    at<float>(le, 0x30) = g(0x0094A330) * dz;
-}
-
 namespace {
 }  // namespace
 
@@ -614,11 +552,6 @@ DECOMP_FUNC(0027C4F0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the end in eax, the start in ecx; the weapon on the stack
-DECOMP_FUNC(0027A000) {
-    decomp::CG_SpawnTracer(ctx.eax, ctx.ecx, decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
 
 // yaw in eax, pitch in ecx, the damage on the stack (its slot reused by the game)
 DECOMP_FUNC(0027EB80) {
@@ -650,17 +583,6 @@ float TracerChance(uint32_t weapon) {
     float chance = g(0x0094A8E0);
     if (def != 0 && (at<uint32_t>(def, 0xA8) == 3 || at<uint32_t>(def, 0xA8) == 4)) chance = g(0x0083ED28);
     return chance;
-}
-
-// a tracer from start to end, with that chance in 32 (rand() & 31 below chance * 32); CG_SpawnTracer(eax end... as
-// the game passes them: eax the second argument, ecx the first; weapon)
-void CG_MaybeSpawnTracer(uint32_t weapon, uint32_t a, uint32_t b) {
-    const float chance = TracerChance(weapon);
-    title_global<float>(t_ctx->esp) = chance;
-    const uint32_t r = Call(0x001EFCC0, {}) & 0x1F;  // rand()
-    const float limit = chance * g(0x0083EEAC);
-    if (limit > float(int32_t(r)))
-        CallRegs(0x0027A000, {{&X86Context::eax, b}, {&X86Context::ecx, a}, {&X86Context::esi, weapon}}, {weapon});
 }
 
 // a bullet's tracer (with the weapon's tracer chance in 100) from the shooter's eye or tag position to end, and its
@@ -697,16 +619,6 @@ void CG_BulletTracerAndWhizBy(uint32_t tag, uint32_t shooter, uint32_t end, uint
 // the weapon in eax, the player's own in ecx, the cent in esi
 DECOMP_FUNC(00288DC0) {
     decomp::CG_PlayWeaponFireSound(ctx.eax, ctx.ecx, ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the weapon in esi; two points on the stack
-DECOMP_FUNC(0027AB40) {
-    const uint32_t entry = ctx.esp;
-    const uint32_t a = decomp::Arg(ctx, 0), b = decomp::Arg(ctx, 1);
-    ctx.esp = entry - 4;
-    decomp::CG_MaybeSpawnTracer(ctx.esi, a, b);
-    ctx.esp = entry;
     decomp::ReturnCdecl(ctx);
 }
 

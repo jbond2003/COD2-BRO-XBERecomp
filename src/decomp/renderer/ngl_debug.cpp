@@ -12,13 +12,6 @@
 // code is rebuilt from the game's own code.
 namespace decomp {
 
-// a debug triangle (three corners of four words) from its corners: a at +0, b at +0x10, c at +0x20, copied word by
-// word in that order
-void DebugDraw_MakeTriangle(uint32_t out, uint32_t a, uint32_t b, uint32_t c) {
-    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(out, i) = at<uint32_t>(a, i);
-    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(out, 0x10 + i) = at<uint32_t>(b, i);
-    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(out, 0x20 + i) = at<uint32_t>(c, i);
-}
 namespace {
 constexpr uint32_t kAlloc = 0x00093950;  // the ngl heap's allocation (size, align, flags)
 constexpr uint32_t kFree = 0x000939B0;   // and its free
@@ -73,7 +66,6 @@ constexpr uint32_t kMemset = 0x002971A0;  // Com_Memset
 // DebugDraw_MakeTriangle (out, a; edx b, ecx c; ret 8): eax out, ecx c's last word, edx its third
 DECOMP_FUNC(00027D60) {
     const uint32_t out = decomp::Arg(ctx, 0), c = ctx.ecx;
-    decomp::DebugDraw_MakeTriangle(out, decomp::Arg(ctx, 1), ctx.edx, c);
     ctx.eax = out, ctx.edx = decomp::at<uint32_t>(c, 8), ctx.ecx = decomp::at<uint32_t>(c, 0xC);
     ctx.esp += 4 + 8;
 }
@@ -88,35 +80,6 @@ DECOMP_FUNC(00028160) {
 DECOMP_FUNC(000282B0) {
     ctx.eax = decomp::DebugDraw_QueueTriangle(ctx.eax, decomp::Arg(ctx, 0));
     ctx.esp += 4 + 4;
-}
-
-// DebugDraw_AddTriangleIfEnabled (a, c; edx b; cdecl): with debug drawing on (0x95f688) the triangle made and put on
-// the triangle queue (0x97a8b0); eax the record
-DECOMP_FUNC(0024F790) {
-    if (decomp::title_global<uint8_t>(0x0095F688)) {
-        const uint32_t a = decomp::Arg(ctx, 0), c = decomp::Arg(ctx, 1);  // read before the array moves esp
-        decomp::GuestArray<uint32_t, 12> tri({});
-        decomp::DebugDraw_MakeTriangle(tri.addr(), a, ctx.edx, c);
-        ctx.eax = decomp::DebugDraw_QueueTriangle(0x0097A8B0, tri.addr());
-    } else {
-        ctx.eax &= 0xFFFFFF00u;  // al the flag read, 0
-    }
-    decomp::ReturnCdecl(ctx);
-}
-
-// DebugDraw_AddLineIfEnabled (ecx a, eax b, xmm0 the float between; cdecl): with debug drawing on the line put on
-// the line queue (0x984ce0); eax the record, xmm0 b's last word
-DECOMP_FUNC(0024F7D0) {
-    if (decomp::title_global<uint8_t>(0x0095F688)) {
-        decomp::GuestArray<uint32_t, 9> line({});
-        const uint32_t a = ctx.ecx, b = ctx.eax;
-        for (uint32_t i = 0; i < 4; i++) decomp::at<uint32_t>(line.addr(), i * 4) = decomp::at<uint32_t>(a, i * 4);
-        decomp::at<uint32_t>(line.addr(), 0x10) = ctx.xmm[0].u[0];
-        for (uint32_t i = 0; i < 4; i++) decomp::at<uint32_t>(line.addr(), 0x14 + i * 4) = decomp::at<uint32_t>(b, i * 4);
-        ctx.xmm[0].u[0] = decomp::at<uint32_t>(b, 0xC), ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
-        ctx.eax = decomp::DebugDraw_QueueLine(0x00984CE0, line.addr());
-    }
-    decomp::ReturnCdecl(ctx);
 }
 
 // ---- from ngl_debugbox.cpp ----

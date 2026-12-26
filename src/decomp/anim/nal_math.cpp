@@ -87,7 +87,6 @@ void AnimQuatPos_ToMatrix(uint32_t out, uint32_t src) {
 }
 
 
-
 // Mat44_MultiplyInPlace: m (ecx; four rows of 4 floats, the last the translation) times b (second argument): each
 // row of m becomes x * b0 + y * b1 + z * b2 (the last also + b3), written back to m and copied to out (first
 // argument); xmm0..xmm6 as the game leaves them
@@ -248,124 +247,6 @@ void Quat_Slerp(uint32_t out, uint32_t qa, uint32_t qb, float t) {
     for (int r = 0; r < 8; r++) x[r].ToReg(r);
 }
 
-// Quat_FromAxis3 (cdecl): out (aligned) the quaternion of the rotation matrix m (three aligned rows), from its
-// trace past [0x0083efb8] or else its largest diagonal element: the root of 1 plus that sum (x87), the
-// differences and sums of the off-diagonal pairs scaled by [0x0083eb24] over the root; xmm0-xmm5 as the game
-// leaves them
-void Quat_FromAxis3(uint32_t out, uint32_t m) {
-    V4 x[6];
-    for (int r = 0; r < 6; r++) x[r] = V4::Reg(r);
-    auto ss = [&](int d, char op, float s) {
-        const float a = x[d].f(0);
-        const float r = op == '+' ? a + s : a - s;
-        x[d].u[0] = Bits(r);
-    };
-    auto root = [&](float v) {
-        const double sq = X87(std::sqrt(double(v)));
-        return float(X87(double(g(0x0083EB24)) / sq));
-    };
-    const float one = g(0x0083EB20);
-    x[2] = Scalar(at<float>(m, 0x28));
-    x[1] = Scalar(at<float>(m, 0x14));
-    x[0] = Scalar(at<float>(m, 0x00));
-    x[3] = x[2];
-    ss(3, '+', x[1].f(0));
-    ss(3, '+', x[0].f(0));
-    // comiss/jb: a NaN takes the diagonal branches
-    const float trace = x[3].f(0), bound = g(0x0083EFB8);
-    const bool by_trace = !(trace < bound) && trace == trace && bound == bound;
-    if (by_trace) {
-        ss(3, '+', one);
-        const float r = root(x[3].f(0));
-        x[1] = V4::Load(m);
-        x[4] = V4::Load(m + 0x10);
-        x[0] = Shufps(x[1], x[1], 0x55);
-        x[2] = x[0];
-        x[5] = Shufps(x[1], x[1], 0xAA);
-        x[0] = Subps(x[4], x[2]);
-        x[2] = V4::Load(m + 0x20);
-        x[1] = Subps(x[5], x[2]);
-        x[5] = Shufps(x[4], x[4], 0xAA);
-        x[2] = Subps(x[2], x[5]);
-        x[3] = Shufps(x[3], x[3], 0x00);
-        x[2] = Shufps(x[2], x[1], 0x01);
-        x[0] = Shufps(x[0], x[3], 0x00);
-        x[2] = Shufps(x[2], x[0], 0x88);
-        x[4] = Scalar(r);
-        x[4] = Shufps(x[4], x[4], 0x00);
-        x[2] = Mulps(x[2], x[4]);
-        x[2].Store(out);
-        for (int i = 0; i < 6; i++) x[i].ToReg(i);
-        return;
-    }
-    if (x[1].f(0) > x[0].f(0) && x[1].f(0) > x[2].f(0)) {
-        ss(1, '-', x[0].f(0));
-        ss(1, '-', x[2].f(0));
-        ss(1, '+', one);
-        const float r = root(x[1].f(0));
-        x[3] = V4::Load(m);
-        x[2] = V4::Load(m + 0x20);
-        x[0] = Shufps(x[3], x[3], 0xAA);
-        x[4] = x[0];
-        x[0] = V4::Load(m + 0x10);
-        x[5] = Shufps(x[0], x[0], 0xAA);
-        x[4] = Subps(x[4], x[2]);
-        x[2] = Addps(x[2], x[5]);
-        x[5] = Shufps(x[3], x[3], 0x55);
-        x[0] = Addps(x[0], x[5]);
-        x[2] = Shufps(x[2], x[4], 0x01);
-        x[1] = Shufps(x[1], x[1], 0x00);
-        x[3] = Scalar(r);
-    } else if (!(x[1].f(0) > x[0].f(0)) && x[0].f(0) > x[2].f(0)) {
-        ss(0, '-', x[1].f(0));
-        ss(0, '-', x[2].f(0));
-        ss(0, '+', one);
-        const float r = root(x[0].f(0));
-        x[1] = V4::Load(m + 0x10);
-        x[2] = V4::Load(m + 0x20);
-        x[3] = Shufps(x[1], x[1], 0xAA);
-        x[4] = Subps(x[2], x[3]);
-        x[3] = V4::Load(m);
-        x[5] = Shufps(x[3], x[3], 0xAA);
-        x[2] = Addps(x[2], x[5]);
-        x[5] = Shufps(x[3], x[3], 0x55);
-        x[1] = Addps(x[1], x[5]);
-        x[2] = Shufps(x[2], x[4], 0x10);
-        x[0] = Shufps(x[0], x[0], 0x00);
-        x[3] = Scalar(r);
-    } else {
-        ss(2, '-', x[0].f(0));
-        ss(2, '-', x[1].f(0));
-        ss(2, '+', one);
-        x[0] = x[2];
-        const float r = root(x[0].f(0));
-        x[1] = V4::Load(m);
-        x[4] = V4::Load(m + 0x10);
-        x[3] = V4::Load(m + 0x20);
-        x[2] = Shufps(x[1], x[1], 0x55);
-        x[5] = Subps(x[4], x[2]);
-        x[2] = Shufps(x[4], x[4], 0xAA);
-        x[4] = Addps(x[3], x[2]);
-        x[2] = Shufps(x[1], x[1], 0xAA);
-        x[3] = Addps(x[3], x[2]);
-        x[0] = Shufps(x[0], x[0], 0x00);
-        x[3] = Shufps(x[3], x[4], 0x10);
-        x[0] = Shufps(x[0], x[5], 0x00);
-        x[3] = Shufps(x[3], x[0], 0x88);
-        x[1] = Scalar(r);
-        x[1] = Shufps(x[1], x[1], 0x00);
-        x[3] = Mulps(x[3], x[1]);
-        x[3].Store(out);
-        for (int i = 0; i < 6; i++) x[i].ToReg(i);
-        return;
-    }
-    x[0] = Shufps(x[0], x[1], 0x00);
-    x[3] = Shufps(x[3], x[3], 0x00);
-    x[0] = Shufps(x[0], x[2], 0x88);
-    x[0] = Mulps(x[0], x[3]);
-    x[0].Store(out);
-    for (int i = 0; i < 6; i++) x[i].ToReg(i);
-}
 }  // namespace
 
 // the matrix in ecx, the quaternion popped by the callee
@@ -409,13 +290,6 @@ DECOMP_FUNC(0001C3B0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// out and the matrix on the stack (cdecl); eax out
-DECOMP_FUNC(000262A0) {
-    decomp::Quat_FromAxis3(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    ctx.eax = decomp::Arg(ctx, 0);
-    decomp::ReturnCdecl(ctx);
-}
-
 // ---- from nal_math.cpp ----
 // The NAL animation library's math: 4x4 matrices from rows, rigid inverses and the quaternion+translation transforms.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
@@ -429,40 +303,6 @@ void Mat44_FromRows(uint32_t m, uint32_t r0, uint32_t r1, uint32_t r2, uint32_t 
         for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(m, r * 16 + i) = at<uint32_t>(rows[r], i);
 }
 
-// Mat44_InverseRigid: the inverse of a rigid matrix (ecx: rotation rows, translation at +0x30) into out: the
-// rotation transposed and the translation turned back and negated, the last column (0, 0, 0, 1); xmm0..xmm6 as
-// the game leaves them
-void Mat44_InverseRigid(uint32_t m, uint32_t out) {
-    float r[12];
-    for (uint32_t i = 0; i < 12; i++) r[i] = at<float>(m, (i / 3) * 0x10 + (i % 3) * 4);
-    const float tx = at<float>(m, 0x30);
-    const float ty = at<float>(m, 0x34);
-    const float tz = at<float>(m, 0x38);
-    float w[3];
-    float s1 = 0, s2 = 0, s3 = 0;
-    for (int k = 0; k < 3; k++) {
-        // row k of the transposed rotation is column k: r[k], r[3 + k], r[6 + k]
-        s1 = tz * r[k * 3 + 2];
-        s3 = ty * r[k * 3 + 1];
-        s1 = s1 + s3;
-        s2 = tx * r[k * 3 + 0];
-        s1 = s1 + s2;
-        w[k] = 0.0f - s1;
-    }
-    const uint32_t one = title_global<uint32_t>(0x0083EB20);
-    for (uint32_t k = 0; k < 3; k++) {
-        for (uint32_t j = 0; j < 3; j++) at<float>(out, k * 0x10 + j * 4) = r[j * 3 + k];
-        at<uint32_t>(out, k * 0x10 + 0x0C) = 0;
-    }
-    for (uint32_t k = 0; k < 3; k++) at<float>(out, 0x30 + k * 4) = w[k];
-    at<uint32_t>(out, 0x3C) = one;
-    auto set = [](int reg, float v) {
-        for (int i = 0; i < 4; i++) t_ctx->xmm[reg].u[i] = 0;
-        t_ctx->xmm[reg].u[0] = Bits(v);
-    };
-    set(0, w[2]), set(1, s1), set(2, s2), set(3, s3), set(4, r[6]), set(5, r[7]), set(6, r[8]);
-}
-
 }  // namespace
 
 // out in ecx, the four rows popped by the callee; out in eax
@@ -473,14 +313,4 @@ DECOMP_FUNC(000260D0) {
     ctx.ecx = decomp::at<uint32_t>(m, 0x3C);
     ctx.edx = decomp::at<uint32_t>(m, 0x38);
     ctx.esp += 4 + 0x10;
-}
-
-// the matrix in ecx, out popped by the callee; out in eax
-DECOMP_FUNC(00086AE0) {
-    const uint32_t out = decomp::Arg(ctx, 0);
-    decomp::Mat44_InverseRigid(ctx.ecx, out);
-    ctx.eax = out;
-    ctx.ecx = out + 0x30;
-    ctx.edx = decomp::at<uint32_t>(out, 0x3C);
-    ctx.esp += 8;
 }

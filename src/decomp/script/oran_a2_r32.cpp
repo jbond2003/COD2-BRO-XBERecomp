@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -1581,14 +1582,14 @@ void BroLvl_oran_PlaneStrafeImpacts(X86Context& c) {
     LoadSS(c, 3, R32(0x7FA3E8u));  // 0047C53B movss xmm3, dword ptr [0x007FA3E8]
     LoadSS(c, 2, R32(c.esp + 0x68u));  // 0047C543 movss xmm2, dword ptr [esp+0x68]
     LoadSS(c, 0, R32(c.esp + 0x64u));  // 0047C549 movss xmm0, dword ptr [esp+0x64]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[3].f[0];  // 0047C54F mulss xmm1, xmm3
-    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[3].f[0];  // 0047C553 mulss xmm2, xmm3
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[3].f[0];  // 0047C557 mulss xmm0, xmm3
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[3].f[0]);  // 0047C54F mulss xmm1, xmm3
+    c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], c.xmm[3].f[0]);  // 0047C553 mulss xmm2, xmm3
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[3].f[0]);  // 0047C557 mulss xmm0, xmm3
     LoadSS(c, 3, R32(c.esp + 0x54u));  // 0047C55B movss xmm3, dword ptr [esp+0x54]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x4Cu);  // 0047C561 addss xmm0, [esp+0x4C]
-    c.xmm[3].f[0] = c.xmm[3].f[0] + c.xmm[1].f[0];  // 0047C567 addss xmm3, xmm1
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x4Cu));  // 0047C561 addss xmm0, [esp+0x4C]
+    c.xmm[3].f[0] = AddSS(c.xmm[3].f[0], c.xmm[1].f[0]);  // 0047C567 addss xmm3, xmm1
     LoadSS(c, 1, R32(c.esp + 0x50u));  // 0047C56B movss xmm1, dword ptr [esp+0x50]
-    c.xmm[1].f[0] = c.xmm[1].f[0] + c.xmm[2].f[0];  // 0047C571 addss xmm1, xmm2
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], c.xmm[2].f[0]);  // 0047C571 addss xmm1, xmm2
     W32(c.esp + 0x74u, c.xmm[1].u[0]);  // 0047C575 movss [esp+0x74], xmm1
     c.ecx = R32(c.esp + 0x74u);  // 0047C57B mov ecx, [esp+0x74]
     W32(c.esp + 0x70u, c.xmm[0].u[0]);  // 0047C57F movss [esp+0x70], xmm0
@@ -1678,16 +1679,16 @@ void BroLvl_oran_PlaneStrafeImpacts(X86Context& c) {
     LoadSS(c, 0, R32(c.esp + 0x84u));  // 0047C71A movss xmm0, dword ptr [esp+0x84]
     W32(c.esp + 0x88u, c.eax);  // 0047C723 mov [esp+0x88], eax
     LoadSS(c, 2, R32(c.esp + 0x88u));  // 0047C72A movss xmm2, dword ptr [esp+0x88]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[3].f[0];  // 0047C733 mulss xmm1, xmm3
-    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[3].f[0];  // 0047C737 mulss xmm2, xmm3
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[3].f[0];  // 0047C73B mulss xmm0, xmm3
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[3].f[0]);  // 0047C733 mulss xmm1, xmm3
+    c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], c.xmm[3].f[0]);  // 0047C737 mulss xmm2, xmm3
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[3].f[0]);  // 0047C73B mulss xmm0, xmm3
     LoadSS(c, 3, R32(c.esp + 0x68u));  // 0047C73F movss xmm3, dword ptr [esp+0x68]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x60u);  // 0047C745 addss xmm0, [esp+0x60]
-    c.xmm[3].f[0] = c.xmm[3].f[0] + c.xmm[1].f[0];  // 0047C74B addss xmm3, xmm1
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x60u));  // 0047C745 addss xmm0, [esp+0x60]
+    c.xmm[3].f[0] = AddSS(c.xmm[3].f[0], c.xmm[1].f[0]);  // 0047C74B addss xmm3, xmm1
     LoadSS(c, 1, R32(c.esp + 0x64u));  // 0047C74F movss xmm1, dword ptr [esp+0x64]
     W32(c.esp + 0x8Cu, c.xmm[3].u[0]);  // 0047C755 movss [esp+0x8C], xmm3
     c.ecx = R32(c.esp + 0x8Cu);  // 0047C75E mov ecx, [esp+0x8C]
-    c.xmm[1].f[0] = c.xmm[1].f[0] + c.xmm[2].f[0];  // 0047C765 addss xmm1, xmm2
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], c.xmm[2].f[0]);  // 0047C765 addss xmm1, xmm2
     W32(c.esp + 0x84u, c.xmm[0].u[0]);  // 0047C769 movss [esp+0x84], xmm0
     c.edx = R32(c.esp + 0x84u);  // 0047C772 mov edx, [esp+0x84]
     W32(c.esp + 0x88u, c.xmm[1].u[0]);  // 0047C779 movss [esp+0x88], xmm1

@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -405,7 +406,7 @@ void BroLvl_kasserine_pass_Wait_500000(X86Context& c) {
     Push(c, c.edi);  // 00500019 push edi
     Push(c, 0x3F800000u);  // 0050001A push 0x3F800000
     CallAt(c, R32(0x922230u), 0x00500025);  // 0050001F call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83EB24u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 00500025 fadd [0x0083EB24]
+    { uint32_t ea = (uint32_t)(0x83EB24u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00500025 fadd [0x0083EB24]
     FstpF(c, c.esp);  // 0050002B fstp [esp]
     CallAt(c, 0x0011E4F0, 0x00500033);  // 0050002E call 0x0011E4F0
     c.eax = R32(0x922EC0u);  // 00500033 mov eax, [0x00922EC0]

@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -2136,7 +2137,7 @@ void BroLvl_omaha_beach_LciBeachedFallguys_WaitOnObjectLoop_6A4F40(X86Context& c
     c.ecx = c.esp + 0x5Cu;  // 006A5385 lea ecx, [esp+0x5C]
     W32(c.esp + 0x4Cu, c.eax);  // 006A5389 mov [esp+0x4C], eax
     LoadSS(c, 0, R32(c.esp + 0x4Cu));  // 006A538D movss xmm0, dword ptr [esp+0x4C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EB3Cu);  // 006A5393 addss xmm0, [0x0083EB3C]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EB3Cu));  // 006A5393 addss xmm0, [0x0083EB3C]
     Push(c, c.ecx);  // 006A539B push ecx
     c.edx = c.esp + 0x28u;  // 006A539C lea edx, [esp+0x28]
     Push(c, c.edx);  // 006A53A0 push edx
@@ -2165,10 +2166,10 @@ void BroLvl_omaha_beach_LciBeachedFallguys_WaitOnObjectLoop_6A4F40(X86Context& c
     LoadSS(c, 2, R32(c.esp + 0x40u));  // 006A5400 movss xmm2, dword ptr [esp+0x40]
     W32(c.esp + 0x44u, c.ecx);  // 006A5406 mov [esp+0x44], ecx
     LoadSS(c, 1, R32(c.esp + 0x44u));  // 006A540A movss xmm1, dword ptr [esp+0x44]
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(0x7E5BF0u);  // 006A5410 addss xmm1, [0x007E5BF0]
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(0x7E5BF0u));  // 006A5410 addss xmm1, [0x007E5BF0]
     W32(c.esp + 0x48u, c.edx);  // 006A5418 mov [esp+0x48], edx
     LoadSS(c, 0, R32(c.esp + 0x48u));  // 006A541C movss xmm0, dword ptr [esp+0x48]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EB3Cu);  // 006A5422 addss xmm0, [0x0083EB3C]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EB3Cu));  // 006A5422 addss xmm0, [0x0083EB3C]
     W32(c.esp + 0x58u, c.xmm[2].u[0]);  // 006A542A movss [esp+0x58], xmm2
     W32(c.esp + 0x5Cu, c.xmm[1].u[0]);  // 006A5430 movss [esp+0x5C], xmm1
     W32(c.esp + 0x60u, c.xmm[0].u[0]);  // 006A5436 movss [esp+0x60], xmm0

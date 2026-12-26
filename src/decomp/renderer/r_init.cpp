@@ -32,50 +32,7 @@ uint32_t DeleteIf(uint32_t self, uint32_t flags) {
 // code is rebuilt from the game's own code.
 namespace decomp {
 
-// ResourceManager_Construct: the manager (esi) put on the registry (when it has room for 20), its vtable 0x838300;
-// its three sub-managers (+4, +0x10, +0x1c) made the current texture, mesh and font managers (0x9025f0, 0x902a84,
-// 0x902a80), each keeping the one before; four more lists' heads (+0x28, +0x34, +0x40, +0x4c) pushed onto the lists
-// at 0x909830, 0x909828, 0x90982c and 0x909838; +0x58 and the 0x63 words after it cleared. eax the manager
-uint32_t ResourceManager_Construct(uint32_t self) {
-    at<uint32_t>(self, 0) = 0x00838220;
-    const uint32_t count = title_global<uint32_t>(0x009719F8);
-    if (Wrap(count) < 0x14) {
-        title_global<uint32_t>(count * 4 + 0x009719FC) = self;
-        title_global<uint32_t>(0x009719F8) += 1;
-    }
-    at<uint32_t>(self, 0) = 0x00838300;
-    auto sub = [&](uint32_t off, uint32_t vtable, uint32_t current) {
-        const uint32_t s = self + off;
-        at<uint32_t>(s, 0) = vtable;
-        at<uint8_t>(s, 8) = 0, at<uint8_t>(s, 9) = 1, at<uint8_t>(s, 0xA) = 0;
-        at<uint32_t>(s, 4) = title_global<uint32_t>(current);
-        title_global<uint32_t>(current) = s;
-    };
-    sub(4, 0x0083813C, 0x009025F0);
-    sub(0x10, 0x00838184, 0x00902A84);
-    sub(0x1C, 0x008382B8, 0x00902A80);
-    auto link = [&](uint32_t off, uint32_t vtable, uint32_t head) {
-        const uint32_t s = self + off;
-        at<uint32_t>(s, 0) = vtable;
-        at<uint8_t>(s, 8) = 0, at<uint8_t>(s, 9) = 1, at<uint8_t>(s, 0xA) = 0;
-        at<uint32_t>(s, 4) = title_global<uint32_t>(head);
-        title_global<uint32_t>(head) = s;
-    };
-    link(0x28, 0x0083824C, 0x00909830);
-    link(0x34, 0x00838118, 0x00909828);
-    link(0x40, 0x008382DC, 0x0090982C);
-    link(0x4C, 0x008381A8, 0x00909838);
-    at<uint32_t>(self, 0x58) = 0;
-    for (uint32_t i = 0; i < 0x63; i++) at<uint32_t>(self, 0x5C + i * 4) = 0;
-    return self;
-}
 }  // namespace
-
-// ResourceManager_Construct (esi the manager): eax the manager
-DECOMP_FUNC(0028EC30) {
-    ctx.eax = decomp::ResourceManager_Construct(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from eng_small6.cpp ----
 // Small engine helpers (messages, parsing, keys, client, script, animation and text) in 0x2A0000-0x2F3FFF,

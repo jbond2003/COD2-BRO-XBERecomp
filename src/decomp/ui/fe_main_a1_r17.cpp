@@ -2,6 +2,7 @@
 // the menu items' forwards to their element, and the menus' select and back handlers), drafted by
 // tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the instruction it
 // comes from): the same registers, pushes and return addresses as the game. Named from their vtables and callees.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -108,13 +109,13 @@ void UITextBase_SetOffset(X86Context& c) {
 // UITextBase_MoveBy (000114F0): (ecx the text; dx, dy, dz floats, ret 0xC) each added to the position vector +0x20, +0x24, +0x28
 void UITextBase_MoveBy(X86Context& c) {
     LoadSS(c, 0, R32(c.ecx + 0x20u));  // 000114F0 movss xmm0, dword ptr [ecx+0x20]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x4u);  // 000114F5 addss xmm0, [esp+0x04]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x4u));  // 000114F5 addss xmm0, [esp+0x04]
     W32(c.ecx + 0x20u, c.xmm[0].u[0]);  // 000114FB movss [ecx+0x20], xmm0
     LoadSS(c, 0, R32(c.esp + 0x8u));  // 00011500 movss xmm0, dword ptr [esp+0x08]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.ecx + 0x24u);  // 00011506 addss xmm0, [ecx+0x24]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.ecx + 0x24u));  // 00011506 addss xmm0, [ecx+0x24]
     W32(c.ecx + 0x24u, c.xmm[0].u[0]);  // 0001150B movss [ecx+0x24], xmm0
     LoadSS(c, 0, R32(c.esp + 0xCu));  // 00011510 movss xmm0, dword ptr [esp+0x0C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.ecx + 0x28u);  // 00011516 addss xmm0, [ecx+0x28]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.ecx + 0x28u));  // 00011516 addss xmm0, [ecx+0x28]
     W32(c.ecx + 0x28u, c.xmm[0].u[0]);  // 0001151B movss [ecx+0x28], xmm0
     return Ret(c, 0xC);  // 00011520 ret 0x0C
 }

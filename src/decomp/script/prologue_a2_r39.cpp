@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -448,7 +449,7 @@ void BroLvl_prologue_ScrIface_Jump9E8_ScriptKeyTable_Find_script_origin(X86Conte
         c.edx = 0x64u;  // 004247B6 mov edx, 0x64
         c.edx = c.edx - c.ecx;  // 004247BB sub edx, ecx
         c.xmm[0].f[0] = float(int32_t(c.edx));  // 004247BD cvtsi2ss xmm0, edx
-        c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB24u);  // 004247C1 mulss xmm0, [0x0083EB24]
+        c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EB24u));  // 004247C1 mulss xmm0, [0x0083EB24]
         c.eax = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 004247C9 cvttss2si eax, xmm0
         LoadSS(c, 0, R32(0x7F5CE0u));  // 004247CD movss xmm0, dword ptr [0x007F5CE0]
         W32(c.esp + 0x40u, c.eax);  // 004247D5 mov [esp+0x40], eax

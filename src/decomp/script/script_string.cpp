@@ -21,39 +21,8 @@ namespace {
 
 using namespace decomp::regs;
 
-// SL_AddRefIndex (002A86A0): the script string slot eax (0..1023, an error otherwise) of 0x964CE0 given a reference
-// (0x11D600) (in: EAX)
-void SL_AddRefIndex(X86Context& c) {
-    if (int32_t(c.eax) >= 0) {
-        if (int32_t(c.eax) < int32_t(0x400u)) goto loc_002A86BB;
-    }
-    Push(c, c.eax);
-    Push(c, 0x832D34u);
-    Push(c, 0x1u);
-    CallAt(c, 0x002938F0, 0x002A86B8);
-    c.esp = c.esp + 0xCu;
-loc_002A86BB:
-    c.eax = c.eax * 4 + 0x964CE0u;
-    Push(c, c.eax);
-    CallAt(c, 0x0011D600, 0x002A86C8);
-    return Ret(c);
-}
-
-// SL_ConvertToString (002B8370): the text of script string eax (0x964CE0, +6), 0 when empty (in: EAX)
-void SL_ConvertToString(X86Context& c) {
-    c.eax = R32(c.eax * 4 + 0x964CE0u);
-    if (c.eax != 0) {
-        c.eax = c.eax + 0x6u;
-        return Ret(c);
-    }
-    c.eax = 0u;
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002A86A0) { decomp::SL_AddRefIndex(ctx); }
-DECOMP_FUNC(002B8370) { decomp::SL_ConvertToString(ctx); }
-
 // ---- from script_string.cpp ----
 // The game's script strings: a string is a pointer to a shared, counted text (+0 a short the game keeps, +2 its
 // length, +4 its count of owners, the text from +6), freed through script memory (0x2f5e10) when its last owner
@@ -96,14 +65,6 @@ uint32_t ScriptString_SetChar(uint32_t self, uint32_t index, uint32_t c) {
     return rep;
 }
 
-// the first index from `start` of a character in a string (ecx), or -1
-uint32_t ScriptString_FindChar(uint32_t self, uint32_t start, uint32_t c) {
-    const uint32_t rep = at<uint32_t>(self, 0);
-    for (uint32_t i = start; rep != 0 && i < at<uint16_t>(rep, 2); i++)
-        if (B(rep + i + 6) == uint8_t(c)) return i;
-    return 0xFFFFFFFFu;
-}
-
 // whether a key table (ecx: count +0, pairs at +8) holds a key. eax: the index reached, its low byte the answer
 uint32_t ScriptKeyTable_Has(uint32_t table, uint32_t key) {
     const uint32_t n = at<uint32_t>(table, 0);
@@ -114,16 +75,6 @@ uint32_t ScriptKeyTable_Has(uint32_t table, uint32_t key) {
             if (at<uint32_t>(e + i * 8, 0) == key) return (i & ~0xFFu) | 1;
     }
     return i & ~0xFFu;
-}
-
-// a key's value in a key table (ecx): the value's address, or 0
-uint32_t ScriptKeyTable_Find(uint32_t table, uint32_t key) {
-    const uint32_t n = at<uint32_t>(table, 0);
-    if (n == 0) return 0;
-    const uint32_t e = at<uint32_t>(table, 8);
-    for (uint32_t i = 0; i < n; i++)
-        if (at<uint32_t>(e + i * 8, 0) == key) return e + i * 8 + 4;
-    return 0;
 }
 
 // a text's last place in a string (ecx), as an index, or -1
@@ -144,46 +95,6 @@ uint32_t ScriptString_FindLast(uint32_t self, uint32_t text) {
         if (i == int32_t(count)) return uint32_t(at_);
         if (--at_ < 0) return 0xFFFFFFFFu;
     }
-}
-
-// whether a string (cdecl: the string's address) holds the same text as a C string (none: false). eax as the code
-// leaves it, its low byte the answer
-uint32_t ScriptString_Equals(uint32_t self, uint32_t text) {
-    if (text == 0) return t_ctx->eax & ~0xFFu;
-    uint32_t n = 0;
-    while (B(text + n) != 0) n++;
-    const uint32_t rep = at<uint32_t>(self, 0);
-    const uint32_t len = rep != 0 ? at<uint16_t>(rep, 2) : 0;
-    if (len != n || rep == 0) return n & ~0xFFu;
-    uint32_t p = rep + 6;
-    const uint32_t d = text - p;
-    uint8_t c = B(p);
-    while (c != 0) {
-        if (c != B(d + p)) return p & ~0xFFu;
-        c = B(p + 1);
-        p++;
-    }
-    return (p & ~0xFFu) | 1;
-}
-
-// whether two strings (cdecl: their addresses) are the same text: the same length, both with a rep, compared to the
-// end of the first. eax as the code leaves it, its low byte the answer
-uint32_t ScriptString_EqualsString(uint32_t a, uint32_t b) {
-    const uint32_t ra = at<uint32_t>(a, 0);
-    const uint32_t la = ra != 0 ? at<uint16_t>(ra, 2) : 0;
-    const uint32_t rb = at<uint32_t>(b, 0);
-    const uint32_t lb = rb != 0 ? at<uint16_t>(rb, 2) : 0;
-    if (la != lb || ra == 0) return lb & ~0xFFu;
-    uint32_t p = ra + 6;
-    if (rb == 0) return p & ~0xFFu;
-    const uint32_t d = (rb + 6) - p;
-    uint8_t c = B(p);
-    while (c != 0) {
-        if (c != B(d + p)) return p & ~0xFFu;
-        c = B(p + 1);
-        p++;
-    }
-    return (p & ~0xFFu) | 1;
 }
 
 // a script interface function looked up by name through the host's lookup (0x922e70: the name and four out slots,
@@ -232,21 +143,9 @@ DECOMP_FUNC(0011D7A0) {
     ctx.esp += 4 + 8;
 }
 
-// thiscall: the string in ecx, the start and the character (ret 8)
-DECOMP_FUNC(0011D700) {
-    ctx.eax = decomp::ScriptString_FindChar(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    ctx.esp += 4 + 8;
-}
-
 // thiscall: the table in ecx, the key (ret 4)
 DECOMP_FUNC(0011DB40) {
     ctx.eax = decomp::ScriptKeyTable_Has(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
-
-// thiscall: the table in ecx, the key (ret 4)
-DECOMP_FUNC(0011DB70) {
-    ctx.eax = decomp::ScriptKeyTable_Find(ctx.ecx, decomp::Arg(ctx, 0));
     ctx.esp += 4 + 4;
 }
 
@@ -254,18 +153,6 @@ DECOMP_FUNC(0011DB70) {
 DECOMP_FUNC(0011D730) {
     ctx.eax = decomp::ScriptString_FindLast(ctx.ecx, decomp::Arg(ctx, 0));
     ctx.esp += 4 + 4;
-}
-
-// cdecl: the string and the text
-DECOMP_FUNC(0011D7C0) {
-    ctx.eax = decomp::ScriptString_Equals(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
-
-// cdecl: the two strings
-DECOMP_FUNC(0011D820) {
-    ctx.eax = decomp::ScriptString_EqualsString(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
 }
 
 // the name on the stack; cdecl

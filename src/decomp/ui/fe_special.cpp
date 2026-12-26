@@ -329,22 +329,6 @@ uint32_t SpecialConceptMenu_OnLeave(uint32_t menu) {
     return Method_fe_input(menu, 0x88, {0, 1});
 }
 
-// the special concept art shown again: the first item selected at page 1, no picture, the category texts
-// (FE_BonusArtCategoryLabel, the menu in esi) and the picture loaded, the selection restored
-uint32_t SpecialConceptMenu_RestoreSelection(uint32_t menu) {
-    uint32_t eax;
-    {
-        Pushed esi(t_ctx->esi);
-        const uint32_t vtable = at<uint32_t>(menu, 0);
-        at<int16_t>(menu, 0x22) = 0;
-        at<uint32_t>(menu, 0x130) = 1;
-        eax = CallRegs(at<uint32_t>(vtable, 0x88), {{kEcx, menu}, {kEax, vtable}}, {0, 1});
-        at<uint8_t>(menu, 0x40) = 0;
-        eax = HelperEsi(0x0030C070, menu, eax);
-        eax = Helper(0x0031A490, menu);
-    }
-    return CallRegs(kRestoreSelection, {{kEcx, menu}, {kEsi, menu}, {kEax, eax}}, {});
-}
 }  // namespace
 #define FE_HANDLER(addr, call)       \
     DECOMP_FUNC(addr) {              \
@@ -362,11 +346,6 @@ FE_HANDLER(0031A770, SpecialConceptMenu_OnLeft(ctx.ecx, ctx.eax))
 FE_HANDLER(0031A750, SpecialConceptMenu_OnRight(ctx.ecx, ctx.eax))
 FE_HANDLER(00013630, SpecialConceptMenu_OnA(ctx.ecx))
 FE_HANDLER(003122E0, SpecialConceptMenu_OnLeave(ctx.ecx))
-
-DECOMP_FUNC(0031A8C0) {
-    ctx.eax = decomp::SpecialConceptMenu_RestoreSelection(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from fe_menus.cpp ----
 // The front end's menus (pause, loading, options, bonus, profile, special materials and the rest): their destructors,
@@ -406,12 +385,6 @@ uint32_t FrontEndMenu_Dtor(uint32_t menu, uint32_t vtable, uint32_t panel_offset
 }
 }  // namespace
 
-// panel +0x38, child +0x34
-uint32_t SinglePlayerMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00829410, 0x38, false, {{0x34, false}}); }
-
-// panel +0x34, child +0x38
-uint32_t DifficultyMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00828C50, 0x34, false, {{0x38, false}}); }
-
 // panel +0x34
 uint32_t ChapterMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x008299F0, 0x34, false, {}); }
 
@@ -422,29 +395,8 @@ uint32_t SpecialMaterialsMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(men
 uint32_t SpecialConceptMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00829ED8, 0x34, true, {{0x38, true}}); }
 }  // namespace
 
-// the destructors: the menu in eax
-DECOMP_FUNC(000125B0) {
-    ctx.eax = decomp::SinglePlayerMenu_Dtor(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00012EA0) {
-    ctx.eax = decomp::DifficultyMenu_Dtor(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the deleting destructors: the menu in ecx, the flags on the stack (ret 4); they return the menu
-DECOMP_FUNC(00012620) {
-    const uint32_t menu = ctx.ecx;
-    decomp::SinglePlayerMenu_Dtor(menu);
-    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
-    ctx.eax = menu;
-    ctx.esp += 4 + 4;
-}
-
 DECOMP_FUNC(00012F60) {
     const uint32_t menu = ctx.ecx;
-    decomp::DifficultyMenu_Dtor(menu);
     if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
     ctx.eax = menu;
     ctx.esp += 4 + 4;
@@ -516,66 +468,8 @@ constexpr uint32_t X86Context::*kEdi = &X86Context::edi;
 uint32_t Vtable(uint32_t object) { return at<uint32_t>(object, 0); }
 uint32_t Slot(uint32_t object, uint32_t slot) { return at<uint32_t>(Vtable(object), slot); }
 
-// the chapter menu moved right or left: with its intro on (+0x1b0) the intro step (+0x1b4) advances past the given
-// steps; unless at the edge item, the grid moved (move, edi the old item) and on a change the old and new items kept
-// (+0x194, +0x190), the slide flag (+0x1a8) set, the new item's +0x9c value (x87) stored at +0x198 and the menu
-// refreshed. eax the last call's, or the caller's with the intro step or the selection in it
-uint32_t ChapterMenu_Move(uint32_t menu, uint32_t eax, std::initializer_list<uint32_t> steps, int16_t edge,
-                          uint32_t move) {
-    X86Context& ctx = *t_ctx;
-    Pushed esi(ctx.esi);
-    const uint8_t intro = at<uint8_t>(menu, 0x1B0);
-    eax = (eax & ~0xFFu) | intro;
-    if (intro) {
-        eax = at<uint32_t>(menu, 0x1B4);
-        for (uint32_t s : steps) {
-            if (eax == s) {
-                at<uint32_t>(menu, 0x1B4) = ++eax;
-                break;
-            }
-        }
-    }
-    eax = (eax & 0xFFFF0000u) | at<uint16_t>(menu, 0x22);
-    if (int16_t(eax) == edge) return eax;
-    Pushed edi(ctx.edi);
-    const uint32_t old = uint32_t(int32_t(int16_t(eax)));
-    CallRegs(move, {{kEcx, menu}, {kEax, eax}, {kEsi, menu}, {kEdi, old}}, {});
-    const uint32_t now = uint32_t(int32_t(at<int16_t>(menu, 0x22)));
-    if (now == old) return now;
-    at<uint32_t>(menu, 0x190) = now;
-    at<uint32_t>(menu, 0x194) = old;
-    at<uint8_t>(menu, 0x1A8) = 1;
-    const uint32_t item = at<uint32_t>(menu + now * 4, 0x74);
-    CallRegs(Slot(item, 0x9C), {{kEcx, item}, {kEax, item}, {kEdx, Vtable(item)}, {kEsi, menu}, {kEdi, old}}, {});
-    const float value = float(X87_ST(0));
-    x87_pop(ctx);
-    at<float>(menu, 0x198) = value;
-    const uint32_t vt = Vtable(menu);
-    return CallRegs(at<uint32_t>(vt, 0x10), {{kEcx, menu}, {kEax, vt}, {kEsi, menu}, {kEdi, old}}, {});
-}
-
-// right: the intro steps 6, 7, 9 and 11 advance, the last item 13 (UIGridMenu_MoveRight)
-uint32_t ChapterMenu_OnRight(uint32_t menu, uint32_t eax) {
-    return ChapterMenu_Move(menu, eax, {6, 7, 9, 0x0B}, 0x0D, 0x003148B0);
-}
-
-// left: the intro steps 4 and 5 advance, the first item 0 (UIGridMenu_MoveLeft)
-uint32_t ChapterMenu_OnLeft(uint32_t menu, uint32_t eax) {
-    return ChapterMenu_Move(menu, eax, {4, 5}, 0, 0x00314920);
-}
 }  // namespace
 }  // namespace
-
-// the chapter menu's handlers: the menu in ecx, one stack argument not read (ret 4)
-DECOMP_FUNC(0031AE10) {
-    ctx.eax = decomp::ChapterMenu_OnRight(ctx.ecx, ctx.eax);
-    ctx.esp += 4 + 4;
-}
-
-DECOMP_FUNC(0031AE90) {
-    ctx.eax = decomp::ChapterMenu_OnLeft(ctx.ecx, ctx.eax);
-    ctx.esp += 4 + 4;
-}
 
 // ---- from fe_special.cpp ----
 // The chapter menu's hidden unlock, decompiled: a button pressed in the right order on the chapter screen.

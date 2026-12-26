@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -1248,13 +1249,13 @@ loc_004B6B61:
     W32(c.esp + 0x2Cu, c.edx);  // 004B6B79 mov [esp+0x2C], edx
     c.edx = R32(c.eax + 0x8u);  // 004B6B7D mov edx, [eax+0x08]
     LoadSS(c, 2, R32(c.esp + 0x2Cu));  // 004B6B80 movss xmm2, dword ptr [esp+0x2C]
-    c.xmm[2].f[0] = c.xmm[2].f[0] + F(c.esp + 0x94u);  // 004B6B86 addss xmm2, [esp+0x94]
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(c.esp + 0x94u));  // 004B6B86 addss xmm2, [esp+0x94]
     W32(c.esp + 0x30u, c.ecx);  // 004B6B8F mov [esp+0x30], ecx
     LoadSS(c, 1, R32(c.esp + 0x30u));  // 004B6B93 movss xmm1, dword ptr [esp+0x30]
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.esp + 0x98u);  // 004B6B99 addss xmm1, [esp+0x98]
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(c.esp + 0x98u));  // 004B6B99 addss xmm1, [esp+0x98]
     W32(c.esp + 0x34u, c.edx);  // 004B6BA2 mov [esp+0x34], edx
     LoadSS(c, 0, R32(c.esp + 0x34u));  // 004B6BA6 movss xmm0, dword ptr [esp+0x34]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x9Cu);  // 004B6BAC addss xmm0, [esp+0x9C]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x9Cu));  // 004B6BAC addss xmm0, [esp+0x9C]
     W32(c.esp + 0x94u, c.xmm[2].u[0]);  // 004B6BB5 movss [esp+0x94], xmm2
     c.eax = R32(c.esp + 0x94u);  // 004B6BBE mov eax, [esp+0x94]
     W32(c.esp + 0x98u, c.xmm[1].u[0]);  // 004B6BC5 movss [esp+0x98], xmm1

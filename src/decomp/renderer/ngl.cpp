@@ -1,6 +1,7 @@
 // renderer / ngl: decompiled functions of this engine module, gathered from the batches they were done in
 // (each part below keeps its batch's notes). Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine
 // (GPL-2.0-or-later, used here under GPL-3.0); the code is rebuilt from the game's own code.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include <vector>
 #include "decomp/regs.h"
@@ -3462,26 +3463,6 @@ void nglSetQuadBlend(uint32_t quad, uint32_t mode, uint32_t param) {
     at<uint32_t>(quad, 0x5C) = param;
 }
 
-// the next mesh of a mesh file's list (+0x38), and a mesh file's first (+0x138); none for none
-uint32_t nglMeshNext(uint32_t mesh) { return mesh ? at<uint32_t>(mesh, 0x38) : 0; }
-uint32_t nglMeshFileFirstMesh(uint32_t file) { return file ? at<uint32_t>(file, 0x138) : 0; }
-
-// a node put at the head of the current scene's translucent list (+0x308, its link +4); the count (+0x310) raised
-void nglListAddTranslucent(uint32_t node) {
-    at<uint32_t>(node, 4) = at<uint32_t>(title_global<uint32_t>(kScene), 0x308);
-    at<uint32_t>(title_global<uint32_t>(kScene), 0x308) = node;
-    at<uint32_t>(title_global<uint32_t>(kScene), 0x310) += 1;
-}
-
-// the state cache's (ecx) fog enable (+0x8b): when it changes, D3D's fog render state (0x003f8498) is set and its
-// dirty bit (0x2000 of 0x003f8320) raised. Returns whether it changed
-bool nglStateCache_SetFogEnable(uint32_t cache, uint8_t enable) {
-    if (at<uint8_t>(cache, 0x8B) == enable) return false;
-    title_global<uint32_t>(0x003F8320) |= 0x2000;
-    title_global<uint32_t>(0x003F8498) = enable;
-    at<uint8_t>(cache, 0x8B) = enable;
-    return true;
-}
 
 // a material's texture pointer (+0x18) moved by delta when it is set (a loaded material relocated). Returns it
 uint32_t nglMaterial_Relocate(uint32_t material, uint32_t delta) {
@@ -3586,23 +3567,6 @@ uint32_t nglAdvanceShaderTime(uint32_t constants, float dt) {
     const uint32_t bits = title_global<uint32_t>(0x00901E90);
     nglSetSceneTime(bits);
     return bits;
-}
-
-// a palette's red and blue swapped in each of its `count` 4-byte entries
-void nglSwapRedBlue(uint32_t entries, uint32_t count) {
-    for (uint32_t i = 0; i < count; i++) {
-        const uint8_t r = at<uint8_t>(entries, i * 4);
-        at<uint8_t>(entries, i * 4) = at<uint8_t>(entries, i * 4 + 2);
-        at<uint8_t>(entries, i * 4 + 2) = r;
-    }
-}
-
-// the current scene's fog color (+0x3a0, four floats), kept at 0x00901eb0 and copied to `out`. Returns `out`
-uint32_t nglGetSceneFogColor(uint32_t out) {
-    const uint32_t color = title_global<uint32_t>(kScene) + 0x3A0;
-    for (uint32_t i = 0; i < 0x10; i += 4) title_global<uint32_t>(0x00901EB0 + i) = at<uint32_t>(color, i);
-    for (uint32_t i = 0; i < 0x10; i += 4) at<uint32_t>(out, i) = title_global<uint32_t>(0x00901EB0 + i);
-    return out;
 }
 
 // whether a texture is out of date: its frame stamp (+0x2c; for a type 0x10 texture its base's, +0x4c) plus one is
@@ -3726,24 +3690,6 @@ float nglDepthToZValue(float depth) {
     if (0.0f > z) return g(0x0083EAFC);
     if (z > g(0x0083EEE8)) return g(0x0083EEE8);
     return z;
-}
-
-// text measured at a size: formatted into 0x400 bytes of the game's frame (vsprintf 0x1eea95, the arguments after
-// `fmt` at `va`), then by nglGetTextExtent (0x65f00: font, text, width out, height out, x and y scale). Returns its eax
-uint32_t nglMeasureText(uint32_t font, uint32_t w, uint32_t h, uint32_t sx, uint32_t sy, uint32_t fmt, uint32_t va,
-                        bool size_order) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t buf = ctx.esp - 0x400;
-    const uint32_t saved = ctx.esp;
-    ctx.esp = buf;
-    ctx.eax = va, ctx.ecx = fmt, ctx.edx = buf;
-    Call(0x001EEA95, {buf, fmt, va});
-    ctx.esp = buf - 0xC;
-    if (size_order) ctx.eax = w, ctx.ecx = buf, ctx.edx = font;
-    else ctx.eax = font, ctx.ecx = w, ctx.edx = buf;
-    const uint32_t r = Call(0x00065F00, {font, buf, w, h, sx, sy});
-    ctx.esp = saved;
-    return r;
 }
 
 // a light put on the current light set's lists (0x00902e44: eight list heads): a 0x30-byte node from the frame's
@@ -4035,7 +3981,6 @@ DECOMP_FUNC(0006A860) { decomp::ReturnCdecl(ctx); }
 // nothing to do on this build: the renderer's shutdown, the vertex, index and palette buffers' unlocks, the scene
 // update and frame begin, and a shader's per-object hook (ret 4)
 DECOMP_FUNC(00064570) { decomp::ReturnCdecl(ctx); }
-DECOMP_FUNC(00066960) { decomp::ReturnCdecl(ctx); }
 DECOMP_FUNC(00073AD0) { decomp::ReturnCdecl(ctx); }
 DECOMP_FUNC(00080060) { ctx.esp += 4 + 4; }
 
@@ -4127,31 +4072,6 @@ DECOMP_FUNC(0005DE40) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(000674B0) {
-    ctx.eax = decomp::nglMeshNext(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-DECOMP_FUNC(00067470) {
-    ctx.eax = decomp::nglMeshFileFirstMesh(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-// eax the scene, ecx the old head, edx the scene
-DECOMP_FUNC(00046CA0) {
-    const uint32_t node = decomp::Arg(ctx, 0);
-    ctx.ecx = decomp::at<uint32_t>(decomp::title_global<uint32_t>(0x0090259C), 0x308);
-    decomp::nglListAddTranslucent(node);
-    ctx.eax = ctx.edx = decomp::title_global<uint32_t>(0x0090259C);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the cache in ecx, the flag on the stack (ret 4): al the flag, edx the flag widened when it changed
-DECOMP_FUNC(00046D50) {
-    const uint8_t enable = uint8_t(decomp::Arg(ctx, 0));
-    ctx.eax = (ctx.eax & ~0xFFu) | enable;
-    if (decomp::nglStateCache_SetFogEnable(ctx.ecx, enable)) ctx.edx = enable;
-    ctx.esp += 4 + 4;
-}
 
 // (material, delta; ret 8): ecx the material, eax the pointer, edx the delta when it was moved
 DECOMP_FUNC(0004DFB0) {
@@ -4159,12 +4079,6 @@ DECOMP_FUNC(0004DFB0) {
     if (decomp::at<uint32_t>(ctx.ecx, 0x18)) ctx.edx = decomp::Arg(ctx, 1);
     ctx.eax = decomp::nglMaterial_Relocate(ctx.ecx, decomp::Arg(ctx, 1));
     ctx.esp += 4 + 8;
-}
-
-// the vertex buffer in ecx: its D3D buffer (+8)
-DECOMP_FUNC(00066A10) {
-    ctx.eax = decomp::at<uint32_t>(ctx.ecx, 8);
-    decomp::ReturnCdecl(ctx);
 }
 
 // (center, radius; cdecl): al whether in view (eax 0 or 1), ecx the last plane's distance, edx the center's z,
@@ -4197,23 +4111,6 @@ DECOMP_FUNC(0006A280) {  // nglSection3Manager_DeletingDtor
     ctx.eax = decomp::Manager_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), 0x00069CA0, 0x007BDF30);
     ctx.esp += 4 + 4;
 }
-DECOMP_FUNC(00085A10) {  // AnimManager2c9c_DeletingDtor
-    ctx.eax = decomp::Manager_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), 0x00083C60, 0x008381F0);
-    ctx.esp += 4 + 4;
-}
-DECOMP_FUNC(00085A40) {  // AnimManager2ce8_DeletingDtor
-    ctx.eax = decomp::Manager_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), 0x00083CA0, 0x00838160);
-    ctx.esp += 4 + 4;
-}
-DECOMP_FUNC(00085A70) {  // AnimManager2d34_DeletingDtor
-    ctx.eax = decomp::Manager_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), 0x00083C60, 0x008380F4);
-    ctx.esp += 4 + 4;
-}
-DECOMP_FUNC(00085AA0) {  // AnimManager2d80_DeletingDtor
-    ctx.eax = decomp::Manager_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), 0x00083CA0, 0x00838294);
-    ctx.esp += 4 + 4;
-}
-
 // the scene setters ending in nglUpdateMatrices(1): the game jumps there with its argument slot made 1; eax the scene
 DECOMP_FUNC(00061CC0) {  // nglSetAspect (aspect; cdecl)
     const uint32_t aspect = decomp::Arg(ctx, 0);
@@ -4264,35 +4161,6 @@ DECOMP_FUNC(0005E4D0) {
     decomp::nglSetFog(decomp::ArgF(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3));
     ctx.eax = ctx.ecx = ctx.edx = decomp::title_global<uint32_t>(0x0090259C);
     ctx.xmm[0].u[0] = decomp::Arg(ctx, 3), ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
-    decomp::ReturnCdecl(ctx);
-}
-
-// nglAdvanceShaderTime (constants, dt; cdecl): ecx the clock's bits (its pop), eax the scene and xmm0 the clock (as
-// nglSetSceneTime leaves them), edx the last constant
-DECOMP_FUNC(00045640) {
-    const uint32_t constants = decomp::Arg(ctx, 0);
-    const uint32_t bits = decomp::nglAdvanceShaderTime(constants, decomp::ArgF(ctx, 1));
-    ctx.eax = decomp::title_global<uint32_t>(0x0090259C), ctx.ecx = bits, ctx.edx = decomp::at<uint32_t>(constants, 0xC);
-    ctx.xmm[0].u[0] = bits, ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
-    decomp::ReturnCdecl(ctx);
-}
-
-// nglSwapRedBlue (entries, count; cdecl): eax the count (0 when none), ecx the entries, dl the last red
-DECOMP_FUNC(0007B220) {
-    const uint32_t entries = decomp::Arg(ctx, 0), count = decomp::Arg(ctx, 1);
-    decomp::nglSwapRedBlue(entries, count);
-    ctx.eax = count;
-    if (count) {
-        ctx.ecx = entries;
-        ctx.edx = (ctx.edx & ~0xFFu) | decomp::at<uint8_t>(entries, (count - 1) * 4 + 2);
-    }
-    decomp::ReturnCdecl(ctx);
-}
-
-// nglGetSceneFogColor (out; cdecl): eax and edx `out`, ecx the last value
-DECOMP_FUNC(000456F0) {
-    ctx.eax = ctx.edx = decomp::nglGetSceneFogColor(decomp::Arg(ctx, 0));
-    ctx.ecx = decomp::title_global<uint32_t>(0x00901EBC);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -4389,22 +4257,6 @@ DECOMP_FUNC(0006E860) {
     decomp::ReturnCdecl(ctx);
 }
 
-// nglGetTextExtentf (font, width out, height out, fmt, ...; cdecl) at scale 1: eax as nglGetTextExtent leaves it
-DECOMP_FUNC(000662C0) {
-    using decomp::Arg;
-    ctx.eax = decomp::nglMeasureText(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), 0x3F800000, 0x3F800000, Arg(ctx, 3), ctx.esp + 0x14,
-                                     false);
-    decomp::ReturnCdecl(ctx);
-}
-
-// nglGetTextSizef (font, width out, height out, x scale, y scale, fmt, ...; cdecl): eax as nglGetTextExtent leaves it
-DECOMP_FUNC(00066310) {
-    using decomp::Arg;
-    ctx.eax = decomp::nglMeasureText(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4), Arg(ctx, 5), ctx.esp + 0x1C,
-                                     true);
-    decomp::ReturnCdecl(ctx);
-}
-
 // nglLightSetAddLight (type, light, mask; cdecl): eax the node, ecx the mask (the light set when bit 31 is set; 0x30
 // with no node)
 DECOMP_FUNC(0006F580) {
@@ -4495,9 +4347,6 @@ void StateCacheSetter(X86Context& ctx, uint32_t off, uint32_t method, bool byte)
 }
 }  // namespace
 
-// nglStateCache_SetAlphaTestEnable, SetAlphaFunc, SetAlphaRef, SetBlendEnable, SetSrcBlend, SetDestBlend, SetBlendOp
-DECOMP_FUNC(00047DC0) { StateCacheSetter(ctx, 0x50, 0x40300, true); }
-DECOMP_FUNC(00047DF0) { StateCacheSetter(ctx, 0x54, 0x4033C, false); }
 namespace decomp {
 namespace {
 
@@ -4532,31 +4381,6 @@ uint32_t nglArenaAlloc(uint32_t next, uint32_t size, uint32_t align) {
     return p;
 }
 
-// the dynamic vertex buffer's frame end (ecx the buffer): its counts (+0x20..+0x2c) cleared, its half (+0x30)
-// flipped, and the buffer at +0x38 unlocked
-void nglDynamicVB_EndFrame(uint32_t vb) {
-    at<uint32_t>(vb, 0x24) = 0;
-    at<uint32_t>(vb, 0x28) = 0;
-    at<uint32_t>(vb, 0x20) = 0;
-    at<uint32_t>(vb, 0x2C) = 0;
-    at<uint32_t>(vb, 0x30) ^= 1;
-    CallReg(&X86Context::ecx, vb + 0x38, kVertexBufferUnlock, {});
-}
-
-// room for `count` more quads in the quad batch (used 0x00909f48, room 0x00909f34): with no room the current vertex
-// buffer (0x00909f20, by 0x00909f2c) is unlocked, the batch marked full (0x00909f44) and 0 returned; otherwise the
-// count is kept (0x00909f30) and the write pointer (0x00909f3c) returned
-uint32_t nglQuadBatch_Reserve(uint32_t count) {
-    if (int32_t(title_global<uint32_t>(0x00909F48) + count) > title_global<int32_t>(0x00909F34)) {
-        const uint32_t vb = title_global<uint32_t>(0x00909F20 + title_global<uint32_t>(0x00909F2C) * 4);
-        CallReg(&X86Context::ecx, vb, kVertexBufferUnlock, {});
-        title_global<uint32_t>(0x00909F44) = 1;
-        return 0;
-    }
-    title_global<uint32_t>(0x00909F30) = count;
-    return title_global<uint32_t>(0x00909F3C);
-}
-
 // a light's value at a position (its type at +0x28, data at +0x2c): a point light (type 0) evaluated into `out` by
 // nglEvalPointLight (0x6ffc0, cdecl (out, data, position)) and `out` returned; a constant light (type 1) its data;
 // any other 0
@@ -4580,28 +4404,6 @@ static void ArenaAllocWrapper(X86Context& ctx, uint32_t next) {
     decomp::ReturnCdecl(ctx);
 }
 DECOMP_FUNC(0001B930) { ArenaAllocWrapper(ctx, 0x009025A8); }  // nglAllocSceneMemory
-DECOMP_FUNC(00066AD0) { ArenaAllocWrapper(ctx, 0x00903C50); }  // nglAllocFrameGpu
-// nglDynamicVB_EndFrame (ecx the buffer): eax 0, ecx the buffer + 0x38
-DECOMP_FUNC(00066F20) {
-    const uint32_t vb = ctx.ecx;
-    decomp::nglDynamicVB_EndFrame(vb);
-    ctx.eax = 0, ctx.ecx = vb + 0x38;
-    decomp::ReturnCdecl(ctx);
-}
-
-// nglQuadBatch_Reserve (count; cdecl): eax the write pointer or 0; ecx and edx as each path leaves them
-DECOMP_FUNC(0009D200) {
-    const uint32_t count = decomp::Arg(ctx, 0);
-    const uint32_t used = decomp::title_global<uint32_t>(0x00909F48) + count, room = decomp::title_global<uint32_t>(0x00909F34);
-    const uint32_t which = decomp::title_global<uint32_t>(0x00909F2C);
-    ctx.eax = decomp::nglQuadBatch_Reserve(count);
-    if (int32_t(used) > int32_t(room)) {
-        ctx.ecx = decomp::title_global<uint32_t>(0x00909F20 + which * 4), ctx.edx = which;
-    } else {
-        ctx.ecx = used, ctx.edx = room;
-    }
-    decomp::ReturnCdecl(ctx);
-}
 
 // nglEvalLight (out, light, position; cdecl): ecx the light unless a point light was evaluated (then as
 // nglEvalPointLight leaves ecx and edx)
@@ -4623,29 +4425,6 @@ void nglScaleQuadVerts(uint32_t quad, float cx, float cy, float sx, float sy) {
         y = y * sy;
         at<float>(quad, i * 0x14 + 4) = y + cy;
     }
-}
-
-// the mesh being built's (0x00902920) bounding sphere: its center (four words) at +0x20 and radius at +0x30, and
-// the same into each of its sections (+8 the count, +0xc the list of 8-byte entries, the section at +4: center at
-// +0x10, radius at +0x20). Returns the count of sections
-uint32_t nglMeshBuilder_SetBounds(uint32_t sphere, uint32_t radius) {
-    uint32_t mesh = title_global<uint32_t>(0x00902920);
-    for (uint32_t i = 0; i < 0x10; i += 4) at<uint32_t>(mesh, 0x20 + i) = at<uint32_t>(sphere, i);
-    at<uint32_t>(title_global<uint32_t>(0x00902920), 0x30) = radius;
-    uint32_t i = 0;
-    for (; i < at<uint32_t>(title_global<uint32_t>(0x00902920), 8); i++) {
-        mesh = title_global<uint32_t>(0x00902920);
-        const uint32_t section = at<uint32_t>(at<uint32_t>(mesh, 0xC), i * 8 + 4);
-        for (uint32_t k = 0; k < 0x10; k += 4) at<uint32_t>(section, 0x10 + k) = at<uint32_t>(sphere, k);
-        at<uint32_t>(at<uint32_t>(at<uint32_t>(title_global<uint32_t>(0x00902920), 0xC), i * 8 + 4), 0x20) = radius;
-    }
-    return i;
-}
-
-// a vertex buffer (ecx; its D3D buffer at +8) locked (0x3ebb30, stdcall (buffer, 0x20)). Returns the address of
-// byte `offset`
-uint32_t nglLockVertexBuffer(uint32_t vb, uint32_t offset) {
-    return CallLeave(0x003EBB30, {}, {at<uint32_t>(vb, 8), 0x20}) + offset;
 }
 
 // the frame statistics (0x00902b60..0x00902c90) cleared; +4 of them 0xff00
@@ -4685,22 +4464,6 @@ DECOMP_FUNC(0005E040) {
     decomp::ReturnCdecl(ctx);
 }
 
-// nglMeshBuilder_SetBounds (sphere, radius; cdecl): eax the sections' count, ecx the mesh, edx the sphere, xmm0 the
-// radius
-DECOMP_FUNC(00066A40) {
-    const uint32_t sphere = decomp::Arg(ctx, 0), radius = decomp::Arg(ctx, 1);
-    ctx.eax = decomp::nglMeshBuilder_SetBounds(sphere, radius);
-    ctx.ecx = decomp::title_global<uint32_t>(0x00902920), ctx.edx = sphere;
-    Scalar(ctx.xmm[0], radius);
-    decomp::ReturnCdecl(ctx);
-}
-
-// nglLockVertexBuffer (ecx the buffer; offset, flags; ret 8): ecx and edx as the lock leaves them
-DECOMP_FUNC(00066940) {
-    ctx.eax = decomp::nglLockVertexBuffer(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 8;
-}
-
 // nglResetFrameStats: eax, ecx and edx 0
 DECOMP_FUNC(0006BAD0) {
     decomp::nglResetFrameStats();
@@ -4732,17 +4495,6 @@ uint32_t nglSceneAddRenderTarget(uint32_t texture) {
     return node;
 }
 
-// a mesh of a mesh file by its 32-byte key: the file's mesh list (+0x13c, each node's key at its +0, the next at
-// +0xc) searched. Returns the node, 0 when none matches
-uint32_t nglMeshFileFindMesh(uint32_t key, uint32_t file) {
-    for (uint32_t node = at<uint32_t>(file, 0x13C); node; node = at<uint32_t>(node, 0xC)) {
-        const uint32_t k = at<uint32_t>(node, 0);
-        uint32_t i = 0;
-        while (i < 8 && at<uint32_t>(k, i * 4) == at<uint32_t>(key, i * 4)) i++;
-        if (i == 8) return node;
-    }
-    return 0;
-}
 
 // a material's two texture pointers (+0x18, +0x20) moved by a delta, each when not 0
 void nglMaterial_Relocate2(uint32_t material, uint32_t delta) {
@@ -4750,12 +4502,6 @@ void nglMaterial_Relocate2(uint32_t material, uint32_t delta) {
     if (at<uint32_t>(material, 0x20)) at<uint32_t>(material, 0x20) += delta;
 }
 }  // namespace
-
-// nglFindMesh (name; cdecl): eax the mesh
-DECOMP_FUNC(00067450) {
-    ctx.eax = decomp::nglFindMesh(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
 
 // nglSceneAddRenderTarget (texture; cdecl): eax the flags when the texture is no render target, else the node; ecx
 // the texture, or the scene when one was added; edx 8 when the arena gave 0, the old head when one was added
@@ -4774,11 +4520,6 @@ DECOMP_FUNC(0005E3F0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// nglMeshFileFindMesh (key, file; cdecl): eax the node or 0
-DECOMP_FUNC(00067510) {
-    ctx.eax = decomp::nglMeshFileFindMesh(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
 
 // nglMaterial_Relocate2 (material, delta; ret 8): eax the material, ecx its +0x20, edx the delta
 DECOMP_FUNC(0004D0B0) {
@@ -5530,19 +5271,6 @@ void nglListAddQuad(uint32_t quad) {
     }
 }
 
-// nglFindMeshPreferFile: a mesh by its 32-byte name (`key`): first among the file's meshes (+0x138, each +0 its name,
-// +0x38 the next), else from the mesh manager (0x00902a80, its vtable +8 find, thiscall). Returns the mesh
-uint32_t nglFindMeshPreferFile(uint32_t key, uint32_t file) {
-    for (uint32_t m = at<uint32_t>(file, 0x138); m; m = at<uint32_t>(m, 0x38)) {
-        const uint32_t name = at<uint32_t>(m, 0);
-        uint32_t i = 0;
-        while (i < 8 && at<uint32_t>(name, i * 4) == at<uint32_t>(key, i * 4)) i++;
-        if (i == 8) return m;
-    }
-    const uint32_t manager = title_global<uint32_t>(0x00902A80);
-    return CallReg(&X86Context::ecx, manager, at<uint32_t>(at<uint32_t>(manager, 0), 8), {key});
-}
-
 // nglTextureSetPixel: one byte of a swizzled texture (its bits at +0x20) set: x and y spread over the swizzle masks
 // (0x00902b44, 0x00902b48), each kept masked (0x00902b50, 0x00902b54), their sum the byte's offset. The game shifts y
 // in its first argument's slot (`slot`) as it goes
@@ -5566,12 +5294,6 @@ void nglTextureSetPixel(uint32_t texture, uint32_t x, uint32_t y, uint8_t value,
 // nglListAddQuad (quad; cdecl)
 DECOMP_FUNC(0005E270) {
     decomp::nglListAddQuad(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-// nglFindMeshPreferFile (key, file; cdecl): eax the mesh
-DECOMP_FUNC(000674C0) {
-    ctx.eax = decomp::nglFindMeshPreferFile(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -5767,24 +5489,6 @@ uint32_t nglNode_GetWorldInverse(uint32_t node, uint32_t out) {
     return out;
 }
 
-// nglNode_ViewDepth: a node's (ecx) view depth: its position (+0x10's +0x10) through its matrix (+0xc), then the
-// scene's view matrix, the z plus its radius (+0x10's +0x20), on the x87 stack. eax, ecx and edx as the game leaves
-// them
-double nglNode_ViewDepth(uint32_t node, uint32_t& eax, uint32_t& ecx, uint32_t& edx) {
-    const uint32_t m = at<uint32_t>(node, 0xC);
-    const uint32_t p = at<uint32_t>(node, 0x10);
-    const Vec4_ngl_matrix v = Load_ngl_matrix(p + 0x10);
-    Vec4_ngl_matrix w = Add(Load_ngl_matrix(m + 0x30), Mul(Load_ngl_matrix(m), v.v[0]));
-    w = Add(w, Mul(Load_ngl_matrix(m + 0x10), v.v[1]));
-    w = Add(w, Mul(Load_ngl_matrix(m + 0x20), v.v[2]));
-    const uint32_t view = title_global<uint32_t>(kScene) + 0x150;
-    Vec4_ngl_matrix s = Add(Load_ngl_matrix(view + 0x30), Mul(Load_ngl_matrix(view), w.v[0]));
-    s = Add(s, Mul(Load_ngl_matrix(view + 0x10), w.v[1]));
-    s = Add(s, Mul(Load_ngl_matrix(view + 0x20), w.v[2]));
-    eax = at<uint32_t>(view, 0x3C), ecx = p, edx = at<uint32_t>(view, 0x38);
-    return X87(double(s.v[2]) + double(at<float>(p, 0x20)));
-}
-
 // nglVec4ToColor: a colour (ecx, r g b a floats) packed as A8R8G8B8: each 255 at 1 or above, 0 at 0 or below, else
 // times 255 (0x0083eb8c) plus 0.5 through the C library's _ftol
 uint32_t nglVec4ToColor(uint32_t color) {
@@ -5897,13 +5601,6 @@ DECOMP_FUNC(0005F010) {
 DECOMP_FUNC(00073CE0) {
     using decomp::Arg;
     ctx.eax = decomp::nglMatrixTargetScale(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2));
-    decomp::ReturnCdecl(ctx);
-}
-
-// nglNode_ViewDepth (ecx the node): the depth on the x87 stack
-DECOMP_FUNC(00046DF0) {
-    const double depth = decomp::nglNode_ViewDepth(ctx.ecx, ctx.eax, ctx.ecx, ctx.edx);
-    x87_push(ctx, depth);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -6150,11 +5847,6 @@ DECOMP_FUNC(00069B00) {  // nglEmpty_GetName
     ctx.esp += 4 + 4;
 }
 
-// a node (cdecl) on the list its sort key asks for
-DECOMP_FUNC(00046CD0) {
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(00029710) {  // nglPolyVertexWriter_Clone
     decomp::VertexIter_Clone(ctx, 0x00029710, 0x00042C10, 0x0083BE58, 0x0083BE3C);
 }
@@ -6196,16 +5888,8 @@ namespace {
 
 using namespace decomp::regs;
 
-// nglVertexWriter_ClearSlot (002A8CF0)
-void nglVertexWriter_ClearSlot(X86Context& c) {
-    c.eax = R32(c.esp + 0x4u);
-    W32(c.ecx + c.eax * 4 + 0x4u, 0x0u);
-    return Ret(c, 0x4);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002A8CF0) { decomp::nglVertexWriter_ClearSlot(ctx); }
-
 // ---- from tr_text.cpp ----
 // The renderer's text helpers: fonts found by name, text drawn with a shadow, button tokens in a string, the text
 // cursor's tokens, a font file's integer keys and the formatted list text, decompiled.
@@ -6234,123 +5918,8 @@ uint32_t nglListAddTextf(uint32_t args) {
                                at<uint32_t>(args, 0x18)});
 }
 
-// nglGetTextExtent: a text's width and height in a font (+0x28 the glyphs, 0x1c bytes each from the first character
-// +0x38: +8 the left, +0x10 the right, +0x18 the advance; +0x30 the line height), as _ftol'd integers to *width and
-// *height when given. Glyph advances times the character scale add up at the x87's precision (unsigned); a tab is
-// four spaces; a line ends with its last glyph's overhang and takes the largest width; code 1 skips a hex colour
-// (strtol base 16), code 2 a scale (strtod) for both scales, code 3 two (the character and the line's), a line as
-// high as its largest line scale. The cursor, both scales and the width go through the argument slots as the game
-// leaves them. eax as the game's code leaves it
-uint32_t nglGetTextExtent(uint32_t a, uint32_t eax_in) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t font = at<uint32_t>(a, 0);
-    uint32_t p = at<uint32_t>(a, 4);
-    float line_scale = at<float>(a, 0x14), w = 0.0f, maxw = 0.0f, h = 0.0f;
-    uint8_t last = 0;
-    uint32_t eax = (eax_in & ~0xFFu) | at<uint8_t>(p, 0);
-    auto glyph = [&](uint32_t c) { return (c - at<uint32_t>(font, 0x38)) * 0x1C + at<uint32_t>(font, 0x28); };
-    auto overhang = [&] {
-        const uint32_t gl = glyph(last);
-        const int32_t d = Wrap(at<uint32_t>(gl, 0x10) - at<uint32_t>(gl, 0x18) + at<uint32_t>(gl, 8));
-        const float t = float(d) * at<float>(a, 0x10);
-        w = t + w;
-        eax = gl;
-    };
-    auto strtod = [&](uint32_t s) {
-        const uint32_t r = Call(0x001F0EFD, {s, a + 4});
-        const float v = float(ctx.st[ctx.top]);
-        x87_pop(ctx);
-        return std::pair<float, uint32_t>(v, r);
-    };
-    if (at<uint8_t>(p, 0)) {
-        do {
-            const uint8_t c = at<uint8_t>(p, 0);
-            p++;
-            at<uint32_t>(a, 4) = p;
-            eax = c;
-            if (c == 1) {
-                p++;
-                at<uint32_t>(a, 4) = p;
-                eax = Call(0x001F0EE6, {p, a + 4, 0x10});
-                p = at<uint32_t>(a, 4) + 1;
-                at<uint32_t>(a, 4) = p;
-            } else if (c == 2) {
-                p++;
-                at<uint32_t>(a, 4) = p;
-                const float v = strtod(p).first;
-                at<float>(a, 0x10) = v;
-                p = at<uint32_t>(a, 4) + 1;
-                at<uint32_t>(a, 4) = p;
-                at<float>(a, 0x14) = v;
-                eax = Bits(v);
-                if (v > line_scale) line_scale = v;
-            } else if (c == 3) {
-                p++;
-                at<uint32_t>(a, 4) = p;
-                at<float>(a, 0x10) = strtod(p).first;
-                p = at<uint32_t>(a, 4) + 1;
-                at<uint32_t>(a, 4) = p;
-                const auto v2 = strtod(p);
-                eax = v2.second;
-                at<float>(a, 0x14) = v2.first;
-                p = at<uint32_t>(a, 4) + 1;
-                at<uint32_t>(a, 4) = p;
-                if (v2.first > line_scale) line_scale = v2.first;
-            } else if (c == 10) {
-                if (last) overhang();
-                if (w > maxw) maxw = w;
-                const float t = float(Wrap(at<uint32_t>(font, 0x30))) * line_scale;
-                h = t + h;
-                line_scale = at<float>(a, 0x14);
-                w = 0.0f;
-                last = 0;
-            } else {
-                double x;
-                if (c == 9) {
-                    const uint32_t t = at<uint32_t>(at<uint32_t>(font, 0x28) - at<uint32_t>(font, 0x38) * 0x1C, 0x398);
-                    eax = t;
-                    x = X87(double(t) * double(at<float>(a, 0x10)));
-                    x = X87(x * double(g(0x007BD0C8)));
-                    last = 0x20;
-                } else {
-                    const uint32_t t = at<uint32_t>(glyph(c), 0x18);
-                    eax = t;
-                    x = X87(double(t) * double(at<float>(a, 0x10)));
-                    last = c;
-                }
-                w = float(X87(x + double(w)));
-            }
-        } while (at<uint8_t>(p, 0));
-        if (last) overhang();
-    }
-    if (const uint32_t out_w = at<uint32_t>(a, 8)) {
-        const float v = w > maxw ? w : maxw;
-        at<float>(a, 0x14) = v;
-        x87_push(ctx, double(v));
-        eax = Call(kFtol, {});
-        at<uint32_t>(out_w, 0) = eax;
-    }
-    if (const uint32_t out_h = at<uint32_t>(a, 0xC)) {
-        const double t = X87(double(Wrap(at<uint32_t>(font, 0x30))) * double(line_scale));
-        x87_push(ctx, X87(t + double(h)));
-        eax = Call(kFtol, {});
-        at<uint32_t>(out_h, 0) = eax;
-    }
-    return eax;
-}
 }  // namespace
 
-// nglListAddTextf (font, x, y, ..., format, ...; cdecl)
-DECOMP_FUNC(00066490) {
-    ctx.eax = decomp::nglListAddTextf(ctx.esp + 4);
-    decomp::ReturnCdecl(ctx);
-}
-
-// nglGetTextExtent (font, text, width, height, char scale, scale; cdecl): eax as the game leaves it
-DECOMP_FUNC(00065F00) {
-    ctx.eax = decomp::nglGetTextExtent(ctx.esp + 4, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from ngl_skinning.cpp ----
 // The skinning constants of a mesh section (nglSetSkinningConstants): per bone of the section, three rows of a 3x4
@@ -12652,7 +12221,7 @@ void nglBuildTextGlyphs(X86Context& c) {
     Push(c, c.esi);  // 00065B91 push esi
     W32(c.esp + 0x10u, c.xmm[0].u[0]);  // 00065B92 movss [esp+0x10], xmm0
     if (int32_t(ua) < 0) {  // 00065B98 jnl 0x00065BA0
-        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST_a3r11(c, 0); ST_a3r11(c, 0) = x87_prec(c, (d + s)); }  // 00065B9A fadd [0x0083EB2C]
+        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST_a3r11(c, 0); ST_a3r11(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00065B9A fadd [0x0083EB2C]
     }
     c.xmm[0].f[0] = float(int32_t(R32(c.eax + 0x30u)));  // 00065BA0 cvtsi2ss xmm0, [eax+0x30]
     FstpF_a3r11(c, c.esp + 0xCu);  // 00065BA5 fstp [esp+0x0C]
@@ -12763,22 +12332,22 @@ loc_00065CCA:
     LoadSS(c, 0, R32(c.esp + 0x1Cu));  // 00065CCA movss xmm0, dword ptr [esp+0x1C]
     W32(c.esp + 0x34u, c.xmm[0].u[0]);  // 00065CD0 movss [esp+0x34], xmm0
     LoadSS(c, 0, R32(c.esp + 0x20u));  // 00065CD6 movss xmm0, dword ptr [esp+0x20]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x10u);  // 00065CDC mulss xmm0, [esp+0x10]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x38u);  // 00065CE2 addss xmm0, [esp+0x38]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x10u));  // 00065CDC mulss xmm0, [esp+0x10]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x38u));  // 00065CE2 addss xmm0, [esp+0x38]
     W32(c.esp + 0x38u, c.xmm[0].u[0]);  // 00065CE8 movss [esp+0x38], xmm0
     LoadSS(c, 0, R32(c.esp + 0x40u));  // 00065CEE movss xmm0, dword ptr [esp+0x40]
     W32(c.esp + 0x10u, c.xmm[0].u[0]);  // 00065CF4 movss [esp+0x10], xmm0
     goto loc_00065D2A;  // 00065CFA jmp 0x00065D2A
 loc_00065CFC:
     LoadSS(c, 0, R32(c.esp + 0x18u));  // 00065CFC movss xmm0, dword ptr [esp+0x18]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x3Cu);  // 00065D02 mulss xmm0, [esp+0x3C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x7BD0C8u);  // 00065D08 mulss xmm0, [0x007BD0C8]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x3Cu));  // 00065D02 mulss xmm0, [esp+0x3C]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x7BD0C8u));  // 00065D08 mulss xmm0, [0x007BD0C8]
     goto loc_00065D1E;  // 00065D10 jmp 0x00065D1E
 loc_00065D12:
     LoadSS(c, 0, R32(c.esp + 0x18u));  // 00065D12 movss xmm0, dword ptr [esp+0x18]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x3Cu);  // 00065D18 mulss xmm0, [esp+0x3C]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x3Cu));  // 00065D18 mulss xmm0, [esp+0x3C]
 loc_00065D1E:
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x34u);  // 00065D1E addss xmm0, [esp+0x34]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x34u));  // 00065D1E addss xmm0, [esp+0x34]
     W32(c.esp + 0x34u, c.xmm[0].u[0]);  // 00065D24 movss [esp+0x34], xmm0
 loc_00065D2A:
     c.eax = uint32_t(R8(c.ecx));  // 00065D2A movzx eax, byte ptr [ecx]
@@ -12837,13 +12406,13 @@ loc_00065DC0:
     W32(c.esp + 0x24u, c.ecx);  // 00065DD3 mov [esp+0x24], ecx
     { uint32_t ea = (uint32_t)(c.esp + 0x24u); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }  // 00065DD7 fild [esp+0x24]
     if (int32_t(ua) < 0) {  // 00065DDB jnl 0x00065DE3
-        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST_a3r11(c, 0); ST_a3r11(c, 0) = x87_prec(c, (d + s)); }  // 00065DDD fadd [0x0083EB2C]
+        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST_a3r11(c, 0); ST_a3r11(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00065DDD fadd [0x0083EB2C]
     }
-    { uint32_t ea = (uint32_t)(c.esp + 0x3Cu); double s = (double)kernel::G<float>(ea); double d = ST_a3r11(c, 0); ST_a3r11(c, 0) = x87_prec(c, (d * s)); }  // 00065DE3 fmul [esp+0x3C]
+    { uint32_t ea = (uint32_t)(c.esp + 0x3Cu); double s = (double)kernel::G<float>(ea); double d = ST_a3r11(c, 0); ST_a3r11(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00065DE3 fmul [esp+0x3C]
     c.edx = c.edx + 0x60u;  // 00065DE7 add edx, 0x60
     c.ecx = c.edx;  // 00065DEA mov ecx, edx
     c.ecx = c.ecx & 0xFFFFFFFCu;  // 00065DEC and ecx, 0xFFFFFFFC
-    { uint32_t ea = (uint32_t)(c.esp + 0x34u); double s = (double)kernel::G<float>(ea); double d = ST_a3r11(c, 0); ST_a3r11(c, 0) = x87_prec(c, (d + s)); }  // 00065DEF fadd [esp+0x34]
+    { uint32_t ea = (uint32_t)(c.esp + 0x34u); double s = (double)kernel::G<float>(ea); double d = ST_a3r11(c, 0); ST_a3r11(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00065DEF fadd [esp+0x34]
     c.esi = c.esi + 1u;  // 00065DF3 inc esi
     ua = c.ecx; ub = 0x1FFCu;
     FstpF_a3r11(c, c.esp + 0x34u);  // 00065DFA fstp [esp+0x34]

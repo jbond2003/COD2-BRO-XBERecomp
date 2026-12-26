@@ -52,14 +52,6 @@ constexpr uint32_t kDeflateInit2 = 0x00059DF0;        // deflateInit2_(strm, lev
 
 using decomp::Arg;
 
-// inflateInit_: (strm, version, stream_size): inflateInit2_ with a 15-bit window
-DECOMP_FUNC(00058000) {
-    const uint32_t strm = Arg(ctx, 0), version = Arg(ctx, 1), size = Arg(ctx, 2);
-    decomp::CallAt(ctx.esp, decomp::kInflateInit2,
-                   {{&X86Context::eax, size}, {&X86Context::ecx, version}, {&X86Context::edx, strm}},
-                   {strm, 0x0F, version, size});
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from zlib.cpp ----
 // The game's copy of zlib (deflate's bit output and block helpers, inflate's fixed tables, the CRC), decompiled.
@@ -92,23 +84,24 @@ struct Scratch {
 };
 
 
-// a copy the way the game's rep movsd then rep movsb does it: n / 4 words, then n % 4 bytes, forwards
-void CopyWordsThenBytes(uint32_t dst, uint32_t src, uint32_t n) {
-    uint32_t i = 0;
-    for (; i + 4 <= (n & ~3u); i += 4) at<uint32_t>(dst, i) = at<uint32_t>(src, i);
-    for (; i < n; i++) at<uint8_t>(dst, i) = at<uint8_t>(src, i);
+// one run of the window copied out: n bytes from q (at most avail_out, z +0x10) to p; Z_BUF_ERROR (-5) becomes Z_OK
+// once anything is copied; avail_out and total_out (+0x14) counted; the check (blocks +0x38 its function, +0x3c the
+// value) run over them into the stream's adler (+0x30)
+void FlushRun(uint32_t s, uint32_t z, uint32_t& p, uint32_t& q, uint32_t n, uint32_t r_slot) {
+    const uint32_t avail = at<uint32_t>(z, 0x10);
+    if (n > avail) n = avail;
+    if (n != 0 && kernel::R32(r_slot) == 0xFFFFFFFBu) kernel::W32(r_slot, 0);
+    at<uint32_t>(z, 0x10) = avail - n;
+    at<uint32_t>(z, 0x14) += n;
+    if (const uint32_t check = at<uint32_t>(s, 0x38); check != 0) {
+        const uint32_t v = Call(check, {at<uint32_t>(s, 0x3C), q, n});
+        at<uint32_t>(s, 0x3C) = v;
+        at<uint32_t>(z, 0x30) = v;
+    }
+    p += n;
+    q += n;
 }
-
 }  // namespace
-
-// zlib's putShortMSB: the 16-bit value b onto the pending output, high byte first. ecx: the new pending count, edx:
-// the count after the first byte
-Scratch putShortMSB(uint32_t s, uint32_t b) {
-    put_byte(s, uint8_t(b >> 8));
-    const uint32_t edx = at<uint32_t>(s, 0x14);
-    put_byte(s, uint8_t(b));
-    return {s, at<uint32_t>(s, 0x14), edx};
-}
 
 // zlib's bi_flush: whole bytes of the bit buffer onto the pending output (two at 16 bits, one at 8 or more)
 Scratch bi_flush(uint32_t s, uint32_t edx_in) {
@@ -219,15 +212,6 @@ Scratch gen_codes(uint32_t tree, int32_t max_code, uint32_t bl_count, uint32_t e
     return r;
 }
 
-// zlib's crc32: the CRC-32 of len bytes at buf continued from crc; 0 without a buffer
-uint32_t crc32(uint32_t crc, uint32_t buf, uint32_t len) {
-    if (buf == 0) return 0;
-    crc = ~crc;
-    for (; len != 0; len--, buf++)
-        crc = title_global<uint32_t>(kCrcTable + ((at<uint8_t>(buf, 0) ^ crc) & 0xFF) * 4) ^ (crc >> 8);
-    return ~crc;
-}
-
 // zlib's inflate_trees_fixed: the fixed literal and distance tables (9 and 5 bits, 0x008A0C80 and 0x008A1C80)
 uint32_t inflate_trees_fixed(uint32_t bl, uint32_t bd, uint32_t tl, uint32_t td) {
     title_global<uint32_t>(bl) = title_global<uint32_t>(0x008A0C78);
@@ -235,39 +219,6 @@ uint32_t inflate_trees_fixed(uint32_t bl, uint32_t bd, uint32_t tl, uint32_t td)
     title_global<uint32_t>(tl) = 0x008A0C80;
     title_global<uint32_t>(td) = 0x008A1C80;
     return 0;
-}
-
-// zlib's flush_pending: as much of the pending output as fits copied to next_out (the game's rep movsd, then the
-// odd bytes), the stream's counts moved on; pending_out back to the buffer's start once all is out. eax: the deflate
-// state (the stream without anything to copy), ecx: the pending count left (or the buffer's start once empty, or
-// avail_out), edx: the bytes copied. The stream (z_stream): +0x0C next_out, +0x10 avail_out, +0x14 total_out, +0x1C
-// state; the state: +0x10 pending_out
-Scratch flush_pending(uint32_t strm) {
-    const uint32_t avail = at<uint32_t>(strm, 0x10);
-    uint32_t len = at<uint32_t>(at<uint32_t>(strm, 0x1C), 0x14);
-    if (len > avail) len = avail;
-    if (len == 0) return {strm, avail, 0};
-    const uint32_t src = at<uint32_t>(at<uint32_t>(strm, 0x1C), 0x10);
-    const uint32_t dst = at<uint32_t>(strm, 0x0C);
-    for (uint32_t i = 0; i < (len >> 2); i++) at<uint32_t>(dst, i * 4) = at<uint32_t>(src, i * 4);
-    for (uint32_t i = len & ~3u; i < len; i++) at<uint8_t>(dst, i) = at<uint8_t>(src, i);
-    const uint32_t next_out = at<uint32_t>(strm, 0x0C);
-    const uint32_t state0 = at<uint32_t>(strm, 0x1C);
-    at<uint32_t>(strm, 0x0C) = next_out + len;
-    at<uint32_t>(state0, 0x10) += len;
-    const uint32_t total = at<uint32_t>(strm, 0x14);
-    const uint32_t out = at<uint32_t>(strm, 0x10);
-    const uint32_t state = at<uint32_t>(strm, 0x1C);
-    at<uint32_t>(strm, 0x14) = total + len;
-    at<uint32_t>(strm, 0x10) = out - len;
-    at<uint32_t>(state, 0x14) -= len;
-    const uint32_t s = at<uint32_t>(strm, 0x1C);
-    uint32_t ecx = at<uint32_t>(s, 0x14);
-    if (ecx == 0) {
-        ecx = at<uint32_t>(s, 0x08);
-        at<uint32_t>(s, 0x10) = ecx;  // pending_out = pending_buf
-    }
-    return {s, ecx, len};
 }
 
 // zlib's lm_init: the window size set, the hash heads cleared, the match parameters taken from the configuration
@@ -391,12 +342,6 @@ namespace {
 void SetScratch(X86Context& ctx, const decomp::Scratch& r) { ctx.eax = r.eax, ctx.ecx = r.ecx, ctx.edx = r.edx; }
 }  // namespace
 
-// the state in eax, the value in ecx
-DECOMP_FUNC(000587E0) {
-    SetScratch(ctx, decomp::putShortMSB(ctx.eax, ctx.ecx));
-    decomp::ReturnCdecl(ctx);
-}
-
 // the state in eax
 DECOMP_FUNC(0005C0A0) {
     SetScratch(ctx, decomp::bi_flush(ctx.eax, ctx.edx));
@@ -434,27 +379,9 @@ DECOMP_FUNC(0005C290) {
     decomp::ReturnCdecl(ctx);
 }
 
-// cdecl: crc, buf, len
-DECOMP_FUNC(000585C0) {
-    ctx.eax = decomp::crc32(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
-    decomp::ReturnCdecl(ctx);
-}
-
 // cdecl: bl, bd, tl, td
 DECOMP_FUNC(0005D8C0) {
     ctx.eax = decomp::inflate_trees_fixed(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the stream in eax
-DECOMP_FUNC(00058810) {
-    SetScratch(ctx, decomp::flush_pending(ctx.eax));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the state in edx
-DECOMP_FUNC(00058DF0) {
-    SetScratch(ctx, decomp::lm_init(ctx.edx));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -527,43 +454,8 @@ uint32_t inflate_blocks_reset(uint32_t s, uint32_t z, uint32_t c) {
     return check;
 }
 
-// inflateReset(z): the stream's counts and message cleared, the state back to METHOD (BLOCKS without a zlib header),
-// its blocks reset. Z_STREAM_ERROR without a stream or state
-int32_t inflateReset(uint32_t z) {
-    if (!z || !at<uint32_t>(z, 0x1C)) return -2;
-    const uint32_t state = at<uint32_t>(z, 0x1C);
-    at<uint32_t>(z, 0x14) = 0;
-    at<uint32_t>(z, 8) = 0;
-    at<uint32_t>(z, 0x18) = 0;
-    at<uint32_t>(state, 0) = at<uint32_t>(state, 0xC) ? 7 : 0;
-    inflate_blocks_reset(at<uint32_t>(at<uint32_t>(z, 0x1C), 0x14), z, 0);
-    return 0;
-}
-
-// inflateEnd(z): the blocks state freed (inflate_blocks_free 0x5acc0), then the state, and the stream left without
-// one. Z_STREAM_ERROR without a stream, state or zfree
-int32_t inflateEnd(uint32_t z) {
-    if (!z || !at<uint32_t>(z, 0x1C) || !at<uint32_t>(z, 0x24)) return -2;
-    const uint32_t blocks = at<uint32_t>(at<uint32_t>(z, 0x1C), 0x14);
-    if (blocks) Call(0x0005ACC0, {blocks, z});
-    ZFree(z, at<uint32_t>(z, 0x1C));
-    at<uint32_t>(z, 0x1C) = 0;
-    return 0;
-}
 }  // namespace
 
-// inflateReset(z): eax the result, edx 0
-DECOMP_FUNC(00057E60) {
-    ctx.eax = uint32_t(decomp::inflateReset(decomp::Arg(ctx, 0)));
-    ctx.edx = 0;
-    decomp::ReturnCdecl(ctx);
-}
-
-// inflateEnd(z): eax the result
-DECOMP_FUNC(00057EB0) {
-    ctx.eax = uint32_t(decomp::inflateEnd(decomp::Arg(ctx, 0)));
-    decomp::ReturnCdecl(ctx);
-}
 namespace decomp {
 namespace {
 
@@ -611,110 +503,6 @@ constexpr uint32_t kErrMsgMem = 0x008A0C2C;  // z_errmsg's "insufficient memory"
 
 }  // namespace
 
-// zlib's uncompress(dest, destLen, source, sourceLen): the source inflated in one go through a stream kept on the
-// game's stack (at e-0x38, e the stack pointer at entry); Z_BUF_ERROR when the output ran out before the end
-uint32_t uncompress(uint32_t dest, uint32_t dest_len, uint32_t source, uint32_t source_len, uint32_t e) {
-    const uint32_t z = e - 0x38;
-    at<uint32_t>(z, 0x04) = source_len;  // avail_in
-    at<uint32_t>(z, 0x00) = source;  // next_in
-    at<uint32_t>(z, 0x0C) = dest;  // next_out
-    at<uint32_t>(z, 0x10) = at<uint32_t>(dest_len, 0);  // avail_out
-    at<uint32_t>(z, 0x20) = 0;  // zalloc
-    at<uint32_t>(z, 0x24) = 0;  // zfree
-    const uint32_t err = CallS(e - 0x3C, kInflateInit, {z, kVersion, 0x38},
-                               {{&X86Context::eax, at<uint32_t>(dest_len, 0)}, {&X86Context::ecx, z}, {&X86Context::edx, dest}});
-    if (err != 0) return err;
-    const uint32_t r = CallS(e - 0x40, kInflate, {z, 4}, {{&X86Context::edx, z}});
-    if (r != 1) {
-        CallS(e - 0x40, kInflateEnd, {z}, {{&X86Context::eax, z}});
-        return r == 0 ? 0xFFFFFFFBu : r;
-    }
-    const uint32_t total = at<uint32_t>(z, 0x14);  // total_out
-    at<uint32_t>(dest_len, 0) = total;
-    return CallS(e - 0x40, kInflateEnd, {z}, {{&X86Context::ecx, total}, {&X86Context::edx, z}});
-}
-
-// zlib's compress2(dest, destLen, source, sourceLen, level): the source deflated in one go at the level, the stream on
-// the game's stack (e-0x38) as for uncompress
-uint32_t compress2(uint32_t dest, uint32_t dest_len, uint32_t source, uint32_t source_len, uint32_t level, uint32_t e) {
-    const uint32_t z = e - 0x38;
-    at<uint32_t>(z, 0x04) = source_len;
-    at<uint32_t>(z, 0x0C) = dest;
-    at<uint32_t>(z, 0x00) = source;
-    at<uint32_t>(z, 0x10) = at<uint32_t>(dest_len, 0);
-    at<uint32_t>(z, 0x20) = 0;
-    at<uint32_t>(z, 0x24) = 0;
-    at<uint32_t>(z, 0x28) = 0;  // opaque
-    const uint32_t err = CallS(e - 0x3C, kDeflateInit, {z, level, kVersion, 0x38},
-                               {{&X86Context::eax, at<uint32_t>(dest_len, 0)}, {&X86Context::ecx, level}, {&X86Context::edx, z}});
-    if (err != 0) return err;
-    const uint32_t r = CallS(e - 0x40, kDeflate, {z, 4}, {{&X86Context::eax, z}});
-    if (r != 1) {
-        CallS(e - 0x40, kDeflateEnd, {z}, {{&X86Context::ecx, z}});
-        return r == 0 ? 0xFFFFFFFBu : r;
-    }
-    const uint32_t total = at<uint32_t>(z, 0x14);
-    at<uint32_t>(dest_len, 0) = total;
-    return CallS(e - 0x40, kDeflateEnd, {z}, {{&X86Context::eax, z}, {&X86Context::edx, total}});
-}
-
-// zlib's deflateEnd(strm): the pending buffer, hash heads, prev links, window and the state freed (each when there),
-// the stream left without a state. Z_STREAM_ERROR without a stream or state or in a status other than INIT (0x2a),
-// BUSY (0x71) or FINISH (0x29a); Z_DATA_ERROR when it ended BUSY, else Z_OK. The deflate state: +0x04 status,
-// +0x08 pending_buf, +0x30 window, +0x38 prev, +0x3C head
-uint32_t deflateEnd(uint32_t strm, uint32_t e) {
-    if (!strm || !at<uint32_t>(strm, 0x1C)) return 0xFFFFFFFEu;
-    const uint32_t status = at<uint32_t>(at<uint32_t>(strm, 0x1C), 0x04);
-    if (status != 0x2A && status != 0x71 && status != 0x29A) return 0xFFFFFFFEu;
-    const uint32_t offsets[4] = {0x08, 0x3C, 0x38, 0x30};
-    for (const uint32_t off : offsets) {
-        if (const uint32_t p = at<uint32_t>(at<uint32_t>(strm, 0x1C), off); p != 0) ZFreeAt(e - 8, strm, p);
-    }
-    ZFreeAt(e - 8, strm, at<uint32_t>(strm, 0x1C), {{kEcx, at<uint32_t>(strm, 0x1C)}, {kEdx, at<uint32_t>(strm, 0x28)}});
-    at<uint32_t>(strm, 0x1C) = 0;
-    return status == 0x71 ? 0xFFFFFFFDu : 0;
-}
-
-// zlib's inflateInit2_(z, w, version, stream_size): the default allocator (zcalloc, zcfree) when the stream has none,
-// a state (0x18 bytes: +0x0C nowrap, +0x10 wbits, +0x14 blocks) with a blocks state for a window of 1 << w (a
-// negative w: no zlib header or adler check), then reset. Z_VERSION_ERROR for another version or stream size,
-// Z_STREAM_ERROR without a stream or for w outside 8..15, Z_MEM_ERROR without memory
-uint32_t inflateInit2_(uint32_t z, int32_t w, uint32_t version, uint32_t stream_size, uint32_t e) {
-    if (version == 0 || title_global<uint8_t>(version) != '1' || stream_size != 0x38) return 0xFFFFFFFAu;
-    if (z == 0) return 0xFFFFFFFEu;
-    at<uint32_t>(z, 0x18) = 0;
-    if (at<uint32_t>(z, 0x20) == 0) {
-        at<uint32_t>(z, 0x20) = kZcalloc;
-        at<uint32_t>(z, 0x28) = 0;
-    }
-    if (at<uint32_t>(z, 0x24) == 0) at<uint32_t>(z, 0x24) = kZcfree;
-    const uint32_t state = ZAllocAt(e - 8, z, 1, 0x18);
-    at<uint32_t>(z, 0x1C) = state;
-    if (state == 0) return 0xFFFFFFFCu;
-    at<uint32_t>(state, 0x14) = 0;
-    at<uint32_t>(at<uint32_t>(z, 0x1C), 0x0C) = 0;
-    if (w < 0) {
-        w = -w;
-        t_ctx->edx = at<uint32_t>(z, 0x1C);
-        at<uint32_t>(at<uint32_t>(z, 0x1C), 0x0C) = 1;
-    }
-    if (w < 8 || w > 15) {
-        CallS(e - 8, kInflateEnd, {z}, {{kEax, state}, {kEcx, uint32_t(w)}});
-        return 0xFFFFFFFEu;
-    }
-    at<uint32_t>(at<uint32_t>(z, 0x1C), 0x10) = uint32_t(w);
-    const uint32_t check = at<uint32_t>(at<uint32_t>(z, 0x1C), 0x0C) != 0 ? 0 : kAdler32;
-    const uint32_t blocks = CallS(e - 8, kBlocksNew, {z, check, 1u << w},
-                                  {{kEax, at<uint32_t>(z, 0x1C)}, {kEcx, check}, {kEdx, 1u << w}});
-    at<uint32_t>(at<uint32_t>(z, 0x1C), 0x14) = blocks;
-    const uint32_t st = at<uint32_t>(z, 0x1C);
-    if (at<uint32_t>(st, 0x14) == 0) {
-        CallS(e - 8, kInflateEnd, {z}, {{kEax, st}, {kEcx, 0}, {kEdx, st}});
-        return 0xFFFFFFFCu;
-    }
-    CallS(e - 8, kInflateReset, {z}, {{kEax, st}, {kEcx, at<uint32_t>(st, 0x14)}, {kEdx, st}});
-    return 0;
-}
 
 namespace {
 
@@ -723,199 +511,79 @@ constexpr uint32_t kFlushPending = 0x00058810;
 constexpr uint32_t kLengthCode = 0x007BBC80;  // _length_code[256]
 constexpr uint32_t kDistCode = 0x007BBA80;  // _dist_code[512]
 
-// one block flushed as deflate's FLUSH_BLOCK_ONLY does: _tr_flush_block over the window from block_start (none when
-// block_start is negative), block_start moved up to strstart, the pending output copied out (flush_pending, inlined
-// in the game except at the end, where it calls it). `esp` the game's depth for the call
-void FlushBlockOnly(uint32_t s, uint32_t eof, uint32_t esp) {
-    const int32_t block_start = at<int32_t>(s, 0x54);
-    const uint32_t buf = block_start >= 0 ? at<uint32_t>(s, 0x30) + uint32_t(block_start) : 0;
-    CallS(esp, kTrFlushBlock, {s, buf, at<uint32_t>(s, 0x64) - uint32_t(block_start), eof});
-    at<uint32_t>(s, 0x54) = at<uint32_t>(s, 0x64);
-}
-
-// the pending output copied out as the game inlines flush_pending (the same as flush_pending at 0x58810)
-void FlushPendingInline(uint32_t strm) { flush_pending(strm); }
-
 }  // namespace
 
-// zlib's longest_match(s, cur_match): the longest match for the string at strstart along the hash chain from
-// cur_match, no further back than MAX_DIST, at most max_chain_length links (a quarter once prev_length reaches
-// good_match), stopping at nice_match (at most lookahead); match_start set for a better match. The answer: the length,
-// at most lookahead. ecx: the scan start; edx: the last link's masked index, or the length on a nice match
-Scratch longest_match(uint32_t s, uint32_t cur_match) {
-    uint32_t chain_length = at<uint32_t>(s, 0x74);
-    const uint32_t strstart = at<uint32_t>(s, 0x64);
-    int32_t best_len = at<int32_t>(s, 0x70);
-    uint32_t nice_match = at<uint32_t>(s, 0x88);
-    const uint32_t w_size = at<uint32_t>(s, 0x24);
-    const uint32_t scan = at<uint32_t>(s, 0x30) + strstart;
-    const uint32_t limit = strstart > w_size - 0x106 ? strstart - w_size + 0x106 : 0;
-    uint8_t scan_end1 = at<uint8_t>(scan, uint32_t(best_len) - 1);
-    uint8_t scan_end = at<uint8_t>(scan, uint32_t(best_len));
-    const uint32_t strend = scan + 0x102;
-    if (uint32_t(best_len) >= at<uint32_t>(s, 0x84)) chain_length >>= 2;
-    const uint32_t lookahead = at<uint32_t>(s, 0x6C);
-    if (nice_match > lookahead) nice_match = lookahead;
-    uint32_t edx = 0;
+// zlib's deflate_fast(s, flush): levels 1 to 3, no lazy evaluation: each string hashed, the longest match taken at
+// once (a match no longer than max_lazy_match with enough lookahead has its strings all hashed, else the hash is
+// restarted after it), literals and matches tallied into the literal and distance buffers, a block flushed when
+// they fill. Returns the block state as deflate_stored. The game keeps the hash head in its frame slot e-4
+uint32_t deflate_fast(uint32_t s, uint32_t flush, uint32_t e) {
+    uint32_t hash_head = 0;
+    kernel::W32(e - 4, 0);
     for (;;) {
-        const uint32_t match = at<uint32_t>(s, 0x30) + cur_match;
-        if (at<uint8_t>(match, uint32_t(best_len)) == scan_end && at<uint8_t>(match, uint32_t(best_len) - 1) == scan_end1 &&
-            at<uint8_t>(match, 0) == at<uint8_t>(scan, 0) && at<uint8_t>(match, 1) == at<uint8_t>(scan, 1)) {
-            uint32_t sp = scan + 2, mp = match + 2;
-            for (;;) {
-                bool stop = false;
-                for (int i = 0; i < 8; i++) {
-                    sp++, mp++;
-                    if (at<uint8_t>(sp, 0) != at<uint8_t>(mp, 0)) {
-                        stop = true;
-                        break;
-                    }
-                }
-                if (stop || sp >= strend) break;
-            }
-            const int32_t len = int32_t(sp - strend + 0x102);
-            if (len > best_len) {
-                at<uint32_t>(s, 0x68) = cur_match;
-                best_len = len;
-                if (len >= int32_t(nice_match)) {
-                    edx = uint32_t(len);
-                    break;
-                }
-                scan_end1 = at<uint8_t>(scan, uint32_t(best_len) - 1);
-                scan_end = at<uint8_t>(scan, uint32_t(best_len));
-            }
-        }
-        edx = at<uint32_t>(s, 0x2C) & cur_match;
-        cur_match = at<uint16_t>(at<uint32_t>(s, 0x38), edx * 2);
-        if (cur_match <= limit || --chain_length == 0) break;
-    }
-    const uint32_t r = uint32_t(best_len) <= lookahead ? uint32_t(best_len) : lookahead;
-    return {r, scan, edx};
-}
-
-// zlib's fill_window(s): the window filled from the input while the lookahead is short (and there is input), the
-// upper half slid down first when strstart is past w_size + MAX_DIST (match_start, strstart, block_start moved back,
-// the hash heads and prev links rebased, 0 once out of the window); the input read with its adler32 kept up (unless
-// there is no zlib header) and the hash started on the first two bytes. eax: w_size; ecx and edx as the game's last
-// steps leave them
-Scratch fill_window(uint32_t s, uint32_t esp_entry) {
-    const uint32_t wsize = at<uint32_t>(s, 0x24);
-    Scratch r = {wsize, 0, 0};
-    for (;;) {
-        const uint32_t strstart = at<uint32_t>(s, 0x64), lookahead = at<uint32_t>(s, 0x6C);
-        uint32_t more = at<uint32_t>(s, 0x34) - strstart - lookahead;
-        if (more == 0 && strstart == 0 && lookahead == 0) {
-            more = wsize;
-        } else if (more == 0xFFFFFFFFu) {
-            more = 0xFFFFFFFEu;
-        } else if (strstart >= wsize + at<uint32_t>(s, 0x24) - 0x106) {
-            CopyWordsThenBytes(at<uint32_t>(s, 0x30), at<uint32_t>(s, 0x30) + wsize, wsize);
-            at<uint32_t>(s, 0x68) -= wsize;
-            at<uint32_t>(s, 0x54) -= wsize;
-            at<uint32_t>(s, 0x64) = strstart - wsize;
-            for (uint32_t n = at<uint32_t>(s, 0x44), p = at<uint32_t>(s, 0x3C) + n * 2; n != 0; n--) {
-                p -= 2;
-                const uint32_t m = at<uint16_t>(p, 0);
-                at<uint16_t>(p, 0) = uint16_t(m >= wsize ? m - wsize : 0);
-            }
-            for (uint32_t n = wsize, p = at<uint32_t>(s, 0x38) + n * 2; n != 0; n--) {
-                p -= 2;
-                const uint32_t m = at<uint16_t>(p, 0);
-                at<uint16_t>(p, 0) = uint16_t(m >= wsize ? m - wsize : 0);
-            }
-            more += wsize;
-        }
-        const uint32_t strm = at<uint32_t>(s, 0x00);
-        if (at<uint32_t>(strm, 0x04) == 0) {
-            r.ecx = 0, r.edx = more;
-            return r;
-        }
-        const uint32_t buf = at<uint32_t>(s, 0x30) + at<uint32_t>(s, 0x64) + at<uint32_t>(s, 0x6C);
-        uint32_t n = at<uint32_t>(strm, 0x04);
-        if (n > more) n = more;
-        if (n != 0) {
-            at<uint32_t>(strm, 0x04) -= n;
-            if (at<uint32_t>(at<uint32_t>(strm, 0x1C), 0x18) == 0)
-                at<uint32_t>(strm, 0x30) = CallS(esp_entry - 0x14, kAdler32, {at<uint32_t>(strm, 0x30), at<uint32_t>(strm, 0x00), n});
-            CopyWordsThenBytes(buf, at<uint32_t>(strm, 0x00), n);
-            at<uint32_t>(strm, 0x00) += n;
-            at<uint32_t>(strm, 0x08) += n;
-        }
-        const uint32_t now = at<uint32_t>(s, 0x6C) + n;
-        at<uint32_t>(s, 0x6C) = now;
-        r.ecx = n, r.edx = now;
-        if (now >= 3) {
-            const uint32_t str = at<uint32_t>(s, 0x30) + at<uint32_t>(s, 0x64);
-            const uint32_t b1 = at<uint8_t>(str, 1);
-            const uint32_t h = ((uint32_t(at<uint8_t>(str, 0)) << (at<uint32_t>(s, 0x50) & 31)) ^ b1) & at<uint32_t>(s, 0x4C);
-            at<uint32_t>(s, 0x40) = h;
-            r.ecx = b1, r.edx = h;
-        }
-        if (now >= 0x106) return r;
-        if (at<uint32_t>(at<uint32_t>(s, 0x00), 0x04) == 0) {
-            r.ecx = 0, r.edx = at<uint32_t>(s, 0x00);
-            return r;
-        }
-    }
-}
-
-// zlib's deflate_stored(s, flush): level 0, the input copied as stored blocks of at most 0xffff bytes (less when the
-// pending buffer is smaller), a block flushed at that size or at MAX_DIST so the window can slide. Returns need_more
-// (0), block_done (1), finish_started (2) or finish_done (3). `e` the game's esp at entry
-uint32_t deflate_stored(uint32_t s, uint32_t flush, uint32_t e) {
-    uint32_t max_block_size = 0xFFFF;
-    if (at<uint32_t>(s, 0x0C) - 5 < 0xFFFF) max_block_size = at<uint32_t>(s, 0x0C) - 5;
-    kernel::W32(e - 4, max_block_size);
-    for (;;) {
-        if (at<uint32_t>(s, 0x6C) <= 1) {
+        if (at<uint32_t>(s, 0x6C) < 0x106) {
             CallS(e - 0x14, kFillWindow, {}, {{&X86Context::ebx, s}});
+            if (at<uint32_t>(s, 0x6C) < 0x106 && flush == 0) return 0;
             if (at<uint32_t>(s, 0x6C) == 0) break;
         }
-        at<uint32_t>(s, 0x64) += at<uint32_t>(s, 0x6C);
-        at<uint32_t>(s, 0x6C) = 0;
-        const uint32_t max_start = at<uint32_t>(s, 0x54) + max_block_size;
-        const uint32_t strstart = at<uint32_t>(s, 0x64);
-        if (strstart == 0 || strstart >= max_start) {
-            at<uint32_t>(s, 0x6C) = strstart - max_start;
-            at<uint32_t>(s, 0x64) = max_start;
-            FlushBlockOnly(s, 0, e - 0x14);
-            FlushPendingInline(at<uint32_t>(s, 0x00));
-            if (at<uint32_t>(at<uint32_t>(s, 0x00), 0x10) == 0) return 0;
+        if (at<uint32_t>(s, 0x6C) >= 3) {
+            hash_head = InsertString(s, at<uint32_t>(s, 0x64));
+            kernel::W32(e - 4, hash_head);
         }
-        if (at<uint32_t>(s, 0x64) - at<uint32_t>(s, 0x54) >= at<uint32_t>(s, 0x24) - 0x106) {
-            FlushBlockOnly(s, 0, e - 0x14);
-            FlushPendingInline(at<uint32_t>(s, 0x00));
+        if (hash_head != 0 && at<uint32_t>(s, 0x64) - hash_head <= at<uint32_t>(s, 0x24) - 0x106 &&
+            at<uint32_t>(s, 0x80) != 2)
+            at<uint32_t>(s, 0x58) = CallS(e - 0x14, kLongestMatch, {}, {{&X86Context::eax, hash_head}, {&X86Context::esi, s}});
+        bool bflush;
+        const uint32_t match_length = at<uint32_t>(s, 0x58);
+        if (match_length >= 3) {
+            const uint8_t len = uint8_t(uint8_t(match_length) - 3);
+            const uint16_t dist = uint16_t(at<uint16_t>(s, 0x64) - at<uint16_t>(s, 0x68));
+            at<uint16_t>(at<uint32_t>(s, 0x169C), at<uint32_t>(s, 0x1698) * 2) = dist;
+            at<uint8_t>(at<uint32_t>(s, 0x1690), at<uint32_t>(s, 0x1698)) = len;
+            at<uint32_t>(s, 0x1698) += 1;
+            at<uint16_t>(s, 0x490 + uint32_t(title_global<uint8_t>(kLengthCode + len)) * 4) += 1;
+            const uint16_t d = uint16_t(dist - 1);
+            const uint32_t code = d < 0x100 ? title_global<uint8_t>(kDistCode + d) : title_global<uint8_t>(kDistCode + 0x100 + (d >> 7));
+            at<uint16_t>(s, 0x980 + code * 4) += 1;
+            bflush = at<uint32_t>(s, 0x1698) == at<uint32_t>(s, 0x1694) - 1;
+            at<uint32_t>(s, 0x6C) -= match_length;
+            if (match_length <= at<uint32_t>(s, 0x78) && at<uint32_t>(s, 0x6C) >= 3) {
+                at<uint32_t>(s, 0x58) = match_length - 1;
+                do {
+                    at<uint32_t>(s, 0x64) += 1;
+                    hash_head = InsertString(s, at<uint32_t>(s, 0x64));
+                    kernel::W32(e - 4, hash_head);
+                    at<uint32_t>(s, 0x58) -= 1;
+                } while (at<uint32_t>(s, 0x58) != 0);
+                at<uint32_t>(s, 0x64) += 1;
+            } else {
+                const uint32_t strstart = at<uint32_t>(s, 0x64) + match_length;
+                at<uint32_t>(s, 0x64) = strstart;
+                at<uint32_t>(s, 0x58) = 0;
+                const uint32_t str = at<uint32_t>(s, 0x30) + strstart;
+                at<uint32_t>(s, 0x40) = ((uint32_t(at<uint8_t>(str, 0)) << (at<uint32_t>(s, 0x50) & 31)) ^
+                                         at<uint8_t>(str, 1)) & at<uint32_t>(s, 0x4C);
+            }
+        } else {
+            const uint8_t c = at<uint8_t>(at<uint32_t>(s, 0x30), at<uint32_t>(s, 0x64));
+            at<uint16_t>(at<uint32_t>(s, 0x169C), at<uint32_t>(s, 0x1698) * 2) = 0;
+            at<uint8_t>(at<uint32_t>(s, 0x1690), at<uint32_t>(s, 0x1698)) = c;
+            at<uint32_t>(s, 0x1698) += 1;
+            at<uint16_t>(s, 0x8C + uint32_t(c) * 4) += 1;
+            bflush = at<uint32_t>(s, 0x1698) == at<uint32_t>(s, 0x1694) - 1;
+            at<uint32_t>(s, 0x6C) -= 1;
+            at<uint32_t>(s, 0x64) += 1;
+        }
+        if (bflush) {
+            hash_head = kernel::R32(e - 4);
             if (at<uint32_t>(at<uint32_t>(s, 0x00), 0x10) == 0) return 0;
         }
     }
-    if (flush == 0) return 0;
-    FlushBlockOnly(s, flush == 4 ? 1 : 0, e - 0x14);
     CallS(e - 0x14, kFlushPending, {}, {{&X86Context::eax, at<uint32_t>(s, 0x00)}});
     if (at<uint32_t>(at<uint32_t>(s, 0x00), 0x10) == 0) return flush == 4 ? 2 : 0;
     return flush == 4 ? 3 : 1;
 }
-
 }  // namespace
-
-// longest_match: the state in esi, cur_match in eax; the length in eax, ecx and edx as the game leaves them
-DECOMP_FUNC(00058E80) {
-    const decomp::Scratch r = decomp::longest_match(ctx.esi, ctx.eax);
-    ctx.eax = r.eax, ctx.ecx = r.ecx, ctx.edx = r.edx;
-    decomp::ReturnCdecl(ctx);
-}
-
-// fill_window: the state in ebx; eax w_size, ecx and edx as the game leaves them
-DECOMP_FUNC(00058FF0) {
-    const decomp::Scratch r = decomp::fill_window(ctx.ebx, ctx.esp);
-    ctx.eax = r.eax, ctx.ecx = r.ecx, ctx.edx = r.edx;
-    decomp::ReturnCdecl(ctx);
-}
-
-// deflate_stored(s, flush): eax the block state (called only through the configuration table)
-DECOMP_FUNC(00059180) {
-    ctx.eax = decomp::deflate_stored(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
 
 namespace decomp {
 namespace {
@@ -935,132 +603,8 @@ constexpr uint32_t kErrMsgStream = 0x008A0C24, kErrMsgBuf = 0x008A0C30;  // z_er
 uint8_t& Depth(uint32_t s, uint32_t n) { return at<uint8_t>(s, 0x1450 + n); }
 }  // namespace
 
-// zlib's deflate(strm, flush): as much input compressed and output written as the buffers allow: the zlib header
-// first (window size, level and dictionary flags, a multiple of 31), any pending output flushed, the level's compress
-// function run (block_done followed by a sync, full or partial flush's empty block), and on Z_FINISH the adler32
-// trailer. Z_STREAM_ERROR or Z_BUF_ERROR (with their messages) for a bad call. The game keeps the old flush in strm's
-// argument slot (e+4)
-uint32_t deflate(uint32_t strm, int32_t flush, uint32_t e) {
-    if (strm == 0 || at<uint32_t>(strm, 0x1C) == 0 || flush > 4 || flush < 0) return 0xFFFFFFFEu;
-    const uint32_t s = at<uint32_t>(strm, 0x1C);
-    if (at<uint32_t>(strm, 0x0C) == 0 || (at<uint32_t>(strm, 0x00) == 0 && at<uint32_t>(strm, 0x04) != 0) ||
-        (at<uint32_t>(s, 0x04) == 0x29A && flush != 4)) {
-        at<uint32_t>(strm, 0x18) = title_global<uint32_t>(kErrMsgStream);
-        return 0xFFFFFFFEu;
-    }
-    if (at<uint32_t>(strm, 0x10) == 0) {
-        t_ctx->ecx = 0;
-        at<uint32_t>(strm, 0x18) = title_global<uint32_t>(kErrMsgBuf);
-        return 0xFFFFFFFBu;
-    }
-    const RegArg on_s = {&X86Context::eax, s}, on_strm = {&X86Context::eax, strm};
-    at<uint32_t>(s, 0x00) = strm;
-    const int32_t old_flush = at<int32_t>(s, 0x20);
-    kernel::W32(e + 4, uint32_t(old_flush));
-    t_ctx->ecx = uint32_t(old_flush);
-    at<int32_t>(s, 0x20) = flush;
-    if (at<uint32_t>(s, 0x04) == 0x2A) {
-        uint32_t header = ((at<uint32_t>(s, 0x28) - 8) << 12) + 0x800;
-        uint32_t level_flags = uint32_t(int32_t(at<uint32_t>(s, 0x7C) - 1) >> 1);
-        if (level_flags > 3) level_flags = 3;
-        header |= level_flags << 6;
-        if (at<uint32_t>(s, 0x64) != 0) header |= 0x20;
-        header = header - header % 31 + 31;
-        at<uint32_t>(s, 0x04) = 0x71;
-        CallS(e - 0x10, kPutShortMSB, {}, {on_s, {&X86Context::ecx, header}});
-        if (at<uint32_t>(s, 0x64) != 0) {
-            CallS(e - 0x10, kPutShortMSB, {}, {on_s, {&X86Context::ecx, at<uint16_t>(strm, 0x32)}});
-            CallS(e - 0x10, kPutShortMSB, {}, {on_s, {&X86Context::ecx, at<uint32_t>(strm, 0x30) & 0xFFFF}});
-        }
-        at<uint32_t>(strm, 0x30) = 1;
-    }
-    if (at<uint32_t>(s, 0x14) != 0) {
-        CallS(e - 0x10, kFlushPending, {}, {on_strm});
-        if (at<uint32_t>(strm, 0x10) == 0) {
-            at<int32_t>(s, 0x20) = -1;
-            return 0;
-        }
-    } else if (at<uint32_t>(strm, 0x04) == 0 && flush <= old_flush && flush != 4) {
-        t_ctx->edx = title_global<uint32_t>(kErrMsgBuf);
-        at<uint32_t>(strm, 0x18) = t_ctx->edx;
-        return 0xFFFFFFFBu;
-    }
-    t_ctx->ecx = at<uint32_t>(strm, 0x04);
-    if (at<uint32_t>(s, 0x04) == 0x29A && at<uint32_t>(strm, 0x04) != 0) {
-        at<uint32_t>(strm, 0x18) = title_global<uint32_t>(kErrMsgBuf);
-        return 0xFFFFFFFBu;
-    }
-    if (at<uint32_t>(strm, 0x04) != 0 || at<uint32_t>(s, 0x6C) != 0 || (flush != 0 && at<uint32_t>(s, 0x04) != 0x29A)) {
-        const uint32_t func = title_global<uint32_t>(kConfigTable + at<uint32_t>(s, 0x7C) * 12 + 8);
-        const uint32_t bstate = CallS(e - 0x10, func, {s, uint32_t(flush)});
-        if (bstate == 2 || bstate == 3) at<uint32_t>(s, 0x04) = 0x29A;
-        if (bstate == 0 || bstate == 2) {
-            if (at<uint32_t>(strm, 0x10) == 0) at<int32_t>(s, 0x20) = -1;
-            return 0;
-        }
-        if (bstate == 1) {
-            if (flush == 1) {
-                CallS(e - 0x10, kTrAlign, {s});
-            } else {
-                CallS(e - 0x10, kTrStoredBlock, {s, 0, 0, 0});
-                if (flush == 3) {
-                    const uint32_t head = at<uint32_t>(s, 0x3C);
-                    at<uint16_t>(head, at<uint32_t>(s, 0x44) * 2 - 2) = 0;
-                    const uint32_t bytes = at<uint32_t>(s, 0x44) * 2 - 2;
-                    for (uint32_t i = 0; i < (bytes >> 2); i++) at<uint32_t>(head, i * 4) = 0;
-                    for (uint32_t i = bytes & ~3u; i < bytes; i++) at<uint8_t>(head, i) = 0;
-                }
-            }
-            CallS(e - 0x10, kFlushPending, {}, {on_strm});
-            if (at<uint32_t>(strm, 0x10) == 0) {
-                at<int32_t>(s, 0x20) = -1;
-                return 0;
-            }
-        }
-    }
-    if (flush != 4) return 0;
-    if (at<uint32_t>(s, 0x18) != 0) return 1;
-    CallS(e - 0x10, kPutShortMSB, {}, {on_s, {&X86Context::ecx, at<uint16_t>(strm, 0x32)}});
-    CallS(e - 0x10, kPutShortMSB, {}, {on_s, {&X86Context::ecx, at<uint32_t>(strm, 0x30) & 0xFFFF}});
-    CallS(e - 0x10, kFlushPending, {}, {on_strm});
-    at<int32_t>(s, 0x18) = -1;
-    t_ctx->ecx = at<uint32_t>(s, 0x14);
-    return at<uint32_t>(s, 0x14) == 0 ? 1 : 0;
-}
 }  // namespace
 
-// deflate(strm, flush): eax the result
-DECOMP_FUNC(00058880) {
-    ctx.eax = decomp::deflate(decomp::Arg(ctx, 0), int32_t(decomp::Arg(ctx, 1)), ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
-
-// uncompress(dest, destLen, source, sourceLen): eax the result
-DECOMP_FUNC(00057CF0) {
-    using decomp::Arg;
-    ctx.eax = decomp::uncompress(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
-
-// compress2(dest, destLen, source, sourceLen, level): eax the result
-DECOMP_FUNC(00057D90) {
-    using decomp::Arg;
-    ctx.eax = decomp::compress2(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4), ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
-
-// deflateEnd(strm): eax the result
-DECOMP_FUNC(00058B10) {
-    ctx.eax = decomp::deflateEnd(decomp::Arg(ctx, 0), ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
-
-// inflateInit2_(z, w, version, stream_size): eax the result
-DECOMP_FUNC(00057F00) {
-    using decomp::Arg;
-    ctx.eax = decomp::inflateInit2_(Arg(ctx, 0), int32_t(Arg(ctx, 1)), Arg(ctx, 2), Arg(ctx, 3), ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- a3 round 12 ----
 // Agent 3, round 12: ngl, stream, unzip and zlib helpers (0x54300 to 0x5E570).

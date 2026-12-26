@@ -49,49 +49,6 @@ loc_0028BE27:
     return Ret(c, 0x4);
 }
 
-// Stream_AddClipSetToZone (0028E6E0)
-void Stream_AddClipSetToZone(X86Context& c) {
-    Push(c, 0x0u);
-    Push(c, 0x0u);
-    c.ecx = c.esi;
-    CallAt(c, 0x0008EE40, 0x0028E6EB);
-    c.ecx = R32(0x95F638u);
-    c.eax = R32(c.ecx + 0x374u);
-    if (c.eax == 0) {
-        c.ecx = c.ecx | 0xFFFFFFFFu;
-        goto loc_0028E718;
-    }
-    c.eax = R32(c.ecx + 0x374u);
-    c.eax = c.eax - 1u;
-    c.edx = 0u;
-    SetLow8(c.edx, (int32_t(c.eax) <= 0) ? 1u : 0u);
-    c.edx = c.edx - 1u;
-    c.eax = c.eax & c.edx;
-    c.ecx = R32(c.ecx + c.eax * 4 + 0x378u);
-loc_0028E718:
-    c.eax = R32(c.esp + 0x4u);
-    Push(c, c.edi);
-    c.edi = R32(c.eax + c.ecx * 4 + 0x5Cu);
-    c.ecx = R32(c.esi + 0x10u);
-    c.eax = c.esi + 0x14u;
-    CallAt(c, 0x000250B0, 0x0028E72C);
-    c.ecx = R32(c.eax);
-    W32(c.eax, c.esi);
-    c.eax = c.ecx;
-    c.edi = Pop(c);
-    return Ret(c, 0x4);
-}
-
-// Stream_FindSkel (002901F0)
-void Stream_FindSkel(X86Context& c) {
-    c.esp = c.esp - 0x84u;
-    Push(c, c.ebx);
-    Push(c, c.ebp);
-    c.ebp = R32(c.esp + 0x98u);
-    Push(c, c.esi);
-    return Jump(c, 0x00290200);
-}
-
 // Stream_FindAnim (002902A0): an anim found by name (ebx) in the streamed zones: 0 while the flag at 0x0095f636 is
 // set; otherwise the zones listed into a frame array (0x0028FF70 when the third argument is set and 0x0095f638 is,
 // else 0x0028FB10), then each zone's +0x5c map searched (0x00290300 on, see below); 0 when none has it.
@@ -322,8 +279,6 @@ loc_00292C17:
 }  // namespace
 DECOMP_FUNC(0028BBD0) { decomp::ZoneGraph_SetViewPosition(ctx); }
 DECOMP_FUNC(0028BE10) { decomp::ZoneManagers_OnZoneRemoved(ctx); }
-DECOMP_FUNC(0028E6E0) { decomp::Stream_AddClipSetToZone(ctx); }
-DECOMP_FUNC(002901F0) { decomp::Stream_FindSkel(ctx); }
 DECOMP_FUNC(002902A0) { decomp::Stream_FindAnim(ctx); }
 DECOMP_FUNC(00290E10) { decomp::Stream_LoadIfl(ctx); }
 DECOMP_FUNC(00290E30) { decomp::Stream_LoadDdsmp(ctx); }
@@ -437,66 +392,6 @@ void Stream_TextureDirName(X86Context& c) {
     return Ret(c);
 }
 
-// Stream_LoadStb (0028EE00): a string table (.stb) loaded from the stream
-void Stream_LoadStb(X86Context& c) {
-    c.eax = R32(c.esp + 0x10u);
-    c.ecx = R32(c.esp + 0x8u);
-    c.edx = R32(0x95F5D8u);
-    Push(c, c.eax);
-    Push(c, c.ecx);
-    Push(c, c.edx);
-    CallAt(c, 0x002963F0, 0x0028EE16);
-    return Ret(c);
-}
-
-// Zone_FindAssetByName (00298490): (EAX zone index or -1, ECX name hash): the zone's asset of that hash, its loaded
-// data (+0x8) or else its default (+0xC); 0 when not found (in: ECX, EAX)
-void Zone_FindAssetByName(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    Push(c, c.ecx);
-    Push(c, c.edi);
-    c.edi = 0u;
-    ua = c.eax; ub = 0xFFFFFFFFu;
-    W32(c.esp + 0x4u, c.ecx);
-    if (ua != ub) {
-        c.edx = R32(0x95F5D8u);
-        Push(c, c.esi);
-        c.esi = R32(c.edx + c.eax * 4 + 0x4u);
-        if (c.esi == 0) goto loc_002984E4;
-        c.eax = c.esp + 0x8u;
-        Push(c, c.eax);
-        c.ecx = c.esi + 0x8u;
-        Push(c, c.ecx);
-        CallAt(c, 0x000231F0, 0x002984BA);
-        if (c.eax == 0) goto loc_002984E4;
-        c.eax = R32(c.eax);
-        if (c.eax >= R32(c.esi + 0x10u)) {
-            c.eax = 0u;
-        }
-        c.edx = R32(c.esi + 0x14u);
-        c.ecx = R32(c.edx + c.eax * 4);
-        if (c.ecx == 0) goto loc_002984E4;
-        c.eax = R32(c.ecx + 0x8u);
-        if (c.eax != 0) goto loc_002984E6;
-        c.eax = R32(c.ecx + 0xCu);
-        c.esi = Pop(c);
-        c.edi = Pop(c);
-        c.ecx = Pop(c);
-        return Ret(c);
-    }
-    c.eax = c.edi;
-    c.edi = Pop(c);
-    c.ecx = Pop(c);
-    return Ret(c);
-loc_002984E4:
-    c.eax = c.edi;
-loc_002984E6:
-    c.esi = Pop(c);
-    c.edi = Pop(c);
-    c.ecx = Pop(c);
-    return Ret(c);
-}
-
 // Zone_FindAssetByHash (0029AD80): (EAX hash): the asset found in any zone, its loaded data (+0x8) or else its
 // default (+0xC); 0 when not found (in: EAX)
 void Zone_FindAssetByHash(X86Context& c) {
@@ -530,8 +425,6 @@ DECOMP_FUNC(0028BE60) { decomp::Stream_AnimDirName(ctx); }
 DECOMP_FUNC(0028BE70) { decomp::Stream_MeshDirName(ctx); }
 DECOMP_FUNC(0028BE80) { decomp::Stream_MeshFileDirName(ctx); }
 DECOMP_FUNC(0028BE90) { decomp::Stream_TextureDirName(ctx); }
-DECOMP_FUNC(0028EE00) { decomp::Stream_LoadStb(ctx); }
-DECOMP_FUNC(00298490) { decomp::Zone_FindAssetByName(ctx); }
 DECOMP_FUNC(0029AD80) { decomp::Zone_FindAssetByHash(ctx); }
 // ---- from g_ents_small.cpp ----
 // Small game entity and renderer command helpers: trigger touch and use callbacks passed on, damage forwarded to an
@@ -725,53 +618,10 @@ void ZoneCurrentManager_Destruct(uint32_t entry, uint32_t self, uint32_t flags, 
 }
 }  // namespace
 
-// ZoneGraph_Init: the zone graph registered, its 0x63 slots cleared, its vtable, its two -1/0 pairs at +0x1c4, its
-// frame function added while the list has room, its list head at +0x190 cleared, and its console command added.
-// Returns the graph; ecx and edx as Cmd_AddCommand leaves them
-uint32_t ZoneGraph_Init(uint32_t entry, uint32_t graph) {
-    ResourceManager_Register(graph);
-    for (uint32_t i = 0; i < 0x63; i++) at<uint32_t>(graph, 4 + i * 4) = 0;
-    at<uint32_t>(graph, 0) = kZoneGraphVtable;
-    at<uint32_t>(graph, 0x1C4) = 0xFFFFFFFFu;
-    at<uint32_t>(graph, 0x1C8) = 0;
-    at<uint32_t>(graph, 0x1CC) = 0xFFFFFFFFu;
-    at<uint32_t>(graph, 0x1D0) = 0;
-    const int32_t frames = title_global<int32_t>(kFrameCallbackCount);
-    if (frames < 0x20) {
-        title_global<uint32_t>(kFrameCallbacks + uint32_t(frames) * 4) = kZoneGraphFrame;
-        title_global<int32_t>(kFrameCallbackCount) += 1;
-    }
-    at<uint32_t>(graph, 0x190) = 0;
-    at<uint32_t>(graph, 0x194) = 0;
-    at<uint32_t>(graph, 0x190) = at<uint32_t>(graph, 0x190) & ~1u;
-    CallAt_managers(entry - 4, kCmdAddCommand, {{&X86Context::eax, graph + 0x190}, {&X86Context::ecx, 0}, {&X86Context::edx, graph + 0x190}},
-           {kZoneGraphName, kZoneGraphCommand});
-    return graph;
-}
-
-// MemStream_Destroy: the memory stream's vtable, its data freed when it owns it, then the base vtable. eax's low byte
-// the ownership flag (eax the data, or Z_Free's eax, when it owns data)
-void MemStream_Destroy(uint32_t entry, uint32_t stream) {
-    X86Context& ctx = *t_ctx;
-    const uint8_t owns = at<uint8_t>(stream, 0x10);
-    ctx.eax = Lo8(ctx.eax, owns);
-    at<uint32_t>(stream, 0) = kMemStreamVtable;
-    if (owns != 0) {
-        const uint32_t data = at<uint32_t>(stream, 4);
-        ctx.eax = data;
-        if (data != 0) CallAt_managers(entry - 4, kZFree, {}, {data});
-    }
-    at<uint32_t>(stream, 0) = kMemStreamBaseVtable;
-}
 }  // namespace
 
 using decomp::Arg;
 
-// ZoneGraph_Init: the graph in esi
-DECOMP_FUNC(0028F620) {
-    ctx.eax = decomp::ZoneGraph_Init(ctx.esp, ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
 #define MANAGER_DELETING_DTOR(addr, vtable)                                        \
     DECOMP_FUNC(addr) {                                                            \
         decomp::Manager_DeletingDtor(ctx.esp, ctx.ecx, vtable, Arg(ctx, 0));       \
@@ -832,33 +682,6 @@ DECOMP_FUNC(00025AE0) {
     ctx.esp += 8;
 }
 
-// MemStream_Init: the stream in ecx, the data and its size on the stack (removed by the function); position 0, not
-// owning its data. eax the stream, ecx 0, edx the size
-DECOMP_FUNC(000554B0) {
-    const uint32_t stream = ctx.ecx, data = Arg(ctx, 0), size = Arg(ctx, 1);
-    decomp::at<uint32_t>(stream, 4) = data;
-    decomp::at<uint32_t>(stream, 0) = decomp::kMemStreamVtable;
-    decomp::at<uint32_t>(stream, 8) = size;
-    decomp::at<uint32_t>(stream, 0x0C) = 0;
-    decomp::at<uint8_t>(stream, 0x10) = 0;
-    ctx.eax = stream, ctx.ecx = 0, ctx.edx = size;
-    ctx.esp += 12;
-}
-
-// MemStream_Destroy: the stream in ecx
-DECOMP_FUNC(000554E0) {
-    decomp::MemStream_Destroy(ctx.esp, ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// MemStream_DeletingDestroy: the stream in ecx, the flags on the stack (removed by the function)
-DECOMP_FUNC(000555F0) {
-    const uint32_t self = ctx.ecx, flags = Arg(ctx, 0), entry = ctx.esp;
-    decomp::MemStream_Destroy(entry, self);
-    decomp::DeleteIf(entry, self, flags, decomp::kZFree);
-    ctx.esp += 8;
-}
-
 // ---- from qcom_small5.cpp ----
 // Small memory context, stream, common, math and cvar helpers in 0x28C000-0x29FFFF,
 // decompiled from drafts of tools/decomp/draft.py.
@@ -874,122 +697,6 @@ namespace decomp {
 namespace {
 
 using namespace decomp::regs;
-
-// Stream_RelocateRawPack (0028E9D0): the pack (esi): table (+0x14) relocated, its +8 set and stored in +0x58 of the
-// first argument (ret 8) (in: ESI)
-void Stream_RelocateRawPack(X86Context& c) {
-    c.ecx = R32(c.esi + 0x14u);
-    c.ecx = c.ecx + c.esi;
-    Push(c, c.esi);
-    W32(c.esi + 0x14u, c.ecx);
-    CallAt(c, 0x00055B00, 0x0028E9DE);
-    c.eax = R32(c.esp + 0x8u);
-    c.ecx = R32(c.esp + 0x4u);
-    W32(c.esi + 0x8u, c.eax);
-    W32(c.ecx + 0x58u, c.esi);
-    return Ret(c, 0x8);
-}
-
-// Stream_RelocateZonePack (0028E9F0): the pack (esi): table (+0xE8) relocated and stored in slot (second argument)
-// of the first (ret 8) (in: ESI)
-void Stream_RelocateZonePack(X86Context& c) {
-    c.ecx = R32(c.esi + 0xE8u);
-    c.ecx = c.ecx + c.esi;
-    Push(c, c.esi);
-    W32(c.esi + 0xE8u, c.ecx);
-    CallAt(c, 0x00055B00, 0x0028EA04);
-    c.eax = R32(c.esp + 0x4u);
-    c.ecx = R32(c.esp + 0x8u);
-    W32(c.eax + c.ecx * 4 + 0x5Cu, c.esi);
-    return Ret(c, 0x8);
-}
-
-// Stream_FindZoneRawFileGlobal (0028ED60): Stream_FindZoneRawFile on the resource manager
-void Stream_FindZoneRawFileGlobal(X86Context& c) {
-    c.edx = R32(0x95F630u);
-    Push(c, c.eax);
-    c.eax = R32(c.esp + 0x8u);
-    Push(c, c.ecx);
-    c.ecx = R32(c.esp + 0x10u);
-    CallAt(c, 0x0028EA20, 0x0028ED75);
-    return Ret(c);
-}
-
-// Stream_AddZoneRawFileGlobal (0028ED80): Stream_AddZoneRawFile on the resource manager
-void Stream_AddZoneRawFileGlobal(X86Context& c) {
-    c.edx = R32(0x95F630u);
-    Push(c, c.eax);
-    c.eax = R32(c.esp + 0x8u);
-    Push(c, c.ecx);
-    c.ecx = R32(c.esp + 0x10u);
-    Push(c, c.edx);
-    CallAt(c, 0x0028EAA0, 0x0028ED96);
-    return Ret(c);
-}
-
-// Stream_RelocateRawPackGlobal (0028EDA0): as Stream_RelocateRawPack into the resource manager (in: ESI)
-void Stream_RelocateRawPackGlobal(X86Context& c) {
-    c.ecx = R32(c.esi + 0x14u);
-    Push(c, c.edi);
-    c.edi = R32(0x95F630u);
-    c.ecx = c.ecx + c.esi;
-    Push(c, c.esi);
-    W32(c.esi + 0x14u, c.ecx);
-    CallAt(c, 0x00055B00, 0x0028EDB5);
-    c.eax = R32(c.esp + 0x8u);
-    W32(c.esi + 0x8u, c.eax);
-    W32(c.edi + 0x58u, c.esi);
-    c.edi = Pop(c);
-    return Ret(c);
-}
-
-// Stream_RelocateZonePackGlobal (0028EDD0): as Stream_RelocateZonePack into the resource manager (in: ESI)
-void Stream_RelocateZonePackGlobal(X86Context& c) {
-    c.ecx = R32(c.esi + 0xE8u);
-    Push(c, c.edi);
-    c.edi = R32(0x95F630u);
-    c.ecx = c.ecx + c.esi;
-    Push(c, c.esi);
-    W32(c.esi + 0xE8u, c.ecx);
-    CallAt(c, 0x00055B00, 0x0028EDEB);
-    c.eax = R32(c.esp + 0x8u);
-    W32(c.edi + c.eax * 4 + 0x5Cu, c.esi);
-    c.edi = Pop(c);
-    return Ret(c);
-}
-
-// Stream_Call28E610 (0028FBC0): 0x28E610 on the resource manager with a cleared byte
-void Stream_Call28E610(X86Context& c) {
-    Push(c, c.ecx);
-    c.ecx = R32(0x95F630u);
-    W8(c.esp, uint8_t(0x0u));
-    c.eax = R32(c.esp);
-    Push(c, c.eax);
-    Push(c, c.ecx);
-    CallAt(c, 0x0028E610, 0x0028FBD5);
-    c.ecx = Pop(c);
-    return Ret(c);
-}
-
-// Stream_RegisterFontGlobal (0028FCB0): Stream_RegisterFont on the resource manager
-void Stream_RegisterFontGlobal(X86Context& c) {
-    c.edx = R32(0x95F630u);
-    Push(c, c.eax);
-    Push(c, c.ecx);
-    Push(c, c.edx);
-    CallAt(c, 0x0028FBE0, 0x0028FCBE);
-    return Ret(c);
-}
-
-// MemContext_ListActiveIfAny (00290140): MemContext_ListActive when there is a context manager
-void MemContext_ListActiveIfAny(X86Context& c) {
-    c.eax = R32(0x95F638u);
-    if (c.eax != 0) {
-        Push(c, c.ecx);
-        CallAt(c, 0x0028FF70, 0x0029014F);
-    }
-    return Ret(c);
-}
 
 // Stream_FindEffectGlobal (00290B10): Stream_FindEffect on the resource manager
 void Stream_FindEffectGlobal(X86Context& c) {
@@ -1149,105 +856,6 @@ void LinearFalloff(X86Context& c) {
     return Ret(c);
 }
 
-// ListPair_Init (00296A20): the record at eax: 1, then two empty list heads (each pointing at its own sentinel) (in:
-// EAX)
-void ListPair_Init(X86Context& c) {
-    W32(c.eax, 0x1u);
-    c.ecx = c.eax + 0x4u;
-    Push(c, c.esi);
-    c.esi = c.ecx + 0x4u;
-    c.edx = c.ecx + 0x8u;
-    W32(c.ecx + 0xCu, c.esi);
-    c.ecx = c.ecx + 0x10u;
-    W32(c.ecx - 0x10u, 0x0u);
-    W32(c.esi, c.edx);
-    W32(c.edx, 0x0u);
-    c.esi = c.ecx + 0x4u;
-    c.edx = c.ecx + 0x8u;
-    W32(c.esi, c.edx);
-    W32(c.ecx + 0xCu, c.esi);
-    W32(c.ecx, 0x0u);
-    W32(c.edx, 0x0u);
-    c.esi = Pop(c);
-    return Ret(c);
-}
-
-// Stream_IsIdleUnflagged (00296CF0): 1 when bit 1 of +0x50 is clear and +0 is 0, else 0 (in: EAX)
-void Stream_IsIdleUnflagged(X86Context& c) {
-    c.ecx = R32(c.eax + 0x50u);
-    c.ecx = c.ecx >> 1u;
-    if (((c.ecx & 0xFF) & 0x1u) != 0) goto loc_00296D05;
-    if (R32(c.eax) != 0x0u) goto loc_00296D05;
-    c.eax = 0x1u;
-    return Ret(c);
-loc_00296D05:
-    c.eax = 0u;
-    return Ret(c);
-}
-
-// Pack_RelocateIntoSlot2 (00296DC0): the pack (esi): table (+0x18) relocated and stored in slot (second argument) of
-// the first (ret 8) (in: ESI)
-void Pack_RelocateIntoSlot2(X86Context& c) {
-    c.ecx = R32(c.esi + 0x18u);
-    c.ecx = c.ecx + c.esi;
-    Push(c, c.esi);
-    W32(c.esi + 0x18u, c.ecx);
-    CallAt(c, 0x00055B00, 0x00296DCE);
-    c.eax = R32(c.esp + 0x4u);
-    c.ecx = R32(c.esp + 0x8u);
-    W32(c.eax + c.ecx * 4 + 0x4u, c.esi);
-    return Ret(c, 0x8);
-}
-
-// Pack_RelocateIntoSlot3 (00296E30): the same for another pack type (ret 8) (in: ESI)
-void Pack_RelocateIntoSlot3(X86Context& c) {
-    c.ecx = R32(c.esi + 0x18u);
-    c.ecx = c.ecx + c.esi;
-    Push(c, c.esi);
-    W32(c.esi + 0x18u, c.ecx);
-    CallAt(c, 0x00055B00, 0x00296E3E);
-    c.eax = R32(c.esp + 0x4u);
-    c.ecx = R32(c.esp + 0x8u);
-    W32(c.eax + c.ecx * 4 + 0x4u, c.esi);
-    return Ret(c, 0x8);
-}
-
-// Zone_LookupValue (00298440): the +4 of the entry for key ecx in zone eax of the zone table (0x95F5D8), 0 when
-// missing (in: EAX, ECX)
-void Zone_LookupValue(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    Push(c, c.ecx);
-    ua = c.eax; ub = 0xFFFFFFFFu;
-    Push(c, c.esi);
-    W32(c.esp + 0x4u, c.ecx);
-    if (ua == ub) goto loc_00298484;
-    c.edx = R32(0x95F5D8u);
-    c.esi = R32(c.edx + c.eax * 4 + 0x4u);
-    if (c.esi == 0) goto loc_00298484;
-    c.eax = c.esp + 0x4u;
-    Push(c, c.eax);
-    c.ecx = c.esi + 0x8u;
-    Push(c, c.ecx);
-    CallAt(c, 0x000231F0, 0x00298467);
-    if (c.eax == 0) goto loc_00298484;
-    c.eax = R32(c.eax);
-    if (c.eax >= R32(c.esi + 0x10u)) {
-        c.eax = 0u;
-    }
-    c.edx = R32(c.esi + 0x14u);
-    c.eax = R32(c.edx + c.eax * 4);
-    if (c.eax == 0) goto loc_00298484;
-    c.eax = R32(c.eax + 0x4u);
-    c.esi = Pop(c);
-    c.ecx = Pop(c);
-    return Ret(c);
-loc_00298484:
-    c.eax = 0u;
-    c.esi = Pop(c);
-    c.ecx = Pop(c);
-    return Ret(c);
-}
-
 // TransformPoint2 (0029A1A0): the point (argument) through the axis at eax plus its origin +0x24, into edx (a second
 // copy) (in: EAX, EDX)
 void TransformPoint2(X86Context& c) {
@@ -1309,15 +917,6 @@ loc_0029D5E1:
 }  // namespace
 }  // namespace
 
-DECOMP_FUNC(0028E9D0) { decomp::Stream_RelocateRawPack(ctx); }
-DECOMP_FUNC(0028E9F0) { decomp::Stream_RelocateZonePack(ctx); }
-DECOMP_FUNC(0028ED60) { decomp::Stream_FindZoneRawFileGlobal(ctx); }
-DECOMP_FUNC(0028ED80) { decomp::Stream_AddZoneRawFileGlobal(ctx); }
-DECOMP_FUNC(0028EDA0) { decomp::Stream_RelocateRawPackGlobal(ctx); }
-DECOMP_FUNC(0028EDD0) { decomp::Stream_RelocateZonePackGlobal(ctx); }
-DECOMP_FUNC(0028FBC0) { decomp::Stream_Call28E610(ctx); }
-DECOMP_FUNC(0028FCB0) { decomp::Stream_RegisterFontGlobal(ctx); }
-DECOMP_FUNC(00290140) { decomp::MemContext_ListActiveIfAny(ctx); }
 DECOMP_FUNC(00290B10) { decomp::Stream_FindEffectGlobal(ctx); }
 DECOMP_FUNC(00290B40) { decomp::Stream_FindSkelGlobal(ctx); }
 DECOMP_FUNC(00290B60) { decomp::Stream_FindMeshFileGlobal(ctx); }
@@ -1329,11 +928,6 @@ DECOMP_FUNC(002911A0) { decomp::Stream_Call291140Global(ctx); }
 DECOMP_FUNC(00293190) { decomp::Object837624_Init(ctx); }
 DECOMP_FUNC(002931A0) { decomp::Letter_ToFraction(ctx); }
 DECOMP_FUNC(002931F0) { decomp::LinearFalloff(ctx); }
-DECOMP_FUNC(00296A20) { decomp::ListPair_Init(ctx); }
-DECOMP_FUNC(00296CF0) { decomp::Stream_IsIdleUnflagged(ctx); }
-DECOMP_FUNC(00296DC0) { decomp::Pack_RelocateIntoSlot2(ctx); }
-DECOMP_FUNC(00296E30) { decomp::Pack_RelocateIntoSlot3(ctx); }
-DECOMP_FUNC(00298440) { decomp::Zone_LookupValue(ctx); }
 DECOMP_FUNC(0029A1A0) { decomp::TransformPoint2(ctx); }
 DECOMP_FUNC(0029D5C0) { decomp::Zone_FindByName(ctx); }
 
@@ -1369,13 +963,6 @@ constexpr uint32_t kWorldTreeManager = 0x0095F4FC;
 
 using decomp::Arg;
 
-// Stream_LoadDcg: (name, data, size, zone): the dcg relocated into its table at the zone
-DECOMP_FUNC(002CABA0) {
-    const uint32_t table = decomp::title_global<uint32_t>(decomp::kDcgTable);
-    decomp::CallAt_qcommon_glue(ctx.esp, decomp::kRelocateDcg, {{&X86Context::eax, Arg(ctx, 1)}, {&X86Context::ecx, table}},
-                   {table, Arg(ctx, 3)});
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from qcommon_misc.cpp ----
 // The common engine's odds and ends: a block copy that touches its source first, a path built from the game folder,
@@ -1493,45 +1080,6 @@ uint32_t Stream_NearestPoint(X86Context& c, uint32_t volume, uint32_t p) {
     return best;
 }
 
-// Stream_PointInAnyBox: whether p is inside any of the boxes (count +4, 32-byte boxes from the address at +8); the
-// result in al over the last test's eax (or the caller's eax when there are none). ecx and edx as the game leaves them
-uint32_t Stream_PointInAnyBox(X86Context& c, uint32_t boxes, uint32_t p) {
-    const uint32_t count = at<uint32_t>(boxes, 4);
-    uint32_t eax = c.eax;
-    for (uint32_t i = 0; i < count; i++) {
-        const uint32_t index = i < count ? i : 0;
-        c.ecx = index * 32 + at<uint32_t>(boxes, 8);
-        eax = Stream_BoundsContainPoint(c, p, c.ecx);
-        if (eax & 0xFF) return (eax & ~0xFFu) | 1;
-    }
-    return eax & ~0xFFu;
-}
-
-// Stream_SetLoadProgress: the record's position (+0) set to value, the load progress in KB (record +4 plus value,
-// over 1024) at 0x95f61c and its fraction of the span (+0xc minus +8) at 0x95f618, 0 for an empty span (x87 at the
-// game's precision; a negative count gets 2^32 added). eax the bytes (ah the compare's flags), edx the KB, xmm0 the
-// span and xmm1 0, as the game leaves them
-void Stream_SetLoadProgress(X86Context& c, uint32_t record, uint32_t value) {
-    const uint32_t bytes = at<uint32_t>(record, 4) + value;
-    at<uint32_t>(record, 0) = value;
-    const int32_t kb = Wrap(bytes + ((uint32_t(Wrap(bytes) >> 31) & 0x3FF))) >> 10;
-    for (int i = 0; i < 4; i++) c.xmm[0].u[i] = c.xmm[1].u[i] = 0;
-    const float neg = 0.0f - at<float>(record, 8);
-    const float span = neg + at<float>(record, 0xC);
-    c.xmm[0].f[0] = span;
-    title_global<int32_t>(0x0095F61C) = kb;
-    if (span == 0.0f) {
-        title_global<float>(0x0095F618) = 0.0f;
-    } else {
-        double v = double(kb);
-        if (kb < 0) v = X87(v + double(g(0x0083EB2C)));
-        title_global<float>(0x0095F618) = float(X87(v / double(span)));
-    }
-    // lahf after ucomiss span, 0: ah 0x47 unordered, 0x42 equal, 0x03 less, 0x02 greater
-    const uint32_t ah = span != span ? 0x47 : span == 0.0f ? 0x42 : span < 0.0f ? 0x03 : 0x02;
-    c.eax = (bytes & 0xFFFF00FFu) | ah << 8, c.edx = uint32_t(kb);
-}
-
 // Map_EmptyKey: the shared block of 32 zero bytes the key maps compare their free slots with (cleared on first use);
 // a size over 32 breaks into the debugger when that is set
 uint32_t Map_EmptyKey(int32_t size) {
@@ -1628,7 +1176,6 @@ uint32_t Zone_FindUnloadedChild(X86Context& c, uint32_t zone, uint32_t pak) {
     }
     return 0;
 }
-void Zone_UpdatePriority(X86Context& c, uint32_t zone);
 
 // Stream_ReadString (buf, len, max): a length read as Stream_ReadInt into the game's own slot (e - 4, the caller's
 // ecx first) and stored at *len, then that many bytes read one at a time (into the game's argument slot for len,
@@ -1672,28 +1219,6 @@ uint32_t Stream_ReadString(X86Context& c, uint32_t stream, uint32_t e) {
     }
     c.esp = e;
     return eax;
-}
-
-// MemStream_Read (buf, n): unless the stream says it is at its end (vtable +8, al), n bytes copied from its data (+4)
-// at its position (+0xc) when they fit in its size (+8, compared signed), as rep movsd then rep movsb, and the
-// position moved on. `e` the stack pointer at entry. Returns eax as the game leaves it (the end test's at the end, n
-// after a copy, the position when the bytes do not fit); ecx and edx as the game leaves them
-uint32_t MemStream_Read(X86Context& c, uint32_t stream, uint32_t buf, uint32_t n, uint32_t e) {
-    c.esp = e - 4;
-    const uint32_t vt = at<uint32_t>(stream, 0);
-    const uint32_t eax = CallScratch(at<uint32_t>(vt, 8), {{&X86Context::eax, vt}, {&X86Context::ecx, stream}}, {});
-    c.esp = e;
-    if (eax & 0xFF) return eax;
-    const uint32_t pos = at<uint32_t>(stream, 0xC);
-    c.edx = n;
-    c.ecx = pos + n;
-    if (int32_t(pos + n) > int32_t(at<uint32_t>(stream, 8))) return pos;
-    uint32_t src = at<uint32_t>(stream, 4) + pos, dst = buf;
-    for (uint32_t k = n >> 2; k; k--, src += 4, dst += 4) at<uint32_t>(dst, 0) = at<uint32_t>(src, 0);
-    for (uint32_t k = n & 3; k; k--, src++, dst++) at<uint8_t>(dst, 0) = at<uint8_t>(src, 0);
-    at<uint32_t>(stream, 0xC) = pos + n;
-    c.ecx = 0;
-    return n;
 }
 
 // Pack_DecodeRelocWord: a packed relocation word split in two: a negative word is a whole value (bit 30 kept only
@@ -1760,54 +1285,6 @@ void Zone_SetDistance_r(X86Context& ctx, uint32_t pak, uint32_t esp0) {
         i++;
     } while (i < ctx.eax);
     ctx.ecx = pak;
-}
-
-// Stream_FindZoneRawFile: a raw file of the pak's zone (the zone's record at pak +0x5c + 4 * zone) found by its
-// name's hash (0x0001d830 of the name, 0 for no name) in the zone's file map (+0xd8, found by 0x000231f0): its data
-// and size (the record's first two words, the record at +0xe4 + 8 * index + 4, index 0 when out of range +0xe0) into
-// *data and *size; false (al 0) for none. The hash is kept in the pushed ecx slot, which the game pops back into ecx
-uint32_t Stream_FindZoneRawFile(X86Context& ctx, uint32_t name, uint32_t zone, uint32_t pak, uint32_t esp0) {
-    const uint32_t slot = esp0 - 4;
-    at<uint32_t>(slot, 0) = zone;
-    at<uint32_t>(esp0, -8) = ctx.esi;
-    uint32_t eax = name;
-    auto fail = [&]() {
-        ctx.ecx = at<uint32_t>(slot, 0);
-        return eax & ~0xFFu;
-    };
-    if (zone == 0xFFFFFFFFu) return fail();
-    const uint32_t rec = at<uint32_t>(pak + zone * 4, 0x5C);
-    if (rec == 0) return fail();
-    at<uint32_t>(esp0, -0x0C) = ctx.edi;
-    at<uint32_t>(slot, 0) = 0;
-    const uint32_t map = rec + 0xD8;
-    const uint32_t esp = ctx.esp;
-    ctx.esp = esp0 - 0x0C;
-    if (name != 0) {
-        at<uint32_t>(slot, 0) = CallScratch(0x0001D830, {{&X86Context::eax, name}, {&X86Context::esi, rec},
-                                                         {&X86Context::edi, map}}, {});
-        kernel::W32(esp0 - 0x10, 0x0028EA47);
-    }
-    eax = CallScratch(0x000231F0, {{&X86Context::esi, rec}, {&X86Context::edi, map}}, {map, slot});
-    ctx.esp = esp;
-    kernel::W32(esp0 - 0x18, 0x0028EA56);
-    if (eax == 0) return fail();
-    eax = at<uint32_t>(eax, 0);
-    if (eax == 0xFFFFFFFFu) return fail();
-    if (!(eax < at<uint32_t>(rec, 0xE0))) eax = 0;
-    ctx.ecx = at<uint32_t>(rec, 0xE4);
-    eax = ctx.ecx + eax * 8 + 4;
-    if (eax == 0) return fail();
-    ctx.edx = at<uint32_t>(eax, 0);
-    ctx.ecx = at<uint32_t>(ctx.edx, 0);
-    ctx.edx = at<uint32_t>(esp0, 4);
-    at<uint32_t>(ctx.edx, 0) = ctx.ecx;
-    eax = at<uint32_t>(eax, 0);
-    ctx.ecx = at<uint32_t>(eax, 4);
-    ctx.edx = at<uint32_t>(esp0, 8);
-    at<uint32_t>(ctx.edx, 0) = ctx.ecx;
-    ctx.ecx = at<uint32_t>(slot, 0);
-    return (eax & ~0xFFu) | 1;
 }
 
 // Stream_FindMeshFile and Stream_FindMapA8: an asset found by name (ebx: the name's hash +0, its text +4) in the zones
@@ -1911,119 +1388,6 @@ uint32_t ZoneStringMap_Lookup(X86Context& ctx, uint32_t zone, uint32_t esp0) {
     return out;
 }
 
-// the zone the active memory context names (0x0095f638: its stack count +0x374, entries +0x378, the top one with the
-// index clamped at 0), or -1 when the stack is empty. edx the clamp's mask, as the game leaves it (unchanged when
-// the stack is empty)
-uint32_t MemContext_CurrentZone(X86Context& c) {
-    const uint32_t mgr = title_global<uint32_t>(0x0095F638);
-    if (at<uint32_t>(mgr, 0x374) == 0) return 0xFFFFFFFFu;
-    const uint32_t top = at<uint32_t>(mgr, 0x374) - 1;
-    c.edx = Wrap(top) <= 0 ? 0 : 0xFFFFFFFFu;
-    return at<uint32_t>(mgr, 0x378 + (top & c.edx) * 4);
-}
-
-// a zone's asset map entry for a key (the name's hash, computed by 0x0001d830 when key is 0 and there is a name):
-// the key kept in the game's stack slot, looked up in the map at rec + map (UintMap_Find), and the address of the
-// entry's value (+4 in the 8-byte records from rec + table; an index past rec + count gives the first); 0 when the
-// key is missing or its index is -1. ecx and edx as the game leaves them
-uint32_t ZoneAsset_Slot(X86Context& c, uint32_t rec, uint32_t map, uint32_t count, uint32_t table, uint32_t key,
-                        uint32_t name, uint32_t slot) {
-    at<uint32_t>(slot, 0) = key;
-    if (key == 0 && name != 0) at<uint32_t>(slot, 0) = CallScratch(0x0001D830, {{&X86Context::eax, name}}, {});
-    uint32_t r = UintMap_Find(c, rec + map, slot);
-    if (r == 0) return 0;
-    r = at<uint32_t>(r, 0);
-    if (r == 0xFFFFFFFFu) return 0;
-    if (r >= at<uint32_t>(rec, count)) r = 0;
-    c.ecx = at<uint32_t>(rec, table) + r * 8 + 4;
-    return c.ecx;
-}
-
-// Stream_AddSkelToZone, Stream_AddClipToZone, Stream_AddAnimToZone: the asset (key at asset + key, its name right
-// after) put in its kind's map of the current zone's record (pak +0x5c by zone) through the kind's finder (ecx the
-// key, eax the name, edi the record); returns the entry's old asset. A missing entry gives a write at address 0, as
-// in the game. ecx the old asset, edx as the finder leaves it
-uint32_t Stream_AddNamedAssetToZone(X86Context& c, uint32_t pak, uint32_t asset, uint32_t key, uint32_t finder) {
-    const uint32_t zone = MemContext_CurrentZone(c);
-    const uint32_t rec = at<uint32_t>(pak, zone * 4 + 0x5C);
-    const uint32_t slot = CallScratch(finder, {{&X86Context::ecx, at<uint32_t>(asset, key)},
-                                               {&X86Context::eax, asset + key + 4},
-                                               {&X86Context::edi, rec}},
-                                      {});
-    const uint32_t old = at<uint32_t>(slot, 0);
-    at<uint32_t>(slot, 0) = asset;
-    c.ecx = old;
-    return old;
-}
-
-// Stream_AddMeshFileToZone (the asset's key +0, name +4; the map at the record's +0x38), Stream_AddTextureToZone
-// (key +0x54, name +0x58; the map at +8) and Stream_AddMeshToZone (the asset by its pointer *ptr, key +0, name +4;
-// the map at +0x28): the asset (ptr for a mesh) put in the current zone's map entry, the key kept in the game's
-// stack slot; returns the old entry. A missing entry writes at address 0 (a texture just returns 0). ecx the entry
-// (0 when missing) and edx as the game leaves them
-uint32_t Stream_AddMeshFileToZone(X86Context& c, uint32_t pak, uint32_t asset, uint32_t slot) {
-    const uint32_t zone = MemContext_CurrentZone(c);
-    const uint32_t rec = at<uint32_t>(pak, zone * 4 + 0x5C);
-    const uint32_t entry = ZoneAsset_Slot(c, rec, 0x38, 0x40, 0x44, at<uint32_t>(asset, 0), asset + 4, slot);
-    c.ecx = entry;
-    const uint32_t old = at<uint32_t>(entry, 0);
-    at<uint32_t>(entry, 0) = asset;
-    return old;
-}
-
-uint32_t Stream_AddTextureToZone(X86Context& c, uint32_t pak, uint32_t asset, uint32_t slot) {
-    const uint32_t zone = MemContext_CurrentZone(c);
-    const uint32_t rec = at<uint32_t>(pak, zone * 4 + 0x5C);
-    const uint32_t entry = ZoneAsset_Slot(c, rec, 0x08, 0x10, 0x14, at<uint32_t>(asset, 0x54), asset + 0x58, slot);
-    if (entry == 0) return 0;
-    const uint32_t old = at<uint32_t>(entry, 0);
-    at<uint32_t>(entry, 0) = asset;
-    return old;
-}
-
-uint32_t Stream_AddMeshToZone(X86Context& c, uint32_t pak, uint32_t ptr, uint32_t slot) {
-    const uint32_t asset = at<uint32_t>(ptr, 0);
-    const uint32_t key = at<uint32_t>(asset, 0);
-    const uint32_t zone = MemContext_CurrentZone(c);
-    const uint32_t rec = at<uint32_t>(pak, zone * 4 + 0x5C);
-    const uint32_t entry = ZoneAsset_Slot(c, rec, 0x28, 0x30, 0x34, key, asset + 4, slot);
-    c.ecx = entry;
-    c.edx = ptr;
-    const uint32_t old = at<uint32_t>(entry, 0);
-    at<uint32_t>(entry, 0) = ptr;
-    return old;
-}
-
-// ZoneTextureManager_Add and the other zone managers' Add: the asset returned as it is while the manager (+9) is not
-// keeping per-zone lists; with no current zone (an empty memory context stack or a -1 top) passed on to the
-// manager's next handler (+4, its vtable +0xc); else added to the current zone of the pak 0x0095f630 by the kind's
-// zone add (pak and asset on the stack, or the pak on the stack and the asset in esi). eax, ecx and edx as the game
-// leaves them
-uint32_t ZoneManager_Add(X86Context& c, uint32_t mgr, uint32_t asset, uint32_t add, bool asset_in_esi) {
-    if (at<uint8_t>(mgr, 9) == 0) return asset;
-    const uint32_t ctxmgr = title_global<uint32_t>(0x0095F638);
-    c.edx = ctxmgr;
-    c.eax = at<uint32_t>(ctxmgr, 0x374);
-    bool none = c.eax == 0;
-    if (!none) {
-        c.eax = c.eax - 1;
-        c.ecx = Wrap(c.eax) <= 0 ? 0 : 0xFFFFFFFFu;
-        c.eax &= c.ecx;
-        none = at<uint32_t>(ctxmgr, 0x378 + c.eax * 4) == 0xFFFFFFFFu;
-    }
-    if (none) {
-        const uint32_t next = at<uint32_t>(mgr, 4);
-        c.edx = at<uint32_t>(next, 0);
-        return CallScratch(at<uint32_t>(c.edx, 0x0C), {{&X86Context::ecx, next}}, {asset});
-    }
-    const uint32_t pak = title_global<uint32_t>(0x0095F630);
-    if (asset_in_esi) {
-        c.ecx = pak;
-        return CallScratch(add, {{&X86Context::esi, asset}}, {pak});
-    }
-    c.ecx = asset, c.edx = pak;
-    return CallScratch(add, {}, {pak, asset});
-}
 namespace {
 
 constexpr uint32_t kDecodeRelocWord = 0x00055B40;   // Pack_DecodeRelocWord(word, bits, &offset, &next)
@@ -2033,53 +1397,8 @@ constexpr uint32_t kMemContextActivate = 0x0028BC50; // (ecx context; zone recor
 constexpr uint32_t kHeapSetCurrent = 0x00042CA0;
 constexpr uint32_t kHeapMallocTagged = 0x00042C50;  // (tag, size) from the current heap
 
-// MemContext_Push: an id pushed on a memory context's stack (+0x378, count +0x374, 0x80 at most) after a -1 mark;
-// an id not already on the stack, when the context has zones (+0x18), makes the id's zone record current instead
-// (0x0028e550 finds it, 0x0028bc50 activates it); returns what the game leaves in eax
-uint32_t MemContext_Push(X86Context& c, uint32_t mc, uint32_t id) {
-    auto push = [&](uint32_t v) {
-        c.eax = at<uint32_t>(mc, 0x374);
-        if (int32_t(c.eax) < 0x80) {
-            at<uint32_t>(mc, 0x378 + c.eax * 4) = v;
-            at<uint32_t>(mc, 0x374)++;
-        }
-    };
-    push(0xFFFFFFFFu);
-    c.edx = at<uint32_t>(mc, 0x374);
-    c.eax = 0;
-    bool found = false;
-    if (int32_t(c.edx) > 0) {
-        for (c.ecx = mc + 0x378;; c.ecx += 4) {
-            if (at<uint32_t>(c.ecx, 0) == id) {
-                found = true;
-                break;
-            }
-            c.eax++;
-            if (int32_t(c.eax) >= int32_t(c.edx)) {
-                c.ecx += 4;
-                break;
-            }
-        }
-    }
-    if (!found) {
-        c.eax = at<uint32_t>(mc, 0x18);
-        if (c.eax != 0) {
-            c.eax = CallScratch(kMemContextFindById, {{&X86Context::ecx, mc}}, {id});
-            if (c.eax == 0) return 0;
-            return CallScratch(kMemContextActivate, {{&X86Context::ecx, mc}}, {c.eax});
-        }
-    }
-    push(id);
-    return c.eax;
-}
 }  // namespace
 }  // namespace
-
-// the memory context in esi, the id in edi
-DECOMP_FUNC(0028F6C0) {
-    ctx.eax = decomp::MemContext_Push(ctx, ctx.esi, ctx.edi);
-    decomp::ReturnCdecl(ctx);
-}
 
 using decomp::Arg;
 
@@ -2095,55 +1414,12 @@ DECOMP_FUNC(00024D30) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the boxes in edi, the point on the stack (removed by the function)
-DECOMP_FUNC(00024DF0) {
-    ctx.eax = decomp::Stream_PointInAnyBox(ctx, ctx.edi, Arg(ctx, 0));
-    ctx.esp += 8;
-}
-
-// the record in ecx, the value in edx
-DECOMP_FUNC(00024E40) {
-    decomp::Stream_SetLoadProgress(ctx, ctx.ecx, ctx.edx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// ZoneTextureMap_Lookup: the manager in edi, the key in ecx, the name in eax
-DECOMP_FUNC(00024ED0) {
-    ctx.eax = decomp::ZoneMap_Lookup(ctx, ctx.edi, 0x08, 0x10, 0x14, ctx.ecx, ctx.eax, ctx.esp - 4);
-    decomp::ReturnCdecl(ctx);
-}
-
-// ZoneMeshFileMap_Lookup: the manager in edi, the key in ecx, the name in eax
-DECOMP_FUNC(00024FC0) {
-    ctx.eax = decomp::ZoneMap_Lookup(ctx, ctx.edi, 0x38, 0x40, 0x44, ctx.ecx, ctx.eax, ctx.esp - 4);
-    decomp::ReturnCdecl(ctx);
-}
-
-// MemStream_Read: the stream in ecx; buf and n on the stack (removed by the function)
-DECOMP_FUNC(00055590) {
-    using decomp::Arg;
-    ctx.eax = decomp::MemStream_Read(ctx, ctx.ecx, Arg(ctx, 0), Arg(ctx, 1), ctx.esp);
-    ctx.esp += 4 + 8;
-}
 
 // the word, the bit count and the two outputs on the stack
 DECOMP_FUNC(00055B40) {
     using decomp::Arg;
     decomp::Pack_DecodeRelocWord(ctx, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), ctx.esp);
     decomp::ReturnCdecl(ctx);
-}
-
-// the name in eax, the zone in ecx, the pak in edx, data and size on the stack (removed by the function)
-DECOMP_FUNC(0028EA20) {
-    ctx.eax = decomp::Stream_FindZoneRawFile(ctx, ctx.eax, ctx.ecx, ctx.edx, ctx.esp);
-    ctx.esp += 12;
-}
-// Stream_FindMeshFile, Stream_FindMapA8: the name in ebx; the zones, the pak and the active flag on the stack (four
-// arguments, removed by the function)
-DECOMP_FUNC(00290400) {
-    ctx.eax = decomp::Stream_FindInSearchZones(ctx, ctx.esp, 0x0095F635, 0x00024FC0, 0x00290440, 0x00290452,
-                                               0x00290482);
-    ctx.esp += 0x14;
 }
 
 // the zone in edx; the zones, out, the key (by its slot), one more word and the zone out on the stack (removed by
@@ -2153,132 +1429,15 @@ DECOMP_FUNC(0002BF80) {
     ctx.esp += 0x18;
 }
 
-// Stream_AddSkelToZone: the asset in esi, the pak on the stack (removed by the function)
-DECOMP_FUNC(0028E690) {
-    ctx.eax = decomp::Stream_AddNamedAssetToZone(ctx, Arg(ctx, 0), ctx.esi, 0x08, 0x00025100);
-    ctx.esp += 8;
-}
-
-// Stream_AddClipToZone: the asset in esi, the pak on the stack (removed by the function)
-DECOMP_FUNC(0028E740) {
-    ctx.eax = decomp::Stream_AddNamedAssetToZone(ctx, Arg(ctx, 0), ctx.esi, 0x08, 0x00025060);
-    ctx.esp += 8;
-}
-
-// Stream_AddAnimToZone: the asset in esi, the pak on the stack (removed by the function)
-DECOMP_FUNC(0028E790) {
-    ctx.eax = decomp::Stream_AddNamedAssetToZone(ctx, Arg(ctx, 0), ctx.esi, 0x10, 0x00025010);
-    ctx.esp += 8;
-}
-
-// Stream_AddMeshFileToZone: the pak and the asset on the stack (removed by the function; the key kept in the
-// asset's slot)
-DECOMP_FUNC(0028E7E0) {
-    ctx.eax = decomp::Stream_AddMeshFileToZone(ctx, Arg(ctx, 0), Arg(ctx, 1), ctx.esp + 8);
-    ctx.esp += 12;
-}
-
-// Stream_AddMeshToZone: the pak and the asset's pointer on the stack (removed by the function; the key kept in the
-// pak's slot)
-DECOMP_FUNC(0028E880) {
-    ctx.eax = decomp::Stream_AddMeshToZone(ctx, Arg(ctx, 0), Arg(ctx, 1), ctx.esp + 4);
-    ctx.esp += 12;
-}
-
-// Stream_AddTextureToZone: the pak and the asset on the stack (removed by the function; the key kept in the asset's
-// slot)
-DECOMP_FUNC(0028E930) {
-    ctx.eax = decomp::Stream_AddTextureToZone(ctx, Arg(ctx, 0), Arg(ctx, 1), ctx.esp + 8);
-    ctx.esp += 12;
-}
-
-// ZoneTextureManager_Add, ZoneMeshFileManager_Add, ZoneMeshManager_Add, ZoneClipManager_Add, ZoneAnimManager_Add,
-// ZoneSkelManager_Add: the manager in ecx, the asset on the stack
-// (removed by the function)
-DECOMP_FUNC(00025B50) {
-    ctx.eax = decomp::ZoneManager_Add(ctx, ctx.ecx, Arg(ctx, 0), 0x0028E930, false);
-    ctx.esp += 8;
-}
-
-DECOMP_FUNC(00025BF0) {
-    ctx.eax = decomp::ZoneManager_Add(ctx, ctx.ecx, Arg(ctx, 0), 0x0028E7E0, false);
-    ctx.esp += 8;
-}
-
-DECOMP_FUNC(00025C90) {
-    ctx.eax = decomp::ZoneManager_Add(ctx, ctx.ecx, Arg(ctx, 0), 0x0028E880, false);
-    ctx.esp += 8;
-}
-
-DECOMP_FUNC(00025D30) {
-    ctx.eax = decomp::ZoneManager_Add(ctx, ctx.ecx, Arg(ctx, 0), 0x0028E740, true);
-    ctx.esp += 8;
-}
-
-DECOMP_FUNC(00025E70) {
-    ctx.eax = decomp::ZoneManager_Add(ctx, ctx.ecx, Arg(ctx, 0), 0x0028E790, true);
-    ctx.esp += 8;
-}
-
-DECOMP_FUNC(00025F10) {
-    ctx.eax = decomp::ZoneManager_Add(ctx, ctx.ecx, Arg(ctx, 0), 0x0028E690, true);
-    ctx.esp += 8;
-}
 namespace decomp {
 namespace {
 
 constexpr uint32_t kPak = 0x0095F638;                 // the pak (its zone ids +0x28 and +0x2c, -1 for none)
 constexpr uint32_t kCollectSearchZones = 0x0028F850;  // Stream_CollectSearchZones_r(zone, list, &seen)
 
-// one of the pak's zone ids added to a list (count +0, 32 ids from +4) unless the 128-bit seen set (on the game's
-// frame) has it; ecx and edx as the game leaves them
-void AddPakZone(X86Context& c, uint32_t list, uint32_t id, uint32_t seen, uint32_t X86Context::*mask) {
-    c.eax = id;
-    if (id == 0xFFFFFFFFu) return;
-    c.*mask = 1u << (id & 31);
-    c.ecx = uint32_t(int32_t(id) >> 5);
-    if ((kernel::R32(seen + c.ecx * 4) & (c.*mask)) != 0) return;
-    c.ecx = at<uint32_t>(list, 0);
-    if (int32_t(c.ecx) >= 0x20) return;
-    at<uint32_t>(list, 4 + c.ecx * 4) = id;
-    at<uint32_t>(list, 0)++;
-}
-
-// Stream_ListSearchZones: the zones to search from a zone (in edx) listed into esi's list: the zone and those it
-// reaches (Stream_CollectSearchZones_r), then the pak's two zones unless already seen; without a pak, the zone only
-void Stream_ListSearchZones(X86Context& c, uint32_t zone, uint32_t list) {
-    const uint32_t esp0 = c.esp;
-    c.ecx = title_global<uint32_t>(kPak);
-    if (c.ecx == 0) {
-        c.eax = at<uint32_t>(list, 0);
-        if (int32_t(c.eax) < 0x20) {
-            at<uint32_t>(list, 4 + c.eax * 4) = zone;
-            at<uint32_t>(list, 0)++;
-        }
-        return;
-    }
-    const uint32_t seen = esp0 - 0x10;  // the game's 16 bytes of locals
-    for (uint32_t i = 0; i < 16; i += 4) kernel::W32(seen + i, 0);
-    kernel::W32(esp0 - 0x14, c.edi);  // push edi
-    c.esp = esp0 - 0x14;
-    c.eax = seen;
-    CallScratch(kCollectSearchZones, {}, {zone, list, seen});
-    c.esp = esp0;
-    const uint32_t edi = c.edi;
-    c.edx = title_global<uint32_t>(kPak);
-    const uint32_t pak = c.edx;
-    AddPakZone(c, list, at<uint32_t>(pak, 0x28), seen, &X86Context::edi);
-    c.edi = edi;
-    AddPakZone(c, list, at<uint32_t>(pak, 0x2C), seen, &X86Context::edx);
-}
 }  // namespace
 }  // namespace
 
-// the zone in edx, the list in esi
-DECOMP_FUNC(0028FB10) {
-    decomp::Stream_ListSearchZones(ctx, ctx.edx, ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
 namespace decomp {
 namespace {
 
@@ -2368,228 +1527,11 @@ struct GameEsp {
     GameEsp& operator=(const GameEsp&) = delete;
 };
 
-// MemContext_ListActive: the zones of the manager's stack (count +0x374, the ids from +0x378, read from the top),
-// each once (a 128-bit mask in the game's frame), added to list (a count, then at most 0x20 ids), with the
-// manager's two base zones (+0x28, +0x2c) pushed on the global zone manager's stack for the walk and popped after
-// (MemContext_Push 0x0028f6c0, MemContext_Pop 0x0028c690). eax, ecx and edx as the game leaves them
-void MemContext_ListActive(uint32_t manager, uint32_t list, uint32_t entry) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t mask = entry - 0x10;
-    GameEsp esp(entry - 0x20);
-    CallScratch(0x0028F6C0, {{&X86Context::esi, title_global<uint32_t>(kZoneManager)},
-                             {&X86Context::edi, at<uint32_t>(manager, 0x28)}}, {});
-    CallScratch(0x0028F6C0, {{&X86Context::esi, title_global<uint32_t>(kZoneManager)},
-                             {&X86Context::edi, at<uint32_t>(manager, 0x2C)}}, {});
-    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(mask, i) = 0;
-    ctx.eax = at<uint32_t>(manager, 0x374) - 1;
-    for (int32_t n = int32_t(ctx.eax); n >= 0; n--) {
-        const uint32_t id = at<uint32_t>(manager + uint32_t(n) * 4, 0x378);
-        ctx.edx = id;
-        if (id == 0xFFFFFFFFu) continue;
-        const uint32_t bit = 1u << (id & 31);
-        const uint32_t word = mask + uint32_t(int32_t(id) >> 5) * 4;
-        ctx.eax = bit, ctx.ecx = uint32_t(int32_t(id) >> 5);
-        if (at<uint32_t>(word, 0) & bit) continue;
-        const uint32_t set = at<uint32_t>(word, 0) | bit;
-        ctx.ecx = word;
-        ctx.eax = at<uint32_t>(list, 0);
-        at<uint32_t>(word, 0) = set;
-        if (int32_t(ctx.eax) < 0x20) {
-            at<uint32_t>(list + ctx.eax * 4, 4) = id;
-            at<uint32_t>(list, 0) = at<uint32_t>(list, 0) + 1;
-        }
-    }
-    ctx.edx = title_global<uint32_t>(kZoneManager);
-    CallScratch(0x0028C690, {}, {});
-    CallScratch(0x0028C690, {}, {});
-}
 
-// Stream_SetZoneDistancesFromMask: each zone of a set (ebx: count +0x10, the zones +0x14) given its distance
-// (Zone_SetDistance_r 0x0028ca10 on the zone manager, the zone's +0x24): the next of the distances (a count, then
-// the values; the first when past the count) for a zone whose bit is set in the 64-bit mask, else 0x0082eed0; 1
-// (0x0083eb20) when the cvar 0x00833a4c is set. The game keeps the distance in the slot it saved ecx in, so ecx comes
-// back as the last one; eax the count, edx as the last call leaves it
-void Stream_SetZoneDistancesFromMask(uint32_t set, uint32_t entry) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t dists = at<uint32_t>(entry, 0xC);
-    GameEsp esp(entry - 0x10);
-    uint32_t next = 0;
-    ctx.eax = at<uint32_t>(set, 0x10);
-    for (uint32_t i = 0; i < at<uint32_t>(set, 0x10); i++) {
-        float d;
-        if (at<uint32_t>(entry + 4 + uint32_t(int32_t(i) >> 5) * 4, 0) & (1u << (i & 31))) {
-            ctx.ecx = dists;
-            const uint32_t k = next < at<uint32_t>(dists, 0) ? next : 0;
-            ctx.edx = at<uint32_t>(dists, 4);
-            d = at<float>(ctx.edx + k * 4, 0);
-            next++;
-        } else {
-            d = g(0x0082EED0);
-        }
-        const uint32_t k = i < at<uint32_t>(set, 0x10) ? i : 0;
-        const uint32_t zone = at<uint32_t>(at<uint32_t>(set, 0x14) + k * 4, 0);
-        const uint32_t cvar = CallScratch(0x0029C2D0, {}, {0x00833A4C, 0x0082E098, 0});
-        if (at<uint32_t>(cvar, 0x20)) d = g(0x0083EB20);
-        ctx.xmm[0].f[0] = d, ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
-        at<float>(entry, uint32_t(-4)) = d;
-        CallScratch(0x0028CA10, {{&X86Context::eax, Bits(d)}, {&X86Context::ecx, title_global<uint32_t>(kZoneManager)}},
-                    {at<uint32_t>(zone, 0x24), Bits(d), 0});
-        ctx.ecx = Bits(d);
-        ctx.eax = at<uint32_t>(set, 0x10);
-    }
-}
-
-// the zones to search into list (a count, then zone ids): with all, the zone manager's active ones (when there is a
-// manager), else the ones searched from zone
-void ListZones(bool all, uint32_t zone, uint32_t list) {
-    if (all) {
-        if (title_global<uint32_t>(kZoneManager))
-            CallScratch(kListActive, {{&X86Context::eax, title_global<uint32_t>(kZoneManager)}, {&X86Context::ecx, list}},
-                        {list});
-    } else {
-        CallScratch(kListSearchZones, {{&X86Context::edx, zone}, {&X86Context::esi, list}}, {});
-    }
-}
 }  // namespace
 
-// Stream_HashFileName: the zone key of a file name (0x20 bytes into key): the name copied into a 0x200-byte string
-// (at most 0x1fe characters, its length kept in the string's last word), its base name taken, and the key made from
-// that; the game's frame from the entry esp. Returns key
-uint32_t Stream_HashFileName(uint32_t name, uint32_t key, uint32_t entry) {
-    const uint32_t path = entry - 0x400, base = entry - 0x200, hash = entry - 0x420, length = entry - 0x424;
-    GameEsp esp(entry - 0x428);
-    CallScratch(kStrncpyLen, {}, {path, length, 0x1FE, name});
-    at<uint16_t>(path, 0x1FE) = at<uint16_t>(length, 0);
-    const uint32_t file = CallScratch(kBaseName, {{&X86Context::eax, path}, {&X86Context::esi, base}}, {1});
-    CallScratch(kZoneKey, {{&X86Context::ecx, hash}}, {file});
-    for (uint32_t i = 0; i < 0x20; i += 4) at<uint32_t>(key, i) = at<uint32_t>(hash, i);
-    t_ctx->ecx = at<uint32_t>(hash, 0x18), t_ctx->edx = at<uint32_t>(hash, 0x1C);
-    return key;
-}
-
-// Stream_FindEffect: an effect by its key (ebx: its hash +0, name +4) in the pak's zones (their effect maps at
-// +0x5c by zone id, looked up by 0x00025150): the loaded zones, then with all the active ones, else those searched
-// from zone; the first found (the map's value), else 0
-uint32_t Stream_FindEffect(uint32_t key, uint32_t pak, uint32_t zone, bool all, uint32_t entry) {
-    const uint32_t list = entry - 0x84;
-    GameEsp esp(entry - 0x90);
-    at<uint32_t>(list, 0) = 0;
-    CallScratch(kCollectLoadedZoneIds, {{&X86Context::esi, list}}, {});
-    ListZones(all, zone, list);
-    const int32_t count = at<int32_t>(list, 0);
-    for (int32_t i = 0; i < count; i++) {
-        const uint32_t id = at<uint32_t>(list, 4 + uint32_t(i) * 4);
-        if (id == 0xFFFFFFFFu) continue;
-        t_ctx->edx = pak;
-        const uint32_t map = at<uint32_t>(pak + id * 4, 0x5C);
-        if (!map) continue;
-        const uint32_t found = CallScratch(
-            0x00025150,
-            {{&X86Context::ecx, at<uint32_t>(key, 0)}, {&X86Context::edx, pak}, {&X86Context::eax, key + 4},
-             {&X86Context::edi, map}},
-            {});
-        if (found) return at<uint32_t>(found, 0);
-    }
-    return 0;
-}
-
-// Stream_FindInZones: an asset by its key (hash +0, name +4) in the pak's zones' maps (+0x5c by zone id, looked up
-// by 0x00024f70): with all the active zones, else those searched from zone (no loaded zones first); the map's value,
-// else 0
-uint32_t Stream_FindInZones(uint32_t key, bool all, uint32_t pak, uint32_t zone, uint32_t entry) {
-    const uint32_t list = entry - 0x84;
-    GameEsp esp(entry - 0x94);
-    at<uint32_t>(list, 0) = 0;
-    ListZones(all, zone, list);
-    for (int32_t i = 0; i < at<int32_t>(list, 0); i++) {
-        const uint32_t id = at<uint32_t>(list, 4 + uint32_t(i) * 4);
-        if (id == 0xFFFFFFFFu) continue;
-        t_ctx->edx = pak;
-        const uint32_t map = at<uint32_t>(pak + id * 4, 0x5C);
-        if (!map) continue;
-        const uint32_t found = CallScratch(
-            0x00024F70,
-            {{&X86Context::ecx, at<uint32_t>(key, 0)}, {&X86Context::edx, pak}, {&X86Context::eax, key + 4},
-             {&X86Context::edi, map}},
-            {});
-        if (found) return at<uint32_t>(found, 0);
-    }
-    return 0;
-}
-
-// Stream_FindTexture: a texture by its file name (+4 of name) in the pak's zones' texture maps (+0x5c by zone id,
-// looked up by ZoneTextureMap_Lookup 0x00024ed0 with the name's zone key): 0 while the streaming is off
-// (0x0095f634); with all the active zones (none without a manager), else those searched from zone; the map's value,
-// else 0
-uint32_t Stream_FindTexture(uint32_t pak, uint32_t zone, uint32_t name, bool all, uint32_t entry) {
-    if (title_global<uint8_t>(0x0095F634)) return 0;
-    const uint32_t key = entry - 0xA4, list = entry - 0x84;
-    GameEsp esp(entry - 0xB4);
-    CallScratch(kHashFileName, {{&X86Context::eax, name + 4}, {&X86Context::edi, key}}, {});
-    at<uint32_t>(list, 0) = 0;
-    int32_t count = 0;
-    if (all) {
-        if (title_global<uint32_t>(kZoneManager)) {
-            CallScratch(kListActive, {{&X86Context::eax, title_global<uint32_t>(kZoneManager)}, {&X86Context::ecx, list}},
-                        {list});
-            count = at<int32_t>(list, 0);
-        }
-    } else {
-        CallScratch(kListSearchZones, {{&X86Context::edx, zone}, {&X86Context::esi, list}}, {});
-        count = at<int32_t>(list, 0);
-    }
-    for (int32_t i = 0; i < count; i++) {
-        const uint32_t id = at<uint32_t>(list, 4 + uint32_t(i) * 4);
-        if (id == 0xFFFFFFFFu) continue;
-        const uint32_t map = at<uint32_t>(pak + id * 4, 0x5C);
-        if (!map) continue;
-        const uint32_t found = CallScratch(
-            0x00024ED0, {{&X86Context::ecx, at<uint32_t>(key, 0)}, {&X86Context::eax, key + 4}, {&X86Context::edi, map}},
-            {});
-        if (found) return at<uint32_t>(found, 0);
-    }
-    return 0;
-}
 }  // namespace
 
-// the name in eax, the key out in edi; the key in eax
-DECOMP_FUNC(0028EEB0) {
-    ctx.eax = decomp::Stream_HashFileName(ctx.eax, ctx.edi, ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the key in ebx; the pak, the zone, the all flag (a byte) and an unused word on the stack, removed on return
-DECOMP_FUNC(00290150) {
-    using decomp::Arg;
-    ctx.eax = decomp::Stream_FindEffect(ctx.ebx, Arg(ctx, 0), Arg(ctx, 1), (Arg(ctx, 2) & 0xFF) != 0, ctx.esp);
-    ctx.esp += 4 + 0x10;
-}
-
-// the all flag in al, the key in ecx; the pak, the zone and an unused word on the stack, removed on return
-DECOMP_FUNC(002904B0) {
-    using decomp::Arg;
-    ctx.eax = decomp::Stream_FindInZones(ctx.ecx, (ctx.eax & 0xFF) != 0, Arg(ctx, 0), Arg(ctx, 1), ctx.esp);
-    ctx.esp += 4 + 0x0C;
-}
-
-// the pak, the zone, the name, the all flag (a byte) and an unused word on the stack, removed on return
-DECOMP_FUNC(00290620) {
-    using decomp::Arg;
-    ctx.eax = decomp::Stream_FindTexture(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), (Arg(ctx, 3) & 0xFF) != 0, ctx.esp);
-    ctx.esp += 4 + 0x14;
-}
-
-// the manager in eax, the list on the stack (removed by the function)
-DECOMP_FUNC(0028FF70) {
-    decomp::MemContext_ListActive(ctx.eax, decomp::Arg(ctx, 0), ctx.esp);
-    ctx.esp += 8;
-}
-
-// the zone set in ebx; the mask's two words and the distances on the stack (removed by the function)
-DECOMP_FUNC(0028FD00) {
-    decomp::Stream_SetZoneDistancesFromMask(ctx.ebx, ctx.esp);
-    ctx.esp += 4 + 0x0C;
-}
 
 // ---- from stream_load.cpp ----
 // The streaming system's loaders of a zone's small files: each file's offsets turned into addresses (relocated
@@ -2615,7 +1557,6 @@ void Stream_LoadIb(uint32_t data, uint32_t slot) {
     t_ctx->eax = slot;
     at<uint32_t>(manager, 0x5C + slot * 4) = data;
 }
-
 // Stream_LoadBmips: the mip bank (pointer table at +0x14) given its slot (+8) and made the texture manager's
 // (+0x58). eax the slot
 void Stream_LoadBmips(uint32_t data, uint32_t slot) {
@@ -2625,74 +1566,8 @@ void Stream_LoadBmips(uint32_t data, uint32_t slot) {
     at<uint32_t>(manager, 0x58) = data;
 }
 
-// Stream_LoadLpth: a path file's four offsets relocated; a type 9 file is made the game's level path (+0x194 of
-// the level) and the level's path set up. eax the file (or the setup's result), ecx its type, edx the last offset
-void Stream_LoadLpth(uint32_t data) {
-    X86Context& ctx = *t_ctx;
-    Reloc(data, 0x14);
-    Reloc(data, 0x10);
-    Reloc(data, 0x18);
-    ctx.edx = Reloc(data, 0x1C);
-    ctx.ecx = at<uint32_t>(data, 0);
-    ctx.eax = data;
-    if (ctx.ecx == 9) {
-        const uint32_t level = title_global<uint32_t>(0x0095F4F4);
-        at<uint32_t>(level, 0x194) = data;
-        CallScratch(0x002C0B80, {{&X86Context::eax, data}, {&X86Context::esi, level}}, {});
-    }
-}
-
-// Stream_LoadXmb: a model's table (+0x18) relocated, its parts resolved (Stream_ResolveXmbParts, the model in ebx),
-// the model put in its manager's slot
-void Stream_LoadXmb(uint32_t data, uint32_t slot) {
-    const uint32_t manager = title_global<uint32_t>(0x0095F6AC);
-    const uint32_t table = Reloc(data, 0x18);
-    CallScratch(kRelocateTable, {{&X86Context::ecx, table}, {&X86Context::edx, table}}, {data});
-    CallScratch(0x0023CFB0, {{&X86Context::ebx, data}, {&X86Context::esi, manager}, {&X86Context::edi, slot}}, {slot});
-    at<uint32_t>(manager, 4 + slot * 4) = data;
-}
-
 }  // namespace
 
-// the loaders' arguments on the stack: the zone, the file's data, its size and its slot
-
-DECOMP_FUNC(0028EE20) {
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(0028EE50) {
-    decomp::Stream_LoadIb(decomp::Arg(ctx, 1), decomp::Arg(ctx, 3));
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(0028EE80) {
-    decomp::Stream_LoadBmips(decomp::Arg(ctx, 1), decomp::Arg(ctx, 3));
-    decomp::ReturnCdecl(ctx);
-}
-
-// Stream_LoadFdf: the font registered with the texture manager (Stream_RegisterFont, the zone in ebx)
-DECOMP_FUNC(0028FC60) {
-    using decomp::Arg;
-    ctx.eax = decomp::CallScratch(0x0028FBE0, {{&X86Context::eax, Arg(ctx, 3)}, {&X86Context::ecx, Arg(ctx, 1)}, {&X86Context::edx, decomp::title_global<uint32_t>(0x0095F630)}, {&X86Context::ebx, Arg(ctx, 0)}},
-                                  {decomp::title_global<uint32_t>(0x0095F630), Arg(ctx, 1), Arg(ctx, 3)});
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(002906F0) {
-    decomp::Stream_LoadLpth(decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00290730) {
-    decomp::Stream_LoadXmb(decomp::Arg(ctx, 1), decomp::Arg(ctx, 3));
-    decomp::ReturnCdecl(ctx);
-}
-
-// Stream_LoadCfgstr and Stream_LoadDlg: config strings and dialogs, a pointer table at +0x18, put in their managers'
-// slots
-DECOMP_FUNC(00298570) {
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from stream_managers.cpp ----
 // The zone managers' finds (texture, mesh file, mesh, anim, skeleton): the wrapped manager asked first (its vtable
@@ -2729,59 +1604,8 @@ uint32_t Raw(uint32_t fn, std::initializer_list<uint32_t> args) {
 
 enum class Kind { Texture, MeshFile, Mesh, Anim, Skel };
 
-// ecx the manager, the name on the stack (ret 4); the name in the register the game keeps it in (esi or ebx) while it
-// asks
-void ZoneManager_Find(X86Context& c, Kind kind) {
-    const uint32_t esp0 = c.esp, ebx0 = c.ebx, esi0 = c.esi;
-    const uint32_t name = kernel::R32(esp0 + 4);
-    const bool in_ebx = kind == Kind::MeshFile || kind == Kind::Anim;
-    c.eax = kernel::R32(c.ecx + 4);
-    if (in_ebx) c.ebx = name;
-    else c.esi = name;
-    c.esp = esp0 - 4;
-    bool found = false;
-    if (c.eax != 0) {
-        c.ecx = c.eax;
-        c.eax = kernel::R32(c.ecx);
-        Raw(kernel::R32(c.eax + 8), {name});
-        found = c.eax != 0;
-    }
-    if (!found) {
-        c.edx = kernel::R32(kStreams);
-        kernel::G<uint8_t>(esp0 + 4) = 0;
-        c.ecx = kernel::R32(esp0 + 4);
-        const uint32_t flag = c.ecx;
-        switch (kind) {
-        case Kind::Texture: Raw(0x00290620, {c.edx, 0xFFFFFFFFu, name, 1, flag}); break;   // Stream_FindTexture
-        case Kind::MeshFile: Raw(0x00290400, {c.edx, 0xFFFFFFFFu, 1, flag}); break;        // Stream_FindMeshFile (ebx)
-        case Kind::Mesh:                                                                    // Stream_FindInZones
-            c.eax = (c.eax & 0xFFFFFF00u) | 1;
-            c.ecx = name;
-            Raw(0x002904B0, {c.edx, 0xFFFFFFFFu, flag});
-            break;
-        case Kind::Anim: Raw(0x002902A0, {c.edx, 0xFFFFFFFFu, 1, flag}); break;  // Stream_FindAnim (ebx)
-        case Kind::Skel:                                                          // Stream_FindSkel
-            c.eax = (c.eax & 0xFFFFFF00u) | 1;
-            Raw(0x002901F0, {c.edx, 0xFFFFFFFFu, name, flag});
-            break;
-        }
-    }
-    c.ebx = ebx0, c.esi = esi0;
-    c.esp = esp0 + 8;
-}
 }  // namespace
 }  // namespace
-
-// ZoneTextureManager_Find (ecx the manager, the name on the stack; ret 4)
-DECOMP_FUNC(00025B10) { decomp::ZoneManager_Find(ctx, decomp::Kind::Texture); }
-// ZoneMeshFileManager_Find (ecx the manager, the name on the stack; ret 4)
-DECOMP_FUNC(00025BB0) { decomp::ZoneManager_Find(ctx, decomp::Kind::MeshFile); }
-// ZoneMeshManager_Find (ecx the manager, the name on the stack; ret 4)
-DECOMP_FUNC(00025C50) { decomp::ZoneManager_Find(ctx, decomp::Kind::Mesh); }
-// ZoneAnimManager_Find (ecx the manager, the name on the stack; ret 4)
-DECOMP_FUNC(00025E30) { decomp::ZoneManager_Find(ctx, decomp::Kind::Anim); }
-// ZoneSkelManager_Find (ecx the manager, the name on the stack; ret 4)
-DECOMP_FUNC(00025ED0) { decomp::ZoneManager_Find(ctx, decomp::Kind::Skel); }
 
 // ---- from stream_misc.cpp ----
 // The streaming system's smaller pieces: loaders of a zone's sprite groups, skeletons, animations, meshes, textures
@@ -2797,221 +1621,9 @@ constexpr uint32_t kZoneManager_stream_misc = 0x0095F638;
 
 }  // namespace
 
-// FixedStr512_BaseName: a path's base name (0x44500, into a 512-byte string on the stack) copied into the fixed
-// string in esi (0x44370, its length word at +0x1fe); the answer esi
-uint32_t FixedStr512_BaseName(uint32_t dst, uint32_t src, uint32_t arg, uint32_t entry) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t frame = entry - 0x208;
-    GameEsp esp(frame);
-    at<uint16_t>(frame, 0x206) = 0;
-    at<uint8_t>(frame, 8) = 0;
-    CallScratch(0x00044500, {{&X86Context::eax, frame + 4}, {&X86Context::ecx, frame + 8},
-                             {&X86Context::edx, at<uint16_t>(src, 0x1FE)}},
-                {frame + 8, frame + 4, src, at<uint16_t>(src, 0x1FE), arg});
-    const uint32_t len = at<uint32_t>(frame, 4);
-    at<uint16_t>(frame, 0x206) = uint16_t(len);
-    CallScratch(0x00044370, {{&X86Context::eax, frame + 8}, {&X86Context::ecx, frame}, {&X86Context::edx, len & 0xFFFF}},
-                {dst, frame, 0x1FE, frame + 8, len & 0xFFFF});
-    const uint16_t n = at<uint16_t>(frame, 0);
-    ctx.edx = (ctx.edx & 0xFFFF0000u) | n;
-    at<uint16_t>(dst, 0x1FE) = n;
-    return dst;
-}
 namespace {
-// the zone a loader works in made current (esp the game's at the call): the loading flags (0x95f5d0, 0x95f5d1) set
-// and the zone pushed on the zone manager's stack (0x28f6c0: the manager in esi, the zone in edi); the old flag byte
-// is the answer, eax's low byte as the game's byte load leaves it
-uint8_t ZoneBegin(uint32_t esp, uint32_t zone, uint32_t ebx, bool byte_in_ebx) {
-    X86Context& ctx = *t_ctx;
-    const uint8_t old = title_global<uint8_t>(0x0095F5D0);
-    title_global<uint8_t>(0x0095F5D1) = 0;
-    title_global<uint8_t>(0x0095F5D0) = 1;
-    if (byte_in_ebx) ebx = (ebx & ~0xFFu) | old;
-    GameEsp game(esp);
-    CallScratch(0x0028F6C0, {{&X86Context::eax, (ctx.eax & ~0xFFu) | old}, {&X86Context::ebx, ebx},
-                             {&X86Context::esi, title_global<uint32_t>(kZoneManager_stream_misc)}, {&X86Context::edi, zone}}, {});
-    return old;
-}
 
-// the loader's zone popped again (0x28c690: the manager in edx) with the flag byte put back
-void ZoneEnd(uint32_t esp, uint8_t old, std::initializer_list<RegArg> regs) {
-    X86Context& ctx = *t_ctx;
-    ctx.edx = title_global<uint32_t>(kZoneManager_stream_misc);
-    title_global<uint8_t>(0x0095F5D1) = 0;
-    title_global<uint8_t>(0x0095F5D0) = old;
-    GameEsp game(esp);
-    CallScratch(0x0028C690, regs, {});
-}
 }  // namespace
-
-// Stream_LoadXbskel: a skeleton file loaded (0x8e130), in its zone when it has one (not -1). Without a zone the game
-// reads a never-written byte of its frame for the flag byte it then does not use
-void Stream_LoadXbskel(uint32_t data, uint32_t zone, uint32_t entry) {
-    X86Context& ctx = *t_ctx;
-    uint32_t ebx = ctx.ebx;
-    if (zone != 0xFFFFFFFFu) {
-        ebx = (ebx & ~0xFFu) | ZoneBegin(entry - 0x14, zone, ebx, true);
-    } else {
-        ebx = (ebx & ~0xFFu) | at<uint8_t>(entry - 4, 0);
-    }
-    {
-        GameEsp game(entry - 0x10);
-        CallScratch(0x0008E130, {{&X86Context::eax, data}, {&X86Context::ebx, ebx}, {&X86Context::edi, zone}}, {data});
-    }
-    if (zone != 0xFFFFFFFFu) ZoneEnd(entry, uint8_t(ebx), {});
-}
-
-// Stream_LoadXbanim: an animation file loaded (0x8dbb0) under its name (0x28eeb0 into a string on the frame), the
-// load counter 0x8d508c counted up; in its zone when it has one
-void Stream_LoadXbanim(uint32_t name, uint32_t data, uint32_t zone, uint32_t entry) {
-    X86Context& ctx = *t_ctx;
-    uint32_t ebx = ctx.ebx;
-    if (zone != 0xFFFFFFFFu) {
-        ebx = (ebx & ~0xFFu) | ZoneBegin(entry - 0x38, zone, ebx, true);
-    } else {
-        ebx = (ebx & ~0xFFu) | at<uint8_t>(entry - 0x24, 0);
-    }
-    const uint32_t buf = entry - 0x20;
-    const uint32_t count = title_global<uint32_t>(0x008D508C) + 1;
-    title_global<uint32_t>(0x008D508C) = count;
-    {
-        GameEsp game(entry - 0x34);
-        CallScratch(0x0028EEB0, {{&X86Context::eax, name}, {&X86Context::ebx, ebx}, {&X86Context::ebp, zone},
-                                 {&X86Context::edi, buf}}, {});
-        CallScratch(0x0008DBB0, {{&X86Context::eax, data}, {&X86Context::ecx, buf}, {&X86Context::ebx, ebx},
-                                 {&X86Context::ebp, zone}, {&X86Context::edi, buf}}, {buf, data});
-    }
-    if (zone != 0xFFFFFFFFu)
-        ZoneEnd(entry - 0x34, uint8_t(ebx), {{&X86Context::ebx, ebx}, {&X86Context::ebp, zone}, {&X86Context::edi, buf}});
-}
-
-// Stream_LoadMeshFile: a mesh file loaded (0x68230) under its name after its data is made read only (0x1e76aa); its
-// meshes (+0x138, linked by +0x38) flagged 0x1000000; in its zone when it has one
-void Stream_LoadMeshFile(uint32_t name, uint32_t data, uint32_t size, uint32_t zone, uint32_t entry) {
-    X86Context& ctx = *t_ctx;
-    if (zone != 0xFFFFFFFFu) {
-        at<uint8_t>(entry - 0x24, 0) = title_global<uint8_t>(0x0095F5D0);
-        ZoneBegin(entry - 0x34, zone, ctx.ebx, false);
-    }
-    const uint32_t buf = entry - 0x20;
-    uint32_t mesh;
-    {
-        GameEsp game(entry - 0x34);
-        CallScratch(0x0028EEB0, {{&X86Context::eax, name}, {&X86Context::ebp, zone}, {&X86Context::edi, buf}}, {});
-        CallScratch(0x001E76AA, {{&X86Context::eax, size}, {&X86Context::esi, data}, {&X86Context::ebp, zone}, {&X86Context::edi, buf}},
-                    {data, size, 0x400});
-        const uint32_t file = CallScratch(0x00068230, {{&X86Context::ecx, buf}, {&X86Context::esi, data},
-                                                       {&X86Context::ebp, zone}, {&X86Context::edi, buf}}, {buf, data});
-        mesh = at<uint32_t>(file, 0x138);
-    }
-    ctx.eax = mesh;
-    if (mesh) {
-        ctx.ecx = 0x1000000;
-        for (; mesh; mesh = at<uint32_t>(mesh, 0x38)) at<uint32_t>(mesh, 4) |= 0x1000000;
-        ctx.eax = 0;
-    }
-    if (zone != 0xFFFFFFFFu) {
-        const uint8_t old = at<uint8_t>(entry - 0x24, 0);
-        ctx.edx = (ctx.edx & ~0xFFu) | old;
-        ZoneEnd(entry - 0x28, old, {});
-    }
-}
-
-// Stream_LoadTexture: a texture loaded (0x635a0) under its name (ebx; a name starting with the three characters at
-// 0x83843c gets a 'p' first), the static default name string (0x98bc98) made once; in its zone when it has one
-void Stream_LoadTexture(uint32_t zone_arg, uint32_t data, uint32_t zone, uint32_t slot, uint32_t name, uint32_t entry) {
-    X86Context& ctx = *t_ctx;
-    if (zone != 0xFFFFFFFFu) {
-        at<uint8_t>(entry - 0x24, 0) = title_global<uint8_t>(0x0095F5D0);
-        ZoneBegin(entry - 0x34, zone, ctx.ebx, false);
-    }
-    const uint32_t buf = entry - 0x20;
-    {
-        GameEsp game(entry - 0x30);
-        if (!CallScratch(0x001EEAF0, {{&X86Context::ebp, zone}}, {name, 0x0083843C, 3})) at<uint8_t>(name, 0) = 0x70;
-        CallScratch(0x0028EEB0, {{&X86Context::eax, name}, {&X86Context::ebp, zone}, {&X86Context::edi, buf}}, {});
-        if (!(title_global<uint32_t>(0x0098BCB8) & 1)) {
-            title_global<uint32_t>(0x0098BCB8) |= 1;
-            CallScratch(0x00011060, {{&X86Context::ecx, 0x0098BC98}, {&X86Context::ebp, zone}, {&X86Context::edi, buf}},
-                        {0x00838434});
-        }
-        CallScratch(0x000635A0, {{&X86Context::eax, buf}, {&X86Context::ecx, zone_arg}, {&X86Context::edx, slot},
-                                 {&X86Context::ebp, zone}, {&X86Context::edi, buf}}, {buf, slot, zone_arg, data});
-    }
-    if (zone != 0xFFFFFFFFu) {
-        const uint8_t old = at<uint8_t>(entry - 0x24, 0);
-        ctx.ecx = (ctx.ecx & ~0xFFu) | old;
-        ZoneEnd(entry - 0x28, old, {});
-    }
-}
-
-// Stream_RegisterFont: a font file loaded (0x658f0) under the zone's name (ebx; 0x28eeb0 into a string on the frame)
-// and kept in the texture manager's record of its slot (0x24f20); its name (31 characters) found among the 8 font
-// names (0x30f2b0), the font put in that table slot (0x95f8d4) marked loaded (0x95f90c)
-uint32_t Stream_RegisterFont(uint32_t manager, uint32_t data, uint32_t slot, uint32_t zone, uint32_t entry) {
-    const uint32_t frame = entry - 0x48;
-    GameEsp game(frame);
-    const uint32_t buf = frame + 8;
-    CallScratch(0x0028EEB0, {{&X86Context::eax, zone}, {&X86Context::edi, buf}}, {});
-    const uint32_t font = CallScratch(0x000658F0, {{&X86Context::eax, data}, {&X86Context::ecx, buf}, {&X86Context::edi, buf}},
-                                      {buf, data});
-    if (!font) return 0;
-    const uint32_t rec = at<uint32_t>(manager + slot * 4, 0x5C);
-    const uint32_t ptr = CallScratch(0x00024F20, {{&X86Context::eax, frame + 0xC}, {&X86Context::ecx, at<uint32_t>(frame, 8)}, {&X86Context::edx, manager},
-                                                  {&X86Context::esi, font}, {&X86Context::edi, rec}}, {});
-    at<uint32_t>(ptr, 0) = font;
-    const uint32_t name = frame + 0x28;
-    CallScratch(0x001EED80, {{&X86Context::eax, ptr}, {&X86Context::ecx, name}, {&X86Context::esi, font},
-                             {&X86Context::edi, rec}}, {name, zone, 0x1F});
-    at<uint8_t>(frame, 0x47) = 0;
-    const uint32_t i = CallScratch(0x0030F2B0, {{&X86Context::eax, name}, {&X86Context::esi, font}, {&X86Context::edi, rec}},
-                                   {1});
-    if (i != 8) {
-        title_global<uint32_t>(0x0095F8D4 + i * 4) = font;
-        title_global<uint8_t>(0x0095F90C + i) = 1;
-    }
-    return i;
-}
-
-
-// Stream_RelocateDcg: a decal group file relocated (0x1cf50 with an alignment of 8 on the frame), put in its manager's
-// slot, and every group's (0x50 bytes from +4) entries (0x40 bytes) given their vtable 0x8325ec and their flags fixed:
-// 0x1000000 cleared, then 0x4000 turned into 0x1000000
-void Stream_RelocateDcg(uint32_t data, uint32_t manager, uint32_t slot, uint32_t entry) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t S = ((entry - 4) & ~15u) - 0x20;
-    at<uint32_t>(S, 0x1C) = 8;
-    {
-        GameEsp game(S);
-        CallScratch(0x0001CF50, {{&X86Context::eax, data}, {&X86Context::esi, S + 0x1C}, {&X86Context::edi, data}}, {data});
-    }
-    at<uint32_t>(manager + slot * 4, 4) = data;
-    ctx.eax = 0;
-    ctx.ecx = at<uint32_t>(data, 0);
-    at<uint32_t>(S, 0x1C) = 0;
-    if (!ctx.ecx) return;
-    at<uint32_t>(S, 0x18) = 0;
-    for (uint32_t i = 0; i < at<uint32_t>(data, 0); i++) {
-        const uint32_t group = at<uint32_t>(data, 4) + i * 0x50;
-        for (uint32_t j = 0; j < at<uint32_t>(group, 0); j++) {
-            const uint32_t e = at<uint32_t>(group, 4) + j * 0x40;
-            uint32_t flags = at<uint32_t>(e, 8);
-            at<uint32_t>(e, 0) = 0x008325EC;
-            if (flags & 0x1000000) {
-                flags &= 0xFEFFFFFF;
-                at<uint32_t>(e, 8) = flags;
-            }
-            flags = at<uint32_t>(e, 8);
-            if (flags & 0x4000) {
-                flags = (flags & 0xFFFFBFFF) | 0x1000000;
-                at<uint32_t>(e, 8) = flags;
-            }
-        }
-        at<uint32_t>(S, 0x1C) = i + 1;
-        at<uint32_t>(S, 0x18) = (i + 1) * 0x50;
-        ctx.eax = i + 1, ctx.edx = (i + 1) * 0x50, ctx.ecx = at<uint32_t>(data, 0);
-    }
-}
 
 
 // Stream_RelocateBtrNodes: a tree's nodes (count +8, 16 bytes from +0xc): each leaf-linking node (first word 0xffff)
@@ -3035,49 +1647,6 @@ void Stream_RelocateBtrNodes(uint32_t tree) {
 
 }  // namespace
 
-// the source in eax, the destination in esi, one more argument on the stack (the function pops it)
-DECOMP_FUNC(00025330) {
-    ctx.eax = decomp::FixedStr512_BaseName(ctx.esi, ctx.eax, decomp::Arg(ctx, 0), ctx.esp);
-    ctx.esp += 8;
-}
-
-// the loaders' arguments on the stack: the zone, the file's data, its size and its slot (the zone they are loaded
-// in, or -1)
-DECOMP_FUNC(002907F0) {
-    decomp::Stream_LoadXbskel(decomp::Arg(ctx, 1), decomp::Arg(ctx, 3), ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00290760) {
-    decomp::Stream_LoadXbanim(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 3), ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00290920) {
-    decomp::Stream_LoadMeshFile(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3),
-                                ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the name in ebx, four arguments on the stack (the third the zone)
-DECOMP_FUNC(00290860) {
-    using decomp::Arg;
-    decomp::Stream_LoadTexture(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), ctx.ebx, ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the zone in ebx; the texture manager, the font's data and its slot on the stack (the function pops them)
-DECOMP_FUNC(0028FBE0) {
-    using decomp::Arg;
-    ctx.eax = decomp::Stream_RegisterFont(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), ctx.ebx, ctx.esp);
-    ctx.esp += 16;
-}
-
-// the file in eax; the manager and the slot on the stack (the function pops them)
-DECOMP_FUNC(002CAA40) {
-    decomp::Stream_RelocateDcg(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp);
-    ctx.esp += 12;
-}
 
 // the tree in eax
 DECOMP_FUNC(000292A0) {
@@ -3151,42 +1720,11 @@ uint32_t ZoneMap_Lookup(X86Context& c, uint32_t mgr, uint32_t map, uint32_t coun
 
 // each: the manager in edi, the key in ecx, the name in eax; the map, its count and its records at the offsets given
 
-// ZoneFontMap_Lookup
-DECOMP_FUNC(00024F20) {
-    ctx.eax = decomp::ZoneMap_Lookup(ctx, ctx.edi, 0x18, 0x20, 0x24, ctx.ecx, ctx.eax, ctx.esp - 4);
-    decomp::ReturnCdecl(ctx);
-}
-// ZoneMap28_Lookup
-DECOMP_FUNC(00024F70) {
-    ctx.eax = decomp::ZoneMap_Lookup(ctx, ctx.edi, 0x28, 0x30, 0x34, ctx.ecx, ctx.eax, ctx.esp - 4);
-    decomp::ReturnCdecl(ctx);
-}
-// ZoneAnimMap_Lookup
-DECOMP_FUNC(00025010) {
-    ctx.eax = decomp::ZoneMap_Lookup(ctx, ctx.edi, 0x88, 0x90, 0x94, ctx.ecx, ctx.eax, ctx.esp - 4);
-    decomp::ReturnCdecl(ctx);
-}
-// ZoneMap98_Lookup
-DECOMP_FUNC(00025060) {
-    ctx.eax = decomp::ZoneMap_Lookup(ctx, ctx.edi, 0x98, 0xA0, 0xA4, ctx.ecx, ctx.eax, ctx.esp - 4);
-    decomp::ReturnCdecl(ctx);
-}
 // ZoneMapA8_Lookup
 DECOMP_FUNC(000250B0) {
     ctx.eax = decomp::ZoneMap_Lookup(ctx, ctx.edi, 0xA8, 0xB0, 0xB4, ctx.ecx, ctx.eax, ctx.esp - 4);
     decomp::ReturnCdecl(ctx);
 }
-// ZoneSkelMap_Lookup
-DECOMP_FUNC(00025100) {
-    ctx.eax = decomp::ZoneMap_Lookup(ctx, ctx.edi, 0xB8, 0xC0, 0xC4, ctx.ecx, ctx.eax, ctx.esp - 4);
-    decomp::ReturnCdecl(ctx);
-}
-// ZoneEffectMap_Lookup
-DECOMP_FUNC(00025150) {
-    ctx.eax = decomp::ZoneMap_Lookup(ctx, ctx.edi, 0xC8, 0xD0, 0xD4, ctx.ecx, ctx.eax, ctx.esp - 4);
-    decomp::ReturnCdecl(ctx);
-}
-
 // ---- from stream_zones.cpp ----
 // The streaming system's zone lists: the zones a search starts from collected (each zone, the zones it reaches,
 // cached as a bit set), every asset of those zones whose name starts with a prefix handed to a callback, the zones'
@@ -3217,283 +1755,12 @@ struct Saved {
     ~Saved() { c.ebx = ebx, c.esi = esi, c.edi = edi, c.ebp = ebp; }
 };
 
-// an id added to a list of zone ids (count +0, at most 32 from +4) when there is room; eax the count
-void AppendId(X86Context& c, uint32_t list, uint32_t id) {
-    c.eax = R(list);
-    if (int32_t(c.eax) >= 0x20) return;
-    Wr(list + 4 + c.eax * 4, id);
-    Wr(list, R(list) + 1);
-}
-
 // an index into a vector (count, items) as the game guards it: past the end reads the first
 uint32_t Guard(uint32_t i, uint32_t count) { return i < count ? i : 0; }
 }  // namespace
 
-// Stream_CollectSearchZones_r: a zone id (stack) added to a list and its bit to a seen set, then the zones its
-// context reaches: from the context's cached bit set (+0x44) the 99 ids not yet seen; without one, every child
-// zone's (+0x20, count +0x1c; its id +0x28) zones collected into a local list and set, the set kept in a 16-byte
-// block from the context's zone (+0x28) as the cache, and the local ids not yet seen added. ecx the system.
-void Stream_CollectSearchZones_r(X86Context& c) {
-    Saved saved(c);
-    const uint32_t esp0 = c.esp;
-    const uint32_t id = R(esp0 + 4), out = R(esp0 + 8), seen = R(esp0 + 12);
-    const uint32_t frame = esp0 - 0x9C;  // +0 context, +4 local seen set, +0x14 system, +0x18 local list
-    c.edx = id;
-    c.esi = c.ecx;
-    Wr(frame + 0x14, c.esi);
-    if (id == 0xFFFFFFFFu) {
-        c.esp = esp0 + 0x10;
-        return;
-    }
-    c.ebx = out;
-    AppendId(c, out, id);
-    c.ecx = id & 0x1F;
-    c.ebp = 1u << c.ecx;
-    c.eax = uint32_t(int32_t(id) >> 5);
-    c.edi = seen;
-    Wr(seen + c.eax * 4, R(seen + c.eax * 4) | c.ebp);
-    c.eax = R(c.esi + 0x18);
-    c.ebp = 0;
-    c.esp = esp0 - 0xAC;
-    if (c.eax != 0) {
-        c.ecx = c.esi;
-        c.esi = Raw(kGetZoneContext, {c.edx});
-        const uint32_t context = c.esi;
-        Wr(frame, context);
-        if (context != 0) {
-            if (R(context + 0x44) != 0) {
-                // the cached set: each id of 0..98 in it and not yet seen, three at a time as the game unrolls it
-                c.ebp = 2;
-                do {
-                    for (uint32_t k = 0; k < 3; k++) {
-                        const uint32_t i = c.ebp - 2 + k;
-                        if (k < 2) c.esi = i;
-                        c.ecx = i & 0x1F;
-                        c.edx = 1u << c.ecx;
-                        c.ecx = R(context + 0x44);
-                        c.eax = uint32_t(int32_t(i) >> 5);
-                        if ((R(c.ecx + c.eax * 4) & c.edx) == 0) continue;
-                        c.ecx = R(c.edi + c.eax * 4);
-                        if ((c.edx & c.ecx) != 0) continue;
-                        if (k < 2) {
-                            c.ecx |= c.edx;
-                            Wr(c.edi + c.eax * 4, c.ecx);
-                        } else {
-                            c.esi = c.ecx | c.edx;
-                            Wr(c.edi + c.eax * 4, c.esi);
-                        }
-                        AppendId(c, c.ebx, i);
-                    }
-                    c.ebp += 3;
-                    c.edx = c.ebp - 2;
-                } while (int32_t(c.edx) < 0x63);
-                c.esp = esp0 + 0x10;
-                return;
-            }
-            // no cache: the children's zones collected into a local list and set
-            const uint32_t local_seen = frame + 4, local = frame + 0x18;
-            for (uint32_t i = 0; i < 16; i += 4) Wr(local_seen + i, c.ebp);
-            Wr(local, c.ebp);
-            for (c.eax = R(c.esi + 0x1C); c.eax != 0 && c.ebp < c.eax;) {
-                c.eax = Guard(c.ebp, R(c.esi + 0x1C));
-                c.ecx = R(c.esi + 0x20);
-                c.edx = R(c.ecx + c.eax * 4);
-                c.eax = R(c.edx + 0x28);
-                c.ecx = c.eax & 0x1F;
-                c.edx = 1u << c.ecx;
-                c.ecx = uint32_t(int32_t(c.eax) >> 5);
-                if ((R(local_seen + c.ecx * 4) & c.edx) == 0) {
-                    c.edx = local_seen;
-                    c.ecx = R(frame + 0x14);
-                    Raw(0x0028F850, {c.eax, local, local_seen});
-                }
-                c.eax = R(c.esi + 0x1C);
-                c.ebp++;
-            }
-            c.esi = R(c.esi + 0x28);
-            if (c.esi != 0) {
-                c.eax = c.esi;
-                c.esi = 0x10;
-                Raw(kZoneAlloc16, {});
-                c.ecx = 0;
-                if (c.eax != 0) {
-                    Wr(c.eax + 0x0C, 0);
-                    Wr(c.eax + 0x08, 0);
-                    Wr(c.eax + 0x04, 0);
-                    Wr(c.eax, 0);
-                } else {
-                    c.eax = 0;
-                }
-                // the local set kept as the context's cache (a failed allocation writes through null, as the game)
-                c.ecx = R(local_seen);
-                c.edx = R(frame);
-                Wr(c.edx + 0x44, c.eax);
-                Wr(c.eax, c.ecx);
-                c.edx = R(local_seen + 4);
-                Wr(c.eax + 4, c.edx);
-                c.ecx = R(local_seen + 8);
-                Wr(c.eax + 8, c.ecx);
-                c.edx = R(local_seen + 12);
-                Wr(c.eax + 12, c.edx);
-            }
-            // the local ids added where not yet seen
-            c.eax = R(local);
-            for (c.esi = 0; int32_t(c.esi) < int32_t(c.eax);) {
-                c.edx = R(local + 4 + c.esi * 4);
-                c.ecx = c.edx & 0x1F;
-                c.eax = 1u << c.ecx;
-                c.ecx = uint32_t(int32_t(c.edx) >> 5);
-                if ((R(local_seen + c.ecx * 4) & c.eax) != 0) {
-                    c.ecx = c.edx & 0x1F;
-                    c.eax = 1u << c.ecx;
-                    c.ecx = uint32_t(int32_t(c.edx) >> 5);
-                    if ((R(c.edi + c.ecx * 4) & c.eax) == 0) {
-                        c.ecx = c.edx & 0x1F;
-                        c.eax = uint32_t(int32_t(c.edx) >> 5);
-                        c.ebp = R(c.edi + c.eax * 4);
-                        c.edx = 1u << c.ecx;
-                        c.ebp |= c.edx;
-                        Wr(c.edi + c.eax * 4, c.ebp);
-                        c.eax = R(c.ebx);
-                        if (int32_t(c.eax) < 0x20) {
-                            c.ecx = R(local + 4 + c.esi * 4);
-                            Wr(c.ebx + 4 + c.eax * 4, c.ecx);
-                            Wr(c.ebx, R(c.ebx) + 1);
-                        }
-                    }
-                }
-                c.eax = R(local);
-                c.esi++;
-            }
-        }
-    }
-    c.esp = esp0 + 0x10;
-}
-
-// Stream_UpdateZoneDistances: the stream system's zone distances reset, then for each of the manager's selectors
-// (first +0x1cc, each next +0x3c, by index into the manager's table +4): the distances of its picked volume point
-// (+0x44), and for each of its flags (+0x38, count +0x34) that is set, the flag's distances, then each of its links
-// (+0x20, count +0x1c, 12 bytes: zone +4, distance +8; a distance of 1 with a nonzero cvar at 0x833a4c) lowering its
-// zone's distance (+0x30) and the zone's own ids (+0x20, count +0x1c) set to it (0 meaning FLT_MAX). Pops its argument.
-void Stream_UpdateZoneDistances(X86Context& c) {
-    Saved saved(c);
-    const uint32_t esp0 = c.esp;
-    const uint32_t manager = R(esp0 + 4);
-    c.esp = esp0 - 0x24;
-    c.esi = title_global<uint32_t>(kPak);
-    Raw(kResetZoneDistances, {0});
-    c.eax = manager;
-    c.ebp = R(c.eax + 0x1CC);
-    uint32_t index = c.ebp;
-    if (c.ebp != 0xFFFFFFFFu) {
-        c.esp = esp0 - 0x2C;
-        for (;;) {
-            c.ecx = manager;
-            c.edi = R(c.ecx + c.ebp * 4 + 4);
-            const uint32_t selector = c.edi;
-            c.eax = R(c.edi + 0x44);
-            if (c.eax != 0) {
-                c.ecx = R(c.eax + 0x1C);
-                c.edx = c.eax + 0x20;
-                const uint32_t a2 = c.edx;
-                c.edx = R(c.eax + 0x18);
-                c.ebx = c.edi;
-                Raw(kSetDistancesFromMask, {c.edx, c.ecx, a2});
-            }
-            c.eax = R(c.edi + 0x34);
-            c.esi = 0;
-            if (c.eax != 0) {
-                uint32_t j = 0;
-                do {
-                    c.eax = Guard(c.esi, R(c.edi + 0x34));
-                    c.ecx = R(c.edi + 0x38);
-                    c.ebp = R(c.ecx + c.eax * 4);
-                    const uint32_t flag = c.ebp;
-                    if (R(c.ebp) != 0) {
-                        c.eax = R(c.ebp + 0x10);
-                        c.ecx = R(c.ebp + 0x0C);
-                        c.edx = c.ebp + 0x14;
-                        c.ebx = c.edi;
-                        Raw(kSetDistancesFromMask, {c.ecx, c.eax, c.edx});
-                        c.ecx = R(c.ebp + 0x1C);
-                        c.ebx = 0;
-                        if (c.ecx != 0) {
-                            uint32_t m = 0;
-                            do {
-                                c.eax = Guard(c.ebx, c.ecx);
-                                c.edx = c.eax * 3;
-                                c.eax = R(c.ebp + 0x20);
-                                const float listed = at<float>(c.eax + c.edx * 4, 8);
-                                c.esi = R(c.eax + c.edx * 4 + 4);
-                                c.eax = c.eax + c.edx * 4;
-                                c.xmm[0].f[0] = listed;
-                                Raw(kCvarGet, {0x00833A4C, 0x0082E098, 0});
-                                c.ecx = R(c.eax + 0x20);
-                                float value = g(0x0083EB20);
-                                if (c.ecx == 0) value = listed;
-                                c.xmm[0].f[0] = value;
-                                const float current = at<float>(c.esi, 0x30);
-                                if (!(value > current)) {
-                                    if (value > current) value = current;  // the game's second COMISS
-                                    // ucomiss/lahf: equal to the constant at 0x83eb34 (not unordered) means FLT_MAX
-                                    const float zero = g(0x0083EB34);
-                                    const bool unordered = std::isnan(value) || std::isnan(zero);
-                                    const bool equal = !unordered && value == zero;
-                                    c.eax = (c.eax & 0xFFFF00FFu) |
-                                            ((uint32_t(unordered || equal) << 6 | uint32_t(unordered) << 2 | 2u |
-                                              uint32_t(unordered || value < zero))
-                                             << 8);
-                                    at<float>(c.esi, 0x30) = value;
-                                    if (equal) c.xmm[0].f[0] = g(0x0082EED0);
-                                    else c.xmm[0].f[0] = value;
-                                    const uint32_t distance = c.xmm[0].u[0];
-                                    c.eax = R(c.esi + 0x1C);
-                                    c.edi = 0;
-                                    if (c.eax != 0) {
-                                        c.ebx = distance;
-                                        c.ebp = title_global<uint32_t>(kPak);
-                                        do {
-                                            c.eax = Guard(c.edi, R(c.esi + 0x1C));
-                                            c.ecx = R(c.esi + 0x20);
-                                            c.edx = R(c.ecx + c.eax * 4);
-                                            c.ecx = c.ebp;
-                                            Raw(kZoneSetDistance, {c.edx, c.ebx, 0});
-                                            c.eax = R(c.esi + 0x1C);
-                                            c.edi++;
-                                        } while (c.edi < c.eax);
-                                        c.ebx = m;
-                                        c.ebp = flag;
-                                    }
-                                    c.edi = selector;
-                                }
-                                c.ecx = R(c.ebp + 0x1C);
-                                m = ++c.ebx;
-                            } while (c.ebx < c.ecx);
-                            c.esi = j;
-                        }
-                    }
-                    c.eax = R(c.edi + 0x34);
-                    j = ++c.esi;
-                } while (c.esi < c.eax);
-                c.ebp = index;
-            }
-            c.eax = manager;
-            c.ecx = R(c.eax + c.ebp * 4 + 4);
-            c.eax = R(c.ecx + 0x3C);
-            index = c.eax;
-            if (c.eax == 0xFFFFFFFFu) break;
-            c.ebp = index;
-        }
-    }
-    c.esp = esp0 + 8;
-}
 }  // namespace
 
-// the zone id, the list and the seen set on the stack, the system in ecx (the function pops its arguments)
-DECOMP_FUNC(0028F850) { decomp::Stream_CollectSearchZones_r(ctx); }
-
-// the manager on the stack (the function pops it)
-DECOMP_FUNC(0028FDB0) { decomp::Stream_UpdateZoneDistances(ctx); }
 
 // ---- from sv_cm_small3.cpp ----
 // Small server, collision, script, model and sound helpers, decompiled from drafts of tools/decomp/draft.py and checked against the original with made-up cases
@@ -3510,22 +1777,8 @@ namespace {
 
 using namespace decomp::regs;
 
-// Stream_LoadScn (002EE680): (load handler): with scn_zoneScenes (0x0095f4f8).
-void Stream_LoadScn(X86Context& c) {
-    c.eax = R32(c.esp + 0x8u);
-    Push(c, c.ebx);
-    c.ebx = R32(0x95F4F8u);
-    Push(c, c.edi);
-    c.edi = R32(c.esp + 0x18u);
-    CallAt(c, 0x002EE600, 0x002EE695);
-    c.edi = Pop(c);
-    c.ebx = Pop(c);
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002EE680) { decomp::Stream_LoadScn(ctx); }
-
 // ---- from a3_r11.cpp ----
 // Empty functions (ret only) that nothing in the game refers to, in 0x220000-0x2F3FFF (batch r11),
 // decompiled from drafts of tools/decomp/draft.py.
@@ -3587,99 +1840,6 @@ namespace decomp {
 namespace {
 
 using namespace decomp::regs;
-
-// Stream_AddZoneRawFile (0028EAA0): a raw file record {data, size} made (from the zone's memory context, else an
-// aligned heap block) and stored under the hash of the name's base name; returns the entry's value address (ret 0xC)
-// (in: ECX)
-void Stream_AddZoneRawFile(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    Push(c, c.ebp);
-    c.ebp = c.esp;
-    c.esp = c.esp & 0xFFFFFFF8u;
-    c.esp = c.esp - 0x104u;
-    Push(c, c.ebx);
-    Push(c, c.esi);
-    Push(c, c.edi);
-    Push(c, c.eax);
-    c.ebx = c.ecx;
-    Push(c, 0x7Fu);
-    c.ecx = c.esp + 0x14u;
-    Push(c, c.ecx);
-    c.edx = c.esp + 0x1Cu;
-    Push(c, c.edx);
-    CallAt(c, 0x000442E0, 0x0028EAC3);
-    SetLow8(c.eax, uint32_t(R8(c.esp + 0x1Cu)));
-    c.esp = c.esp + 0x10u;
-    W8(c.esp + 0x8Fu, uint8_t((c.eax & 0xFF)));
-    Push(c, 0x1u);
-    c.esi = c.esp + 0x94u;
-    c.eax = c.esp + 0x14u;
-    CallAt(c, 0x0001F040, 0x0028EAE3);
-    ua = c.ebx; ub = 0xFFFFFFFFu;
-    c.ecx = 0x20u;
-    c.esi = c.eax;
-    c.edi = c.esp + 0x10u;
-    x86_rep_movs(c, kernel::g_base, 4);
-    if (ua == ub) goto loc_0028EB19;
-    if (int32_t(c.ebx) < 0) goto loc_0028EB0A;
-    if (int32_t(c.ebx) >= int32_t(0x63u)) goto loc_0028EB0A;
-    c.ecx = R32(0x95F638u);
-    c.ecx = R32(c.ecx + c.ebx * 4 + 0x38u);
-    goto loc_0028EB0C;
-loc_0028EB0A:
-    c.ecx = 0u;
-loc_0028EB0C:
-    Push(c, 0x8u);
-    Push(c, 0x10u);
-    CallAt(c, 0x0028C0F0, 0x0028EB15);
-    if (c.eax != 0) goto loc_0028EB25;
-loc_0028EB19:
-    Push(c, 0x8u);
-    Push(c, 0x10u);
-    CallAt(c, 0x00042C50, 0x0028EB22);
-    c.esp = c.esp + 0x8u;
-loc_0028EB25:
-    c.edx = R32(c.ebp + 0xCu);
-    c.ecx = R32(c.ebp + 0x8u);
-    c.esi = c.eax;
-    c.eax = R32(c.ebp + 0x10u);
-    W32(c.esi + 0x4u, c.eax);
-    W32(c.esi, c.edx);
-    c.edi = R32(c.ecx + c.ebx * 4 + 0x5Cu);
-    c.eax = c.esp + 0x10u;
-    c.ebx = c.edi + 0xD8u;
-    CallAt(c, 0x0001D830, 0x0028EB48);
-    c.edx = c.esp + 0xCu;
-    Push(c, c.edx);
-    Push(c, c.ebx);
-    W32(c.esp + 0x14u, c.eax);
-    CallAt(c, 0x000231F0, 0x0028EB57);
-    if (c.eax != 0) {
-        c.eax = R32(c.eax);
-        if (c.eax != 0xFFFFFFFFu) goto loc_0028EB6F;
-    }
-    c.eax = 0u;
-    W32(c.eax, c.esi);
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebx = Pop(c);
-    c.esp = c.ebp;
-    c.ebp = Pop(c);
-    return Ret(c, 0xC);
-loc_0028EB6F:
-    if (c.eax >= R32(c.edi + 0xE0u)) {
-        c.eax = 0u;
-    }
-    c.ecx = R32(c.edi + 0xE4u);
-    c.eax = c.ecx + c.eax * 8 + 0x4u;
-    c.edi = Pop(c);
-    W32(c.eax, c.esi);
-    c.esi = Pop(c);
-    c.ebx = Pop(c);
-    c.esp = c.ebp;
-    c.ebp = Pop(c);
-    return Ret(c, 0xC);
-}
 
 // Stream_RetireRequest (00291850): once the stream system's (esi) request slot is done (state 3, or no slot): it
 // unlinked, the current zone released, the slot id cleared for its memory context kind, state 2, and the request
@@ -3893,7 +2053,6 @@ loc_002922C0:
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(0028EAA0) { decomp::Stream_AddZoneRawFile(ctx); }
 DECOMP_FUNC(00291850) { decomp::Stream_RetireRequest(ctx); }
 DECOMP_FUNC(00291FD0) { decomp::StreamRequest_Init(ctx); }
 DECOMP_FUNC(00292220) { decomp::Stream_IsChunkReady(ctx); }
@@ -3913,104 +2072,6 @@ namespace decomp {
 namespace {
 
 using namespace decomp::regs;
-
-// Stream_InitSmallHeaps (0028F4B0): the small heaps 0x95F624 (0xE4-byte blocks, 12 a page) and the heap header pool
-// 0x95F628 (0x494-byte headers, 16 a page) set up over Z_Malloc'd objects (0 when that fails)
-void Stream_InitSmallHeaps(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    c.esp = c.esp - 0xC4u;
-    Push(c, c.ebx);
-    Push(c, c.esi);
-    Push(c, c.edi);
-    c.edi = 0u;
-    W32(c.esp + 0xCu, c.edi);
-    c.eax = c.esp + 0x18u;
-    c.ecx = 0x10u;
-    c.ebx = 0x4u;
-    c.ecx = c.ecx;
-loc_0028F4D0:
-    W32(c.eax - 0x8u, c.edi);
-    W32(c.eax - 0x4u, c.ebx);
-    W32(c.eax, c.edi);
-    c.eax = c.eax + 0xCu;
-    c.ecx = c.ecx - 1u;
-    if (c.ecx != 0) goto loc_0028F4D0;
-    c.eax = R32(c.esp + 0xCu);
-    ua = c.eax; ub = 0x10u;
-    c.ecx = 0xE4u;
-    c.edx = c.ebx;
-    c.esi = 0xCu;
-    if (int32_t(ua) < int32_t(ub)) {
-        c.eax = c.eax + c.eax * 2;
-        c.eax = c.esp + c.eax * 4 + 0x10u;
-        W32(c.eax, c.ecx);
-        W32(c.eax + 0x4u, c.edx);
-        W32(c.eax + 0x8u, c.esi);
-        W32(c.esp + 0xCu, R32(c.esp + 0xCu) + 1u);
-    }
-    Push(c, 0x3Cu);
-    CallAt(c, 0x00042C10, 0x0028F50D);
-    c.esp = c.esp + 0x4u;
-    if (c.eax != c.edi) {
-        Push(c, c.edi);
-        Push(c, 0x1u);
-        c.ecx = c.esp + 0x14u;
-        Push(c, c.ecx);
-        c.ecx = c.eax;
-        CallAt(c, 0x00044770, 0x0028F523);
-        W32(0x95F624u, c.eax);
-        goto loc_0028F530;
-    }
-    W32(0x95F624u, c.edi);
-loc_0028F530:
-    W32(c.esp + 0xCu, c.edi);
-    c.eax = c.esp + 0x18u;
-    c.ecx = 0x10u;
-    c.ecx = c.ecx;
-loc_0028F540:
-    W32(c.eax - 0x8u, c.edi);
-    W32(c.eax - 0x4u, c.ebx);
-    W32(c.eax, c.edi);
-    c.eax = c.eax + 0xCu;
-    c.ecx = c.ecx - 1u;
-    if (c.ecx != 0) goto loc_0028F540;
-    c.eax = R32(c.esp + 0xCu);
-    c.esi = 0x10u;
-    ua = c.eax; ub = c.esi;
-    c.ecx = 0x494u;
-    c.edx = c.ebx;
-    if (int32_t(ua) < int32_t(ub)) {
-        c.eax = c.eax + c.eax * 2;
-        c.eax = c.esp + c.eax * 4 + 0x10u;
-        W32(c.eax, c.ecx);
-        W32(c.eax + 0x4u, c.edx);
-        W32(c.eax + 0x8u, c.esi);
-        W32(c.esp + 0xCu, R32(c.esp + 0xCu) + 1u);
-    }
-    Push(c, 0x3Cu);
-    CallAt(c, 0x00042C10, 0x0028F57C);
-    c.esp = c.esp + 0x4u;
-    if (c.eax != c.edi) {
-        Push(c, c.edi);
-        Push(c, 0x1u);
-        c.ecx = c.esp + 0x14u;
-        Push(c, c.ecx);
-        c.ecx = c.eax;
-        CallAt(c, 0x00044770, 0x0028F592);
-        c.edi = Pop(c);
-        c.esi = Pop(c);
-        W32(0x95F628u, c.eax);
-        c.ebx = Pop(c);
-        c.esp = c.esp + 0xC4u;
-        return Ret(c);
-    }
-    W32(0x95F628u, c.edi);
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebx = Pop(c);
-    c.esp = c.esp + 0xC4u;
-    return Ret(c);
-}
 
 // SoundBank_AddPart (002C3500): a sound bank part (index) set for the bank with a hashed name (eax) in the table
 // (0x84 bytes each, count +8): data at +0x3C + index * 4; a new bank (fewer than 16) is made with that name and zone
@@ -4129,66 +2190,9 @@ loc_002C358B:
     return Ret(c, 0x10);
 }
 
-// Scn_LoadZoneData (002EE600): a zone's scene data (eax) relocated (table ebx +0x4C) and stored at table + 4 + zone
-// (edi) * 4, its free block handed to the zone's memory context, the byte list cleared, then Scn_SpawnZone and table
-// +0x194 set (in: EAX, EBX, EDI)
-void Scn_LoadZoneData(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    Push(c, c.esi);
-    c.esi = c.eax;
-    c.edx = R32(c.esi + 0x4Cu);
-    c.edx = c.edx + c.esi;
-    Push(c, c.esi);
-    c.ecx = c.edx;
-    W32(c.esi + 0x4Cu, c.edx);
-    CallAt(c, 0x00055B00, 0x002EE613);
-    W32(c.ebx + c.edi * 4 + 0x4u, c.esi);
-    c.ecx = R32(c.esi + 0x48u);
-    if (c.ecx == 0) goto loc_002EE63D;
-    if (int32_t(c.edi) < 0) goto loc_002EE632;
-    if (int32_t(c.edi) >= int32_t(0x63u)) goto loc_002EE632;
-    c.eax = R32(0x95F638u);
-    c.eax = R32(c.eax + c.edi * 4 + 0x38u);
-    goto loc_002EE634;
-loc_002EE632:
-    c.eax = 0u;
-loc_002EE634:
-    c.edx = R32(c.esi + 0x8u);
-    Push(c, c.ecx);
-    CallAt(c, 0x0028D860, 0x002EE63D);
-loc_002EE63D:
-    c.ecx = R32(c.esi + 0x40u);
-    c.esi = c.esi + 0x40u;
-    c.eax = 0u;
-    if (int32_t(c.ecx) == 0) goto loc_002EE666;
-    c.esp = c.esp;
-loc_002EE650:
-    ua = c.eax; ub = R32(c.esi);
-    c.ecx = c.eax;
-    if (ua >= ub) {
-        c.ecx = 0u;
-    }
-    c.edx = R32(c.esi + 0x4u);
-    W8(c.ecx + c.edx * 1, uint8_t(0x0u));
-    c.ecx = R32(c.esi);
-    c.eax = c.eax + 1u;
-    if (c.eax < c.ecx) goto loc_002EE650;
-loc_002EE666:
-    Push(c, c.edi);
-    Push(c, c.ebx);
-    CallAt(c, 0x002EE550, 0x002EE66D);
-    if (R32(c.esi) > 0x0u) {
-        W32(c.ebx + 0x194u, c.esi);
-    }
-    c.esi = Pop(c);
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(0028F4B0) { decomp::Stream_InitSmallHeaps(ctx); }
 DECOMP_FUNC(002C3500) { decomp::SoundBank_AddPart(ctx); }
-DECOMP_FUNC(002EE600) { decomp::Scn_LoadZoneData(ctx); }
-
 // ---- from a3_r16.cpp ----
 // agent 3, batch r16: vehicle spawn, stream, file system, sound, script and server reload functions,
 // decompiled from drafts of tools/decomp/draft.py.
@@ -4294,11 +2298,6 @@ void Res_Construct_2AEB30(X86Context& c) {
     return Ret(c);
 }
 
-// Zone_FindAssetByNameThunk (002B8980): a jump to Zone_FindAssetByName
-void Zone_FindAssetByNameThunk(X86Context& c) {
-    return Jump(c, 0x00298490);
-}
-
 // Zone_FindHashValue (002C02A0): the value of a zone entry by its hash (Zone_FindByHash): its +8, or +0xC when that
 // is 0; 0 when missing
 void Zone_FindHashValue(X86Context& c) {
@@ -4326,7 +2325,6 @@ void Zone_FindHashValue(X86Context& c) {
 }  // namespace
 DECOMP_FUNC(002AEB20) { decomp::Res_Destruct_2AEB20(ctx); }
 DECOMP_FUNC(002AEB30) { decomp::Res_Construct_2AEB30(ctx); }
-DECOMP_FUNC(002B8980) { decomp::Zone_FindAssetByNameThunk(ctx); }
 DECOMP_FUNC(002C02A0) { decomp::Zone_FindHashValue(ctx); }
 
 // ---- from qcom_small6.cpp ----
@@ -4344,57 +2342,6 @@ namespace decomp {
 namespace {
 
 using namespace decomp::regs;
-
-// Stream_ShutdownList (0028E5E0): the command 0x8383A0 removed and the list at 0x95F608 (count 0x95F60C) freed and
-// cleared
-void Stream_ShutdownList(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    Push(c, 0x8383A0u);
-    CallAt(c, 0x002B1DC0, 0x0028E5EA);
-    c.eax = R32(0x95F608u);
-    c.ecx = 0u;
-    c.esp = c.esp + 0x4u;
-    ua = c.eax; ub = c.ecx;
-    W32(0x95F60Cu, c.ecx);
-    W32(0x95F608u, c.ecx);
-    if (ua != ub) {
-        Push(c, c.eax);
-        CallAt(c, 0x000428D0, 0x0028E60A);
-        c.ecx = Pop(c);
-    }
-    return Ret(c);
-}
-
-// StreamRequest_Abort (0028F480): a loading request (esi, +0xDC 1) cancelled (StreamRequest_Cancel) and marked done
-// (+0xDC 2) and aborted (+0xE0 4) (in: ESI)
-void StreamRequest_Abort(X86Context& c) {
-    if (R32(c.esi + 0xDCu) == 0x1u) {
-        Push(c, c.esi);
-        CallAt(c, 0x0028F2F0, 0x0028F48F);
-    }
-    W32(c.esi + 0xDCu, 0x2u);
-    W32(c.esi + 0xE0u, 0x4u);
-    return Ret(c);
-}
-
-// Stream_CreateResourceManager (0028FC80): the resource manager allocated (0x42C60, 0x1E8 bytes) and constructed
-// (ResourceManager_Construct) into 0x95F630, or 0 when that fails
-void Stream_CreateResourceManager(X86Context& c) {
-    Push(c, 0x1E8u);
-    Push(c, 0x4u);
-    CallAt(c, 0x00042C60, 0x0028FC8C);
-    c.esp = c.esp + 0x8u;
-    if (c.eax != 0) {
-        Push(c, c.esi);
-        c.esi = c.eax;
-        CallAt(c, 0x0028EC30, 0x0028FC9B);
-        W32(0x95F630u, c.eax);
-        c.esi = Pop(c);
-        return Ret(c);
-    }
-    W32(0x95F630u, 0x0u);
-    return Ret(c);
-}
 
 // Stream_ReleaseAnimsThunk (00290DE0): Stream_ReleaseAnims of eax and the resource manager (0x95F630)
 void Stream_ReleaseAnimsThunk(X86Context& c) {
@@ -4500,9 +2447,6 @@ void Zone_FindByNameIn(X86Context& c) {
 }  // namespace
 }  // namespace
 
-DECOMP_FUNC(0028E5E0) { decomp::Stream_ShutdownList(ctx); }
-DECOMP_FUNC(0028F480) { decomp::StreamRequest_Abort(ctx); }
-DECOMP_FUNC(0028FC80) { decomp::Stream_CreateResourceManager(ctx); }
 DECOMP_FUNC(00290DE0) { decomp::Stream_ReleaseAnimsThunk(ctx); }
 DECOMP_FUNC(00291240) { decomp::StreamRequest_AbortCellMeshes(ctx); }
 DECOMP_FUNC(00291940) { decomp::Stream_OnEvent3(ctx); }

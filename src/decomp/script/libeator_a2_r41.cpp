@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -1286,14 +1287,14 @@ void BroLvl_libeator_ScrIface_Jump9E8_ScriptKeyTable_Find_fire_trail_fighter_pus
     Push(c, c.ebp);  // 0058E382 push ebp
     if (da >= db) {  // 0058E383 jb 0x0058E42D
         LoadSS(c, 0, R32(0x7C4DA0u));  // 0058E389 movss xmm0, dword ptr [0x007C4DA0]
-        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 0058E391 mulss xmm1, xmm0
+        c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0058E391 mulss xmm1, xmm0
         W32(c.esp + 0x54u, c.xmm[1].u[0]);  // 0058E395 movss [esp+0x54], xmm1
         LoadSS(c, 1, R32(c.esp + 0x24u));  // 0058E39B movss xmm1, dword ptr [esp+0x24]
-        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 0058E3A1 mulss xmm1, xmm0
+        c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0058E3A1 mulss xmm1, xmm0
         W32(c.esp + 0x58u, c.xmm[1].u[0]);  // 0058E3A5 movss [esp+0x58], xmm1
         LoadSS(c, 1, R32(c.esp + 0x20u));  // 0058E3AB movss xmm1, dword ptr [esp+0x20]
         c.ecx = c.esp + 0x44u;  // 0058E3B1 lea ecx, [esp+0x44]
-        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 0058E3B5 mulss xmm1, xmm0
+        c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0058E3B5 mulss xmm1, xmm0
         Push(c, c.ecx);  // 0058E3B9 push ecx
         W32(c.esp + 0x24u, c.xmm[1].u[0]);  // 0058E3BA movss [esp+0x24], xmm1
         CallAt(c, R32(0x922B20u), 0x0058E3C6);  // 0058E3C0 call [0x00922B20]
@@ -1302,13 +1303,13 @@ void BroLvl_libeator_ScrIface_Jump9E8_ScriptKeyTable_Find_fire_trail_fighter_pus
         W32(c.esp + 0x30u, c.edx);  // 0058E3CB mov [esp+0x30], edx
         c.edx = R32(c.eax + 0x8u);  // 0058E3CF mov edx, [eax+0x08]
         LoadSS(c, 2, R32(c.esp + 0x30u));  // 0058E3D2 movss xmm2, dword ptr [esp+0x30]
-        c.xmm[2].f[0] = c.xmm[2].f[0] + F(c.esp + 0x24u);  // 0058E3D8 addss xmm2, [esp+0x24]
+        c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(c.esp + 0x24u));  // 0058E3D8 addss xmm2, [esp+0x24]
         W32(c.esp + 0x34u, c.ecx);  // 0058E3DE mov [esp+0x34], ecx
         LoadSS(c, 1, R32(c.esp + 0x34u));  // 0058E3E2 movss xmm1, dword ptr [esp+0x34]
-        c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.esp + 0x5Cu);  // 0058E3E8 addss xmm1, [esp+0x5C]
+        c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(c.esp + 0x5Cu));  // 0058E3E8 addss xmm1, [esp+0x5C]
         W32(c.esp + 0x38u, c.edx);  // 0058E3EE mov [esp+0x38], edx
         LoadSS(c, 0, R32(c.esp + 0x38u));  // 0058E3F2 movss xmm0, dword ptr [esp+0x38]
-        c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x58u);  // 0058E3F8 addss xmm0, [esp+0x58]
+        c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x58u));  // 0058E3F8 addss xmm0, [esp+0x58]
         W32(c.esp + 0x30u, c.xmm[2].u[0]);  // 0058E3FE movss [esp+0x30], xmm2
         c.eax = R32(c.esp + 0x30u);  // 0058E404 mov eax, [esp+0x30]
         W32(c.esp + 0x34u, c.xmm[1].u[0]);  // 0058E408 movss [esp+0x34], xmm1
@@ -1321,14 +1322,14 @@ void BroLvl_libeator_ScrIface_Jump9E8_ScriptKeyTable_Find_fire_trail_fighter_pus
         goto loc_0058E4CC;  // 0058E428 jmp 0x0058E4CC
     }
     LoadSS(c, 0, R32(0x7F4EE8u));  // 0058E42D movss xmm0, dword ptr [0x007F4EE8]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 0058E435 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0058E435 mulss xmm1, xmm0
     W32(c.esp + 0x54u, c.xmm[1].u[0]);  // 0058E439 movss [esp+0x54], xmm1
     LoadSS(c, 1, R32(c.esp + 0x24u));  // 0058E43F movss xmm1, dword ptr [esp+0x24]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 0058E445 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0058E445 mulss xmm1, xmm0
     W32(c.esp + 0x58u, c.xmm[1].u[0]);  // 0058E449 movss [esp+0x58], xmm1
     LoadSS(c, 1, R32(c.esp + 0x20u));  // 0058E44F movss xmm1, dword ptr [esp+0x20]
     c.eax = c.esp + 0x44u;  // 0058E455 lea eax, [esp+0x44]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 0058E459 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0058E459 mulss xmm1, xmm0
     Push(c, c.eax);  // 0058E45D push eax
     W32(c.esp + 0x24u, c.xmm[1].u[0]);  // 0058E45E movss [esp+0x24], xmm1
     CallAt(c, R32(0x922B20u), 0x0058E46A);  // 0058E464 call [0x00922B20]
@@ -1337,13 +1338,13 @@ void BroLvl_libeator_ScrIface_Jump9E8_ScriptKeyTable_Find_fire_trail_fighter_pus
     c.eax = R32(c.eax + 0x8u);  // 0058E46F mov eax, [eax+0x08]
     W32(c.esp + 0x30u, c.ecx);  // 0058E472 mov [esp+0x30], ecx
     LoadSS(c, 2, R32(c.esp + 0x30u));  // 0058E476 movss xmm2, dword ptr [esp+0x30]
-    c.xmm[2].f[0] = c.xmm[2].f[0] + F(c.esp + 0x24u);  // 0058E47C addss xmm2, [esp+0x24]
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(c.esp + 0x24u));  // 0058E47C addss xmm2, [esp+0x24]
     W32(c.esp + 0x34u, c.edx);  // 0058E482 mov [esp+0x34], edx
     LoadSS(c, 1, R32(c.esp + 0x34u));  // 0058E486 movss xmm1, dword ptr [esp+0x34]
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.esp + 0x5Cu);  // 0058E48C addss xmm1, [esp+0x5C]
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(c.esp + 0x5Cu));  // 0058E48C addss xmm1, [esp+0x5C]
     W32(c.esp + 0x38u, c.eax);  // 0058E492 mov [esp+0x38], eax
     LoadSS(c, 0, R32(c.esp + 0x38u));  // 0058E496 movss xmm0, dword ptr [esp+0x38]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x58u);  // 0058E49C addss xmm0, [esp+0x58]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x58u));  // 0058E49C addss xmm0, [esp+0x58]
     W32(c.esp + 0x30u, c.xmm[2].u[0]);  // 0058E4A2 movss [esp+0x30], xmm2
     c.ecx = R32(c.esp + 0x30u);  // 0058E4A8 mov ecx, [esp+0x30]
     W32(c.esp + 0x34u, c.xmm[1].u[0]);  // 0058E4AC movss [esp+0x34], xmm1
@@ -1438,7 +1439,7 @@ loc_0058E5A7:
     CallAt(c, R32(0x9228DCu), 0x0058E5BF);  // 0058E5B9 call [0x009228DC]
     Push(c, 0x40400000u);  // 0058E5BF push 0x40400000
     CallAt(c, R32(0x922230u), 0x0058E5CA);  // 0058E5C4 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83EB20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0058E5CA fadd [0x0083EB20]
+    { uint32_t ea = (uint32_t)(0x83EB20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0058E5CA fadd [0x0083EB20]
     c.esp = c.esp + 0x14u;  // 0058E5D0 add esp, 0x14
     FstpF(c, c.esp);  // 0058E5D3 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x0058E5DB);  // 0058E5D6 call 0x0011E4F0

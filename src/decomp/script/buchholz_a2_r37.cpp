@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -184,13 +185,13 @@ loc_00762EAD:
     if (!EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_00762F70;  // 00762EC6 jnp 0x00762F70
     W32(c.esp + 0x38u, c.ecx);  // 00762ECC mov [esp+0x38], ecx
     LoadSS(c, 0, R32(c.esp + 0x38u));  // 00762ED0 movss xmm0, dword ptr [esp+0x38]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB9Cu);  // 00762ED6 mulss xmm0, [0x0083EB9C]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EB9Cu));  // 00762ED6 mulss xmm0, [0x0083EB9C]
     W32(c.esp + 0x38u, c.xmm[0].u[0]);  // 00762EDE movss [esp+0x38], xmm0
     CallAt(c, R32(0x9223C4u), 0x00762EEA);  // 00762EE4 call [0x009223C4]
     c.ecx = R32(c.esp + 0x38u);  // 00762EEA mov ecx, [esp+0x38]
     W32(c.esp + 0x38u, c.ecx);  // 00762EEE mov [esp+0x38], ecx
     c.xmm[0].f[0] = float(int32_t(c.eax));  // 00762EF2 cvtsi2ss xmm0, eax
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x38u);  // 00762EF6 addss xmm0, [esp+0x38]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x38u));  // 00762EF6 addss xmm0, [esp+0x38]
     W32(c.esp + 0x38u, c.xmm[0].u[0]);  // 00762EFC movss [esp+0x38], xmm0
     c.edx = R32(c.esp + 0x38u);  // 00762F02 mov edx, [esp+0x38]
     W32(c.esp + 0x38u, c.edx);  // 00762F06 mov [esp+0x38], edx

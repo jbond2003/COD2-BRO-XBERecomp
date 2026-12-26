@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -172,7 +173,7 @@ void BroLvl_buchholz_ShermanFireAtTarget_WaitNotify_762230(X86Context& c) {
     W32(c.esp + 0x20u, c.eax);  // 0076249C mov [esp+0x20], eax
     LoadSS(c, 3, R32(c.esp + 0x20u));  // 007624A0 movss xmm3, dword ptr [esp+0x20]
     Push(c, 0x0u);  // 007624A6 push 0x00
-    c.xmm[3].f[0] = c.xmm[3].f[0] * c.xmm[2].f[0];  // 007624A8 mulss xmm3, xmm2
+    c.xmm[3].f[0] = MulSS(c.xmm[3].f[0], c.xmm[2].f[0]);  // 007624A8 mulss xmm3, xmm2
     W32(c.esp + 0x30u, c.xmm[3].u[0]);  // 007624AC movss [esp+0x30], xmm3
     c.eax = R32(c.esp + 0x30u);  // 007624B2 mov eax, [esp+0x30]
     W32(c.esp + 0x28u, c.ecx);  // 007624B6 mov [esp+0x28], ecx
@@ -183,8 +184,8 @@ void BroLvl_buchholz_ShermanFireAtTarget_WaitNotify_762230(X86Context& c) {
     W32(c.esp + 0x28u, c.eax);  // 007624CC mov [esp+0x28], eax
     Push(c, 0x3F800000u);  // 007624D0 push 0x3F800000
     c.eax = c.esp + 0x2Cu;  // 007624D5 lea eax, [esp+0x2C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[2].f[0];  // 007624D9 mulss xmm0, xmm2
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[2].f[0];  // 007624DD mulss xmm1, xmm2
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[2].f[0]);  // 007624D9 mulss xmm0, xmm2
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[2].f[0]);  // 007624DD mulss xmm1, xmm2
     W32(c.esp + 0x3Cu, c.xmm[1].u[0]);  // 007624E1 movss [esp+0x3C], xmm1
     c.ecx = R32(c.esp + 0x3Cu);  // 007624E7 mov ecx, [esp+0x3C]
     W32(c.esp + 0x40u, c.xmm[0].u[0]);  // 007624EB movss [esp+0x40], xmm0
@@ -245,7 +246,7 @@ loc_0076257D:
         W32(c.esp + 0x48u, c.xmm[0].u[0]);  // 007625C0 movss [esp+0x48], xmm0
         W32(c.esp + 0x34u, c.eax);  // 007625C6 mov [esp+0x34], eax
         LoadSS(c, 0, R32(c.esp + 0x34u));  // 007625CA movss xmm0, dword ptr [esp+0x34]
-        c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EB98u);  // 007625D0 addss xmm0, [0x0083EB98]
+        c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EB98u));  // 007625D0 addss xmm0, [0x0083EB98]
         c.ecx = c.esp + 0x44u;  // 007625D8 lea ecx, [esp+0x44]
         Push(c, 0x43FA0000u);  // 007625DC push 0x43FA0000
         Push(c, c.ecx);  // 007625E1 push ecx

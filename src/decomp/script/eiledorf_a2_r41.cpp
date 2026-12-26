@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -337,9 +338,9 @@ void BroLvl_eiledorf_GetCvarInt_RadiusDamage_g_player_maxhealth(X86Context& c) {
     c.eax = 0x258u;  // 007475DB mov eax, 0x258
 loc_007475E0:
     c.xmm[0].f[0] = float(int32_t(c.eax));  // 007475E0 cvtsi2ss xmm0, eax
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB24u);  // 007475E4 mulss xmm0, [0x0083EB24]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EB24u));  // 007475E4 mulss xmm0, [0x0083EB24]
     W32(c.esp + 0x18u, c.xmm[0].u[0]);  // 007475EC movss [esp+0x18], xmm0
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EC68u);  // 007475F2 mulss xmm0, [0x0083EC68]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EC68u));  // 007475F2 mulss xmm0, [0x0083EC68]
     c.ecx = R32(c.esp + 0x18u);  // 007475FA mov ecx, [esp+0x18]
     W32(c.esp + 0x14u, c.xmm[0].u[0]);  // 007475FE movss [esp+0x14], xmm0
     c.eax = R32(c.esp + 0x14u);  // 00747604 mov eax, [esp+0x14]
@@ -353,7 +354,7 @@ loc_007475E0:
     W32(c.esp + 0x28u, c.eax);  // 00747621 mov [esp+0x28], eax
     LoadSS(c, 0, R32(c.esp + 0x28u));  // 00747625 movss xmm0, dword ptr [esp+0x28]
     W32(c.esp + 0x24u, c.eax);  // 0074762B mov [esp+0x24], eax
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x24u);  // 0074762F mulss xmm0, [esp+0x24]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x24u));  // 0074762F mulss xmm0, [esp+0x24]
     c.eax = c.esp + 0x30u;  // 00747635 lea eax, [esp+0x30]
     Push(c, c.eax);  // 00747639 push eax
     W32(c.esp + 0x24u, c.xmm[0].u[0]);  // 0074763A movss [esp+0x24], xmm0

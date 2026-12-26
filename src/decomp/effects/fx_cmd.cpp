@@ -82,16 +82,7 @@ uint32_t FxSpawnCmd_Copy(uint32_t to, uint32_t from) {
     ctx.edx = (at<uint32_t>(from, 0x204) & 0xFFFF0000u) | at<uint16_t>(from, 0x20E);
     return to;
 }
-uint32_t FX_CallComponentsById(uint32_t list, uint32_t id, uint32_t slot, uint32_t a, uint32_t b, bool two);
 }  // namespace
-
-// the instance in eax, the owner in ecx
-DECOMP_FUNC(00296D80) {
-    decomp::FxInstance_Init(ctx.eax, ctx.ecx);
-    ctx.ecx = 2;
-    ctx.edx = 0;
-    decomp::ReturnCdecl(ctx);
-}
 
 // the placement in eax
 DECOMP_FUNC(00023A70) {
@@ -110,13 +101,6 @@ DECOMP_FUNC(00024520) {
     ctx.esp += 4 + 4;
 }
 
-// the list, the id and two values on the stack (ret 0x10): each matching effect's components' +8
-DECOMP_FUNC(00296B80) {
-    ctx.eax = decomp::FX_CallComponentsById(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), 8, decomp::Arg(ctx, 2),
-                                            decomp::Arg(ctx, 3), true);
-    ctx.esp += 4 + 0x10;
-}
-
 // ---- from qcom_small6.cpp ----
 // Small memory context, stream, common, math and cvar helpers in 0x28C000-0x29FFFF,
 // decompiled from drafts of tools/decomp/draft.py.
@@ -133,11 +117,5 @@ namespace {
 
 using namespace decomp::regs;
 
-// Res_Destruct_296DE0 (00296DE0): the vtable set to 0x837728, then on to ResourceManager_Destruct (in: ECX)
-void Res_Destruct_296DE0(X86Context& c) {
-    W32(c.ecx, 0x837728u);
-    return Jump(c, 0x0028D7D0);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(00296DE0) { decomp::Res_Destruct_296DE0(ctx); }

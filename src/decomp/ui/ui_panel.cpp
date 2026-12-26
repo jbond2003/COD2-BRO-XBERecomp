@@ -67,54 +67,12 @@ constexpr uint32_t X86Context::*kEdi = &X86Context::edi;
 constexpr uint32_t kStrncpy = 0x001EED80;   // strncpy (cdecl)
 constexpr uint32_t kAlloc = 0x00042C10;     // Z_Malloc (cdecl, the size)
 
-// Panel_Load (esi the panel file's data, edi the panel; the name, ret 4): false (al 0) without data; else the name
-// copied into the panel (+0x1d, 0x40 bytes), the element defaults made in the 16-aligned frame (the three vectors
-// 0x82e160, 0x82e170, 0x82e180 scaled by 0x82e140, the colour words 0x82e290..0x82e29c) and each element of the file
-// (a little-endian count first) read by Panel_ParseElement (0x3370d0: ecx the panel; the data, the read offset, the
-// defaults); true (al 1)
-uint32_t Panel_Load(uint32_t data, uint32_t panel, uint32_t name, uint32_t eax) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp;
-    const uint32_t a = ((entry - 4) & ~15u) - 0x4C;  // push ebp, the aligned frame
-    ctx.esp = a - 4;                                 // push ebx
-    const uint32_t offset = a + 8, defaults = a + 0x0C;
-    kernel::W32(offset, 0);
-    if (data == 0) {
-        ctx.esp = entry;
-        return eax & ~0xFFu;
-    }
-    Call(kStrncpy, {panel + 0x1D, name, 0x40});
-    const float scale = g(0x0082E140);
-    for (int i = 0; i < 4; i++) ctx.xmm[0].f[i] = scale;
-    for (uint32_t v = 0; v < 3; v++)
-        for (uint32_t i = 0; i < 4; i++) {
-            ctx.xmm[1].f[i] = at<float>(0x0082E160 + v * 0x10, i * 4) * scale;
-            title_global<float>(defaults + v * 0x10 + i * 4) = ctx.xmm[1].f[i];
-        }
-    for (uint32_t i = 0; i < 4; i++) kernel::W32(defaults + 0x30 + i * 4, title_global<uint32_t>(0x0082E290 + i * 4));
-    const uint32_t read = kernel::R32(offset);
-    const uint32_t count = uint32_t(title_global<uint8_t>(data + read)) | uint32_t(title_global<uint8_t>(data + read + 1)) << 8 |
-                           uint32_t(title_global<uint8_t>(data + read + 2)) << 16 | uint32_t(title_global<uint8_t>(data + read + 3)) << 24;
-    eax = read + 4;
-    kernel::W32(offset, eax);
-    for (int32_t n = int32_t(count); n > 0; n--)
-        eax = CallRegs(0x003370D0, {{kEax, defaults}, {kEcx, panel}, {kEbx, uint32_t(n)}, {kEsi, data}, {kEdi, panel}},
-                       {data, offset, defaults});
-    ctx.esp = entry;
-    return (eax & ~0xFFu) | 1;
-}
 }  // namespace
 uint32_t UIText_Construct(uint32_t ecx, uint32_t edx);
 namespace {
 
 }  // namespace
 }  // namespace
-
-// the panel file's data in esi, the panel in edi; the name (ret 4); al the answer
-DECOMP_FUNC(00337380) {
-    ctx.eax = decomp::Panel_Load(ctx.esi, ctx.edi, decomp::Arg(ctx, 0), ctx.eax);
-    ctx.esp += 4 + 4;
-}
 
 // ---- from game_mid.cpp ----
 // Middle-sized game and front-end functions: weapons, dialogue, waits, spawns and orientation of entities, the
@@ -315,21 +273,8 @@ uint32_t VCall(uint32_t object, uint32_t slot, std::initializer_list<uint32_t> a
 // an object's deleting destructor (vtable slot 0) with flags 1: destroyed and freed
 uint32_t Delete(uint32_t object) { return VCall(object, 0, {1}); }
 }  // namespace
-uint32_t Panel_Clear(uint32_t panel);
 
-// Panel's deleting destructor (the panel in esi): cleared, freed with flags bit 0; returns the panel
-uint32_t Panel_DeletingDtor(uint32_t panel, uint32_t flags) {
-    Panel_Clear(panel);
-    if (flags & 1) Call(kFree, {panel});
-    return panel;
-}
 }  // namespace
-
-// the panel in esi, the flags on the stack (ret 4)
-DECOMP_FUNC(000121D0) {
-    ctx.eax = decomp::Panel_DeletingDtor(ctx.esi, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
 
 // ---- from ui_panel.cpp ----
 // The front end's panels (the pictures and texts loaded from a panel file): lookups by name, decompiled.
@@ -345,36 +290,7 @@ constexpr uint32_t kStringAppend = 0x0011EB90;       // a character appended to 
 
 }  // namespace
 
-// a string read from a panel file (the data at base, the read offset at *cursor): a 16-bit length, then that many
-// characters appended one by one to out, the offset moved past each before its append. Each character goes out as
-// the game's local holds it: its low byte over the ecx the function was given (pushed there). The appends run at
-// the game's depth (3 registers pushed). eax the last append's, or the length
-uint32_t Panel_ReadString(uint32_t cursor, uint32_t base, uint32_t out, uint32_t ecx) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t start = at<uint32_t>(cursor, 0);
-    const int32_t length = int16_t(at<uint8_t>(start + base, 0) | at<uint8_t>(start + base, 1) << 8);
-    at<uint32_t>(cursor, 0) = start + 2;
-    if (length <= 0) return uint32_t(length);
-    const uint32_t entry = ctx.esp;
-    ctx.esp = entry - 0xC;
-    uint32_t eax = 0;
-    for (int32_t i = 0; i < length; i++) {
-        const uint32_t offset = at<uint32_t>(cursor, 0);
-        const uint32_t c = at<uint8_t>(offset + base, 0);
-        at<uint32_t>(cursor, 0) = offset + 1;
-        eax = CallReg(&X86Context::ecx, out, kStringAppend, {(ecx & ~0xFFu) | c});
-    }
-    ctx.esp = entry;
-    return eax;
-}
-
 }  // namespace
-
-// the cursor in esi, the data in edi, the out on the stack
-DECOMP_FUNC(00316580) {
-    ctx.eax = decomp::Panel_ReadString(ctx.esi, ctx.edi, decomp::Arg(ctx, 0), ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from ui_small.cpp ----
 // Small front-end functions: menu movie panels, pictures and quads, HUD compass and weapon name, chapter menu, dialogs,

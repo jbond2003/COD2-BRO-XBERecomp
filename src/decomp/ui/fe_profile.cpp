@@ -1,6 +1,7 @@
 // ui / fe_profile: decompiled functions of this engine module, gathered from the batches they were done in
 // (each part below keeps its batch's notes). Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine
 // (GPL-2.0-or-later, used here under GPL-3.0); the code is rebuilt from the game's own code.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include <utility>
 #include "decomp/regs.h"
@@ -169,93 +170,10 @@ uint32_t ShowOkDialog(uint32_t title, uint32_t callback) {
     return Layout();
 }
 
-// ProfileMenu_ShowFormatSuccessDialog: "format succeeded" without buttons, closed by itself: its timer (+0x54) from
-// 0x83eba8 and its timeout handler (+0x48) 0x3388c0
-uint32_t ProfileMenu_ShowFormatSuccessDialog() {
-    Frame frame({t_ctx->edi});
-    ShowDialog(0x0082AFC8);  // "MEM_FORMAT_SUCCESS"
-    const uint32_t dialog = CurrentDialog();
-    at<uint32_t>(dialog, 0x54) = title_global<uint32_t>(0x0083EBA8);
-    at<uint32_t>(dialog, 0x48) = 0x003388C0;
-    return Layout();
-}
 
-uint32_t AutosaveMenu_ShowFormatSuccessDialog() {
-    Frame frame({t_ctx->esi, t_ctx->edi});
-    return ShowOkDialog(0x0082AFC8, 0x003380D0);  // "MEM_FORMAT_SUCCESS"
-}
-
-uint32_t AutosaveMenu_ShowDeleteSuccessDialog(uint32_t menu) {
-    Frame frame({t_ctx->esi, t_ctx->edi});
-    at<uint8_t>(menu, 0x39) = 0;
-    return ShowOkDialog(0x0082AFAC, 0x00338300);  // "MEM_DELETE_SUCCESSFUL_XBOX"
-}
-
-// ProfileMenu_ShowDeleteSuccessDialog: the profile screen (screen 0xf of the front end, 0x95f8f8 +4) told the
-// delete went through (+0x39), then "delete succeeded"
-uint32_t ProfileMenu_ShowDeleteSuccessDialog() {
-    const uint32_t screen = at<uint32_t>(at<uint32_t>(title_global<uint32_t>(0x0095F8F8), 4), 0x3C);
-    Frame frame({t_ctx->esi, t_ctx->edi});
-    at<uint8_t>(screen, 0x39) = 1;
-    return ShowOkDialog(0x0082AFAC, 0x00339F20);  // "MEM_DELETE_SUCCESSFUL_XBOX"
-}
-
-// AutosaveMenu_Update (thiscall; the time on the stack, ret 4): the storage polled (0xd24a0); a pending "no memory
-// unit" warning (+0x84) shown; a pending storage check (+0x85) done: closed (+0x40) once a result is shown (+0x38)
-// or in state 1, checked again in state 2, else closed when the mode (+0x48) is 0 or 2. Then, unless the front end
-// is paused (0x95f91e), the menu's own update (UIMenu_Update)
-void AutosaveMenu_Update(uint32_t menu, uint32_t time) {
-    X86Context& c = *t_ctx;
-    Frame frame({c.esi});
-    Call(0x000D24A0, {});
-    if (at<uint8_t>(menu, 0x84) != 0) {
-        at<uint8_t>(menu, 0x84) = 0;
-        CallEax(0x00333640, menu, {});  // AutosaveMenu_ShowNoSaveDialog
-    }
-    if (at<uint8_t>(menu, 0x85) != 0) {
-        const uint8_t shown = at<uint8_t>(menu, 0x38);
-        at<uint8_t>(menu, 0x85) = 0;
-        const uint32_t state = at<uint32_t>(menu, 0x44);
-        if (shown != 0 || state == 1) {
-            VCall(menu, 0x40);
-        } else if (state == 2) {
-            CallReg(&X86Context::esi, menu, 0x00333EE0, {});  // AutosaveMenu_CheckStorage
-        } else {
-            const uint32_t mode = at<uint32_t>(menu, 0x48);
-            if (mode == 0 || mode == 2) VCall(menu, 0x40);
-        }
-    }
-    if (title_global<uint8_t>(0x0095F91E) == 0) CallReg(&X86Context::ecx, menu, 0x00314BA0, {time});
-}
 }  // namespace
 }  // namespace
 
-DECOMP_FUNC(003388F0) {
-    ctx.eax = decomp::ProfileMenu_ShowFormatSuccessDialog();
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00338100) {
-    ctx.eax = decomp::AutosaveMenu_ShowFormatSuccessDialog();
-    decomp::ReturnCdecl(ctx);
-}
-
-// the menu in eax
-DECOMP_FUNC(00339C70) {
-    ctx.eax = decomp::AutosaveMenu_ShowDeleteSuccessDialog(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00339FA0) {
-    ctx.eax = decomp::ProfileMenu_ShowDeleteSuccessDialog();
-    decomp::ReturnCdecl(ctx);
-}
-
-// the menu in ecx; the time on the stack (ret 4)
-DECOMP_FUNC(00338040) {
-    decomp::AutosaveMenu_Update(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
 
 // ---- from fe_hud_r22.cpp ----
 // Front end and HUD screen functions (agent 1, round 22): the HUD components' setups (use hint, tank icon, health),
@@ -630,96 +548,12 @@ uint32_t CreateProfileMenu_Backspace(uint32_t menu) {
     return eax;
 }
 
-// a jump to another function at the end of this one (the game's jmp): it runs at the entry esp, on the caller's return
-// address, and leaves eax, ecx and edx as it leaves them
-uint32_t TailCall(uint32_t fn, std::initializer_list<RegArg> regs) {
-    X86Context& c = *t_ctx;
-    const uint32_t saved[5] = {c.ebx, c.esi, c.edi, c.ebp, c.esp};
-    for (const RegArg& r : regs) c.*r.reg = r.value;
-    {
-        X86GuestFp guest_fp(c);
-        x86_icall(c, kernel::g_base, fn);
-    }
-    c.ebx = saved[0], c.esi = saved[1], c.edi = saved[2], c.ebp = saved[3], c.esp = saved[4];
-    return c.eax;
-}
-
-// AutosaveMenu_OnProfilesRead (ebx the autosave menu): after a pending save (+0x51, cleared) the save of the slot
-// +0x4c goes on (0x337f00, a jump: eax the slot, ecx the menu); else the slots looked at (0x8d50dd set, +0x36 cleared):
-// a used slot with a name gives its name (+0x5c - 8) and its time (0x30cd70, +0x5c - 4) and is not free (+0x5c 0;
-// 0x95fd14 from 0x8ddaa8), the autosave slot 0x8dce40 marked changed (+0x36, its id +0x38c kept in 0x8dcf14) when
-// autosaving (0x8dcf10); a used slot without a name is freed; a free slot gets +0x5c 1; when autosaving with every slot
-// free the id is cleared and +0x36 set. Then the texts redone (0x30ccb0), the dialogs refreshed (0x31f6e0) and the front
-// end's save screen told (+0x44 1), or when autosaving told 2 and the save of the slot 0x8dce40 goes on (a jump)
-uint32_t AutosaveMenu_OnProfilesRead(uint32_t menu) {
-    X86Context& c = *t_ctx;
-    const uint32_t entry = c.esp;
-    if (at<uint8_t>(menu, 0x51) != 0) {
-        at<uint8_t>(menu, 0x51) = 0;
-        return TailCall(0x00337F00, {{kEax, at<uint32_t>(menu, 0x4C)}, {kEcx, menu}});
-    }
-    c.esp = entry - 0x0C;  // push ebp, esi, edi
-    uint32_t saves = title_global<uint32_t>(0x0095F480);
-    title_global<uint8_t>(0x008D50DD) = 1;
-    at<uint8_t>(menu, 0x36) = 0;
-    uint32_t eax = 0;
-    for (uint32_t slot = 0; slot < 4; slot++) {
-        const uint32_t off = slot * 0x3CC, flag = menu + 0x5C + slot * 12;
-        if (at<uint8_t>(saves, slot + 0x11E7) != 0) {
-            eax = saves + off + 0x2A8;
-            if (at<uint8_t>(saves, off + 0x2A8) != 0) {
-                if (title_global<uint8_t>(0x008DCF10) != 0 && slot == title_global<uint32_t>(0x008DCE40) &&
-                    at<uint32_t>(saves, off + 0x38C) != title_global<uint32_t>(0x008DCF14)) {
-                    title_global<uint32_t>(0x008DCF14) = at<uint32_t>(saves, off + 0x38C);
-                    at<uint8_t>(menu, 0x36) = 1;
-                }
-                at<uint32_t>(flag, -8u) = eax;
-                eax = CallRegs(0x0030CD70, {{kEax, eax}, {kEcx, saves}, {kEbx, menu}, {kEsi, slot}, {&X86Context::edi, flag},
-                                            {&X86Context::ebp, off}}, {});
-                saves = title_global<uint32_t>(0x0095F480);
-                at<uint32_t>(flag, -4u) = eax;
-                at<uint8_t>(flag, 0) = 0;
-                c.xmm[0].u[0] = title_global<uint32_t>(0x008DDAA8);  // movss: xmm0 the float, its upper lanes 0
-                c.xmm[0].u[1] = c.xmm[0].u[2] = c.xmm[0].u[3] = 0;
-                title_global<uint32_t>(0x0095FD14) = c.xmm[0].u[0];
-                continue;
-            }
-            at<uint8_t>(saves, slot + 0x11E7) = 0;
-        }
-        at<uint8_t>(flag, 0) = 1;
-    }
-    if (title_global<uint8_t>(0x008DCF10) != 0) {
-        bool all_free = true;
-        for (uint32_t slot = 0; slot < 4; slot++)
-            if (at<uint8_t>(menu, 0x5C + slot * 12) == 0) all_free = false;
-        if (all_free) {
-            title_global<uint32_t>(0x008DCF14) = 0;
-            at<uint8_t>(menu, 0x36) = 1;
-        }
-    }
-    CallRegs(0x0030CCB0, {{kEsi, menu}}, {});
-    eax = CallRegs(0x0031F6E0, {{kEax, title_global<uint32_t>(0x0095F900)}, {kEsi, menu}}, {});
-    const uint32_t screen = at<uint32_t>(at<uint32_t>(title_global<uint32_t>(0x0095F8FC), 4), 0x1C);
-    c.esp = entry;
-    if (title_global<uint8_t>(0x008DCF10) == 0) {
-        at<uint32_t>(screen, 0x44) = 1;
-        return title_global<uint32_t>(0x0095F8FC);
-    }
-    at<uint32_t>(screen, 0x44) = 2;
-    return TailCall(0x00337F00, {{kEax, title_global<uint32_t>(0x008DCE40)}, {kEcx, menu}});
-}
 }  // namespace
 }  // namespace
 
 // the menu in esi
 DECOMP_FUNC(003258C0) {
     ctx.eax = decomp::CreateProfileMenu_Backspace(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the autosave menu in ebx
-DECOMP_FUNC(003381C0) {
-    ctx.eax = decomp::AutosaveMenu_OnProfilesRead(ctx.ebx);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -743,105 +577,9 @@ uint32_t Method_fe_options(uint32_t object, uint32_t slot, std::initializer_list
     return CallRegs(at<uint32_t>(vtable, slot), {{kEcx, object}, {vt_reg, vtable}}, args);
 }
 
-// CreateProfileMenu_HandleSelect: the type sound played; a key below 0x24 typed (0x325980, the key in ebx), else
-// 0x24 to 0x27 through the game's jump table: backspace, the case switched, the name finished
-uint32_t CreateProfileMenu_HandleSelect(uint32_t menu, uint32_t key) {
-    Depth d(4);  // push esi
-    CallRegs(0x0032D660, {{kEsi, menu}}, {});
-    if (int32_t(key) <= 0x23) return CallRegs(0x00325980, {{kEax, key}, {kEsi, menu}}, {});
-    const uint32_t i = key - 0x24;
-    if (i > 3) return key;
-    // the game's jump table (0x338c84): one of the targets above, read as the game reads it
-    switch (title_global<uint32_t>(0x00338C84 + i * 4)) {
-    case 0x00338C60: return CallRegs(0x00325980, {{kEax, key}, {kEsi, menu}, {kEcx, i}}, {});
-    case 0x00338C69: return CallRegs(0x003258C0, {{kEax, key}, {kEsi, menu}, {kEcx, i}}, {});
-    case 0x00338C72: return CallRegs(0x0030D4C0, {{kEax, key}, {kEsi, menu}, {kEcx, i}}, {});
-    case 0x00338C7B: return CallRegs(0x00338B70, {{kEax, key}, {kEsi, menu}, {kEcx, i}}, {});
-    default: return key;
-    }
-}
 
-
-// CreateProfileMenu_Finish: the typed name (+0x198, length +0x1ac) stripped of trailing blanks and copied to the
-// profile name 0x8dce30 (16 bytes), the keyboard closed (0x316320), the background movie opened (no flag check
-// here); then the screen manager closed with 1 when the profile was made from the in-game menu (0x8dd1cf) or the
-// screen asked so once (+0x34), else the dialog state set to 3 and the menu's owner closed with 15
-uint32_t CreateProfileMenu_Finish(uint32_t menu) {
-    X86Context& c = *t_ctx;
-    int32_t n = int32_t(at<uint32_t>(menu, 0x1AC)) - 1;
-    if (n > 0) {
-        c.ecx = WithAl(c.ecx, 0x20);
-        while (at<uint8_t>(menu, 0x198 + uint32_t(n)) == 0x20) {
-            at<uint8_t>(menu, 0x198 + uint32_t(n)) = 0;
-            if (--n <= 0) break;
-        }
-    }
-    for (uint32_t i = 0; i < 0x10; i++) title_global<uint8_t>(0x008DCE30 + i) = at<uint8_t>(menu, 0x198 + i);
-    Call(0x00316320, {0});
-    if (Call(kMovieOpen, {0x0082CACC}) & 0xFF) {
-        Call(kSetQuadRect, {title_global<uint32_t>(0x0095F458), 0, 0, 0x44200000, 0x43F00000});
-        title_global<uint8_t>(0x0095F91A) = 1;
-    }
-    if (title_global<uint8_t>(0x008DD1CF) == 1) return Method_fe_options(title_global<uint32_t>(0x0095F8F8), 0x0C, {1}, kEax);
-    if (at<uint8_t>(menu, 0x34) != 0) {
-        at<uint8_t>(menu, 0x34) = 0;
-        return Method_fe_options(title_global<uint32_t>(0x0095F8F8), 0x0C, {1}, kEdx);
-    }
-    const uint32_t screens = title_global<uint32_t>(0x0095F8F8);
-    at<uint32_t>(at<uint32_t>(at<uint32_t>(screens, 4), 0x3C), 0x4C) = 3;
-    return Method_fe_options(at<uint32_t>(menu, 8), 0x0C, {0x0F}, kEax);
-}
-
-// AutosaveMenu_SelectSlot: when the save device has room (0x333e20) the slot taken (the profile's +0x11ec and the
-// menu's +0x4c); with no device trouble (+0x36, +0x37) the save started (0x3334b0), else the overwrite dialog shown,
-// its two buttons given their handlers and the first button selected and highlighted
-uint32_t AutosaveMenu_SelectSlot(uint32_t menu, uint32_t slot) {
-    Depth d(8);  // push esi, edi
-    uint32_t eax = CallRegs(0x00333E20, {{kEsi, menu}, {kEdi, slot}}, {});
-    if ((eax & 0xFF) == 0) return eax;
-    at<uint32_t>(title_global<uint32_t>(0x0095F480), 0x11EC) = slot;
-    at<uint32_t>(menu, 0x4C) = slot;
-    if (at<uint8_t>(menu, 0x36) == 0 && at<uint8_t>(menu, 0x37) == 0) {
-        at<uint8_t>(menu, 0x50) = 0;
-        return CallRegs(0x003334B0, {{kEsi, menu}, {kEdi, slot}}, {});
-    }
-    at<uint8_t>(menu, 0x50) = 1;
-    uint32_t mgr = title_global<uint32_t>(0x0095F900);
-    CallRegs(0x003319E0, {{kEax, 0x0082AE6C}, {kEcx, mgr}, {kEsi, menu}, {kEdi, slot}}, {mgr, 0, 0, 0x0082DFEB, 1});
-    mgr = title_global<uint32_t>(0x0095F900);
-    CallRegs(0x00012320, {{kEax, mgr}, {kEsi, menu}, {kEdi, slot}}, {0x0082C8B8, 0x003335A0});
-    mgr = title_global<uint32_t>(0x0095F900);
-    CallRegs(0x00012320, {{kEax, mgr}, {kEsi, menu}, {kEdi, slot}}, {0x0082C8A8, 0x003125D0});
-    mgr = title_global<uint32_t>(0x0095F900);
-    const uint32_t button = at<uint32_t>(at<uint32_t>(mgr, 4), (at<uint32_t>(mgr, 0x0C) != 0 ? 1u : 0u) * 4);
-    at<uint16_t>(button, 0x22) = 1;
-    at<uint8_t>(button, 0x5A) = 1;
-    mgr = title_global<uint32_t>(0x0095F900);
-    const uint32_t index = at<uint32_t>(mgr, 0x0C) != 0 ? 1u : 0u;
-    const uint32_t list = at<uint32_t>(mgr, 4);
-    return CallRegs(0x0031F4B0, {{kEax, WithAl(mgr, 1)}, {kEcx, index}, {kEdx, list}, {kEsi, at<uint32_t>(mgr, 0x0C)},
-                                 {kEdi, at<uint32_t>(list, index * 4)}}, {});
-}
 }  // namespace
 }  // namespace
-
-// the menu in ecx, the key (ret 4)
-DECOMP_FUNC(00338C40) {
-    ctx.eax = decomp::CreateProfileMenu_HandleSelect(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 8;
-}
-
-// the menu in esi
-DECOMP_FUNC(00338B70) {
-    ctx.eax = decomp::CreateProfileMenu_Finish(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the menu in ecx, the slot in eax
-DECOMP_FUNC(00337F00) {
-    ctx.eax = decomp::AutosaveMenu_SelectSlot(ctx.ecx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from fe_profile.cpp ----
 // The create profile screen's keyboard, decompiled: its letter keys switched between lower and upper case.
@@ -1742,11 +1480,11 @@ loc_0033AA8E:
     W32(c.esp + 0x1Cu, c.eax);  // 0033AAB1 mov [esp+0x1C], eax
     { uint32_t ea = (uint32_t)(c.esp + 0x1Cu); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }  // 0033AAB5 fild [esp+0x1C]
     if (int32_t(ua) < 0) {  // 0033AAB9 jnl 0x0033AAC1
-        { uint32_t ea = (uint32_t)(0x83ECC0u); double s = kernel::G<double>(ea); double d = ST_a3r9(c, 0); ST_a3r9(c, 0) = x87_prec(c, (d + s)); }  // 0033AABB fadd [0x0083ECC0]
+        { uint32_t ea = (uint32_t)(0x83ECC0u); double s = kernel::G<double>(ea); double d = ST_a3r9(c, 0); ST_a3r9(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint64_t>(ea)))); }  // 0033AABB fadd [0x0083ECC0]
     }
     { uint32_t ea = (uint32_t)(c.esp + 0x1Cu); kernel::G<double>(ea) = ST_a3r9(c, 0); x87_pop(c); }  // 0033AAC1 fstp [esp+0x1C]
     { uint32_t ea = (uint32_t)(c.esp + 0x1Cu); x87_push(c, kernel::G<double>(ea)); }  // 0033AAC5 fld [esp+0x1C]
-    { uint32_t ea = (uint32_t)(0x83ECB0u); double s = kernel::G<double>(ea); double d = ST_a3r9(c, 0); ST_a3r9(c, 0) = x87_prec(c, (d * s)); }  // 0033AAC9 fmul [0x0083ECB0]
+    { uint32_t ea = (uint32_t)(0x83ECB0u); double s = kernel::G<double>(ea); double d = ST_a3r9(c, 0); ST_a3r9(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint64_t>(ea)))); }  // 0033AAC9 fmul [0x0083ECB0]
     CallAt(c, 0x001F0BF4, 0x0033AAD4);  // 0033AACF call 0x001F0BF4
     c.ecx = c.esp + 0x28u;  // 0033AAD4 lea ecx, [esp+0x28]
     Push(c, c.ecx);  // 0033AAD8 push ecx
@@ -1807,7 +1545,7 @@ loc_0033AB60:
     Push(c, 0x0u);  // 0033AB95 push 0x00
     Push(c, 0x43480000u);  // 0033AB97 push 0x43480000
     if (int32_t(ua) < 0) {  // 0033AB9C jnl 0x0033ABA4
-        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST_a3r9(c, 0); ST_a3r9(c, 0) = x87_prec(c, (d + s)); }  // 0033AB9E fadd [0x0083EB2C]
+        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST_a3r9(c, 0); ST_a3r9(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0033AB9E fadd [0x0083EB2C]
     }
     FstpF_a3r9(c, c.esp + 0x28u);  // 0033ABA4 fstp [esp+0x28]
     c.edx = R32(c.esp + 0x28u);  // 0033ABA8 mov edx, [esp+0x28]
@@ -1825,7 +1563,7 @@ loc_0033AB60:
     Push(c, 0x0u);  // 0033ABD2 push 0x00
     Push(c, 0x43660000u);  // 0033ABD4 push 0x43660000
     if (int32_t(ua) < 0) {  // 0033ABD9 jnl 0x0033ABE1
-        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST_a3r9(c, 0); ST_a3r9(c, 0) = x87_prec(c, (d + s)); }  // 0033ABDB fadd [0x0083EB2C]
+        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST_a3r9(c, 0); ST_a3r9(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0033ABDB fadd [0x0083EB2C]
     }
     FstpF_a3r9(c, c.esp + 0x48u);  // 0033ABE1 fstp [esp+0x48]
     c.edx = R32(c.esp + 0x48u);  // 0033ABE5 mov edx, [esp+0x48]

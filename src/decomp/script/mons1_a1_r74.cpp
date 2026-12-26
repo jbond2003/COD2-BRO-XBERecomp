@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -160,7 +161,7 @@ void BroLvl_mons1_CheckGarandBazooka_WaitLoop_6DEA10(X86Context& c) {
     c.eax = R32(c.esp + 0x10u);  // 006DEA29 mov eax, [esp+0x10]
     W32(c.esp + 0x4u, c.eax);  // 006DEA2D mov [esp+0x04], eax
     LoadSS(c, 0, R32(c.esp + 0x4u));  // 006DEA31 movss xmm0, dword ptr [esp+0x04]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB9Cu);  // 006DEA37 mulss xmm0, [0x0083EB9C]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EB9Cu));  // 006DEA37 mulss xmm0, [0x0083EB9C]
     W32(c.esp + 0x4u, c.xmm[0].u[0]);  // 006DEA3F movss [esp+0x04], xmm0
 loc_006DEA45:
     CallAt(c, R32(0x9223C4u), 0x006DEA4B);  // 006DEA45 call [0x009223C4]

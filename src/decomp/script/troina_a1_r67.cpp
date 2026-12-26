@@ -2,6 +2,7 @@
 // instruction, as a mission script function already decompiled (only the addresses differ: the section's own
 // callees, globals, keys and return addresses), generated from that function's body with every address moved
 // to the copy's own and checked against the copy's listing line by line.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -1220,13 +1221,13 @@ loc_00668C01:
     W32(c.esp + 0x2Cu, c.edx);  // 00668C19 mov [esp+0x2C], edx
     c.edx = R32(c.eax + 0x8u);  // 00668C1D mov edx, [eax+0x08]
     LoadSS(c, 2, R32(c.esp + 0x2Cu));  // 00668C20 movss xmm2, dword ptr [esp+0x2C]
-    c.xmm[2].f[0] = c.xmm[2].f[0] + F(c.esp + 0x94u);  // 00668C26 addss xmm2, [esp+0x94]
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(c.esp + 0x94u));  // 00668C26 addss xmm2, [esp+0x94]
     W32(c.esp + 0x30u, c.ecx);  // 00668C2F mov [esp+0x30], ecx
     LoadSS(c, 1, R32(c.esp + 0x30u));  // 00668C33 movss xmm1, dword ptr [esp+0x30]
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.esp + 0x98u);  // 00668C39 addss xmm1, [esp+0x98]
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(c.esp + 0x98u));  // 00668C39 addss xmm1, [esp+0x98]
     W32(c.esp + 0x34u, c.edx);  // 00668C42 mov [esp+0x34], edx
     LoadSS(c, 0, R32(c.esp + 0x34u));  // 00668C46 movss xmm0, dword ptr [esp+0x34]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x9Cu);  // 00668C4C addss xmm0, [esp+0x9C]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x9Cu));  // 00668C4C addss xmm0, [esp+0x9C]
     W32(c.esp + 0x94u, c.xmm[2].u[0]);  // 00668C55 movss [esp+0x94], xmm2
     c.eax = R32(c.esp + 0x94u);  // 00668C5E mov eax, [esp+0x94]
     W32(c.esp + 0x98u, c.xmm[1].u[0]);  // 00668C65 movss [esp+0x98], xmm1
@@ -1453,7 +1454,7 @@ void BroLvl_troina_LocationalTraceSurface(X86Context& c) {
     W32(c.fs_base, c.esp);  // 0066A8BE mov fs:[0x00000000], esp
     c.esp = c.esp - 0x30u;  // 0066A8C5 sub esp, 0x30
     LoadSS(c, 0, R32(c.esp + 0x4Cu));  // 0066A8C8 movss xmm0, dword ptr [esp+0x4C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EEACu);  // 0066A8CE addss xmm0, [0x0083EEAC]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EEACu));  // 0066A8CE addss xmm0, [0x0083EEAC]
     c.xmm[0].f[0] = c.xmm[0].f[0] - F(0x83EB9Cu);  // 0066A8D6 subss xmm0, [0x0083EB9C]
     LoadSS(c, 1, R32(c.esp + 0x44u));  // 0066A8DE movss xmm1, dword ptr [esp+0x44]
     Push(c, c.esi);  // 0066A8E4 push esi

@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -760,7 +761,7 @@ void BroLvl_eiledorf_FlakvierlingExplode_Wait_7478E0(X86Context& c) {
     LoadSS(c, 1, R32(c.esp + 0x30u));  // 007479CD movss xmm1, dword ptr [esp+0x30]
     W32(c.esp + 0x34u, c.eax);  // 007479D3 mov [esp+0x34], eax
     LoadSS(c, 0, R32(c.esp + 0x34u));  // 007479D7 movss xmm0, dword ptr [esp+0x34]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x7E5BF4u);  // 007479DD addss xmm0, [0x007E5BF4]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x7E5BF4u));  // 007479DD addss xmm0, [0x007E5BF4]
     c.esp = c.esp + 0x14u;  // 007479E5 add esp, 0x14
     W32(c.esp + 0x18u, c.xmm[2].u[0]);  // 007479E8 movss [esp+0x18], xmm2
     c.edx = R32(c.esp + 0x18u);  // 007479EE mov edx, [esp+0x18]

@@ -83,69 +83,7 @@ uint32_t R32_core_small(uint32_t a) { return kernel::R32(a); }
 void W32_core_small(uint32_t a, uint32_t v) { kernel::W32(a, v); }
 }  // namespace
 
-// VectorConstruct (array, element size, count, constructor; popped): the constructor run on each element in turn
-// (ecx the element)
-void VectorConstruct(X86Context& c) {
-    const uint32_t esp0 = c.esp;
-    c.eax = R32_core_small(esp0 + 0x0C) - 1;
-    if (int32_t(c.eax) >= 0) {
-        const uint32_t ebx0 = c.ebx, ebp0 = c.ebp, esi0 = c.esi, edi0 = c.edi;
-        W32_core_small(esp0 - 4, c.ebx);
-        c.ebx = R32_core_small(esp0 + 0x10);
-        W32_core_small(esp0 - 8, c.ebp);
-        c.ebp = R32_core_small(esp0 + 8);
-        W32_core_small(esp0 - 12, c.esi);
-        c.esi = R32_core_small(esp0 + 4);
-        W32_core_small(esp0 - 16, c.edi);
-        c.esp = esp0 - 16;
-        c.edi = c.eax + 1;
-        do {
-            c.ecx = c.esi;
-            Raw(c.ebx, {}, 0x00011264);
-            c.esi += c.ebp;
-        } while (--c.edi != 0);
-        c.edi = edi0, c.esi = esi0, c.ebp = ebp0, c.ebx = ebx0;
-    }
-    c.esp = esp0 + 0x14;
-}
-
-// VectorDestruct (array, element size, count, destructor; popped): the destructor run on each element from the last
-// to the first (ecx the element)
-void VectorDestruct(X86Context& c) {
-    const uint32_t esp0 = c.esp;
-    c.eax = R32_core_small(esp0 + 0x0C);
-    const uint32_t ebx0 = c.ebx, esi0 = c.esi;
-    W32_core_small(esp0 - 4, c.ebx);
-    c.ebx = R32_core_small(esp0 + 8);
-    c.ecx = c.ebx * c.eax;
-    W32_core_small(esp0 - 8, c.esi);
-    c.esi = R32_core_small(esp0 + 4) + c.ecx;
-    c.eax--;
-    if (int32_t(c.eax) >= 0) {
-        const uint32_t ebp0 = c.ebp, edi0 = c.edi;
-        W32_core_small(esp0 - 12, c.ebp);
-        c.ebp = R32_core_small(esp0 + 0x10);
-        W32_core_small(esp0 - 16, c.edi);
-        c.esp = esp0 - 16;
-        c.edi = c.eax + 1;
-        do {
-            c.esi -= c.ebx;
-            c.ecx = c.esi;
-            Raw(c.ebp, {}, 0x000112A7);
-        } while (--c.edi != 0);
-        c.edi = edi0, c.ebp = ebp0;
-    }
-    c.esi = esi0, c.ebx = ebx0;
-    c.esp = esp0 + 0x14;
-}
 }  // namespace
-
-DECOMP_FUNC(00011240) {
-    decomp::VectorConstruct(ctx);
-}
-DECOMP_FUNC(00011280) {
-    decomp::VectorDestruct(ctx);
-}
 
 // ---- from eng_small5.cpp ----
 // Small engine helpers (messages, parsing, keys, client, script, animation and text) in 0x2A0000-0x2F3FFF,
@@ -184,22 +122,11 @@ void Clear8CAndFlag(X86Context& c) {
     return Ret(c);
 }
 
-// Clear16BytesB (002B8440): the four words at eax set to zero (in: EAX)
-void Clear16BytesB(X86Context& c) {
-    c.ecx = 0u;
-    W32(c.eax, c.ecx);
-    W32(c.eax + 0x4u, c.ecx);
-    W32(c.eax + 0x8u, c.ecx);
-    W32(c.eax + 0xCu, c.ecx);
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 
 DECOMP_FUNC(002A9970) { decomp::ClampFloat(ctx); }
 DECOMP_FUNC(002AF300) { decomp::Clear8CAndFlag(ctx); }
-DECOMP_FUNC(002B8440) { decomp::Clear16BytesB(ctx); }
-
 // ---- from g_mid_small4.cpp ----
 // Mid-sized actor, game entity, vehicle, weapon, path node and localisation functions with drafts complete in 0x200000-0x2F3FFF, decompiled from drafts of tools/decomp/draft.py.
 // Checked against the original with made-up cases (tools/decomp/tests/g_mid_small4.h) and in play.
@@ -233,14 +160,6 @@ namespace {
 
 using namespace decomp::regs;
 
-// ReturnEcx (00221190): ecx returned in eax (through the stack)
-void ReturnEcx(X86Context& c) {
-    Push(c, c.ecx);
-    c.eax = R32(c.esp);
-    c.ecx = Pop(c);
-    return Ret(c);
-}
-
 // Quat_SetIdentity (00225C50): the identity quaternion (0x82E290) copied to eax (in: EAX)
 void Quat_SetIdentity(X86Context& c) {
     c.edx = R32(0x82E290u);
@@ -255,23 +174,6 @@ void Quat_SetIdentity(X86Context& c) {
     return Ret(c);
 }
 
-// ClearWordReturn0 (00236690): the word at eax cleared, 0 returned (in: EAX)
-void ClearWordReturn0(X86Context& c) {
-    W32(c.eax, 0x0u);
-    c.eax = 0u;
-    return Ret(c);
-}
-
-// Clear20Bytes (00236800): the five words at eax set to zero (in: EAX)
-void Clear20Bytes(X86Context& c) {
-    c.ecx = 0u;
-    W32(c.eax, c.ecx);
-    W32(c.eax + 0x4u, c.ecx);
-    W32(c.eax + 0x8u, c.ecx);
-    W32(c.eax + 0xCu, c.ecx);
-    W32(c.eax + 0x10u, c.ecx);
-    return Ret(c);
-}
 
 // Clear16Bytes (0023AFE0): the four words at eax set to zero (in: EAX)
 void Clear16Bytes(X86Context& c) {
@@ -320,10 +222,7 @@ void Mat3_RotateInPlace(X86Context& c) {
 
 }  // namespace
 }  // namespace
-DECOMP_FUNC(00221190) { decomp::ReturnEcx(ctx); }
 DECOMP_FUNC(00225C50) { decomp::Quat_SetIdentity(ctx); }
-DECOMP_FUNC(00236690) { decomp::ClearWordReturn0(ctx); }
-DECOMP_FUNC(00236800) { decomp::Clear20Bytes(ctx); }
 DECOMP_FUNC(0023AFE0) { decomp::Clear16Bytes(ctx); }
 DECOMP_FUNC(0024C770) { decomp::Mat3_RotateInPlace(ctx); }
 // ---- from qcom_small5.cpp ----
@@ -373,53 +272,11 @@ void AngleNormalizeShort(X86Context& c) {
     return Ret(c);
 }
 
-// VectorNormalizeFast (00297670): the vector at eax scaled by its fast inverse square root (0x5F3759DF, one Newton
-// step) (in: EAX)
-void VectorNormalizeFast(X86Context& c) {
-    Push(c, c.ecx);
-    LoadSS(c, 2, R32(c.eax + 0x4u));
-    LoadSS(c, 1, R32(c.eax + 0x8u));
-    LoadSS(c, 0, R32(c.eax));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[0].f[0];
-    c.xmm[3] = c.xmm[2];
-    c.xmm[3].f[0] = c.xmm[3].f[0] * c.xmm[2].f[0];
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[3].f[0];
-    c.xmm[2] = c.xmm[1];
-    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[1].f[0];
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[2].f[0];
-    W32(c.esp, c.xmm[0].u[0]);
-    c.ecx = R32(c.esp);
-    c.ecx = uint32_t(int32_t(c.ecx) >> 1u);
-    c.edx = 0x5F3759DFu;
-    c.edx = c.edx - c.ecx;
-    c.xmm[1] = c.xmm[0];
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(0x83EB24u);
-    LoadSS(c, 0, R32(0x83EAF4u));
-    W32(c.esp, c.edx);
-    LoadSS(c, 2, R32(c.esp));
-    c.xmm[3] = c.xmm[2];
-    c.xmm[3].f[0] = c.xmm[3].f[0] * c.xmm[2].f[0];
-    c.xmm[3].f[0] = c.xmm[3].f[0] * c.xmm[1].f[0];
-    LoadSS(c, 1, R32(c.eax));
-    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[3].f[0];
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[2].f[0];
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];
-    W32(c.eax, c.xmm[1].u[0]);
-    c.xmm[1] = c.xmm[0];
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0x4u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.eax + 0x8u);
-    W32(c.eax + 0x4u, c.xmm[1].u[0]);
-    W32(c.eax + 0x8u, c.xmm[0].u[0]);
-    c.ecx = Pop(c);
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(00293170) { decomp::Clamp01(ctx); }
 DECOMP_FUNC(00293230) { decomp::Lerp(ctx); }
 DECOMP_FUNC(00294250) { decomp::AngleNormalizeShort(ctx); }
-DECOMP_FUNC(00297670) { decomp::VectorNormalizeFast(ctx); }
-
 // ---- from a1_r26.cpp ----
 // Agent 1, round 26: small front end functions (0x30BE60-0x338960): menu and dialog callbacks, save and profile
 // storage checks, bonus image loaders, UI text, picture and HUD element methods, pause screen unpausing and the
@@ -1033,57 +890,8 @@ inline void FstpF_qcom_small6(X86Context& c, uint32_t a) {
     x87_pop(c);
 }
 
-// Vec3_Length (00297890): the length of the vector at eax: the sum of squares (SSE) through 0x33ACF4 (sqrt), on the
-// x87 stack (in: EAX)
-void Vec3_Length(X86Context& c) {
-    Push(c, c.ecx);
-    LoadSS(c, 2, R32(c.eax));
-    LoadSS(c, 1, R32(c.eax + 0x4u));
-    LoadSS(c, 0, R32(c.eax + 0x8u));
-    c.xmm[3] = c.xmm[2];
-    c.xmm[3].f[0] = c.xmm[3].f[0] * c.xmm[2].f[0];
-    c.xmm[2] = c.xmm[1];
-    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[1].f[0];
-    c.xmm[1] = c.xmm[0];
-    c.xmm[3].f[0] = c.xmm[3].f[0] + c.xmm[2].f[0];
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];
-    c.xmm[3].f[0] = c.xmm[3].f[0] + c.xmm[1].f[0];
-    W32(c.esp, c.xmm[3].u[0]);
-    x87_push(c, double(F(c.esp)));
-    CallAt(c, 0x0033ACF4, 0x002978C9);
-    FstpF_qcom_small6(c, c.esp);
-    x87_push(c, double(F(c.esp)));
-    c.ecx = Pop(c);
-    return Ret(c);
-}
-
-// Math_AcosClamped (002978E0): the arc cosine (_CIacos, 0x1F0FF4, x87) of the argument, returned in xmm0; pi
-// (0x83ED00) when above pi or below -pi (0x83ED48)
-void Math_AcosClamped(X86Context& c) {
-    double da = 0, db = 0;
-    x87_push(c, double(F(c.esp + 0x4u)));
-    CallAt(c, 0x001F0FF4, 0x002978E9);
-    FstpF_qcom_small6(c, c.esp + 0x4u);
-    x87_push(c, double(F(c.esp + 0x4u)));
-    FstpF_qcom_small6(c, c.esp + 0x4u);
-    x87_push(c, double(F(0x83ED00u)));
-    x87_push(c, double(F(c.esp + 0x4u)));
-    da = ST_qcom_small6(c, 0); db = ST_qcom_small6(c, 1); x87_pop(c);
-    { ST_qcom_small6(c, 0) = ST_qcom_small6(c, 0); x87_pop(c); }
-    if (!(da > db)) {
-        LoadSS(c, 1, R32(0x83ED48u));
-        LoadSS(c, 0, R32(c.esp + 0x4u));
-        if (!(c.xmm[1].f[0] > c.xmm[0].f[0])) goto loc_00297920;
-    }
-    LoadSS(c, 0, R32(0x83ED00u));
-loc_00297920:
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(00297890) { decomp::Vec3_Length(ctx); }
-DECOMP_FUNC(002978E0) { decomp::Math_AcosClamped(ctx); }
-
 // ---- a3 round 7 ----
 // Agent 3, round 7: game functions of 0x209000-0x373400 (Live and voice, streaming and file system, loading screens, menus, actors, doors, ragdolls, renderer and client init).
 // Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, strings,

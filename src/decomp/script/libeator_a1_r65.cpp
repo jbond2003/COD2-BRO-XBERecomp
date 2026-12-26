@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -4484,7 +4485,7 @@ void BroLvl_liberator_SpawnSetFields(X86Context& c) {
         W32(c.eax, c.edi);  // 00582128 mov [eax], edi
         CallAt(c, 0x00574560, 0x0058212F);  // 0058212A call 0x00574560
         LoadSS(c, 0, R32(c.eax));  // 0058212F movss xmm0, dword ptr [eax]
-        c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x14u);  // 00582133 mulss xmm0, [esp+0x14]
+        c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x14u));  // 00582133 mulss xmm0, [esp+0x14]
         c.esp = c.esp + 0xCu;  // 00582139 add esp, 0x0C
     }
     c.eax = R32(c.esp + 0x14u);  // 0058213C mov eax, [esp+0x14]
@@ -4793,7 +4794,7 @@ void BroLvl_liberator_CreateMe323NoseTurret(X86Context& c) {
     c.eax = R32(c.eax + 0x8u);  // 00587ACB mov eax, [eax+0x08]
     W32(c.esp + 0x40u, c.eax);  // 00587ACE mov [esp+0x40], eax
     LoadSS(c, 0, R32(c.esp + 0x40u));  // 00587AD2 movss xmm0, dword ptr [esp+0x40]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x8061C4u);  // 00587AD8 addss xmm0, [0x008061C4]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x8061C4u));  // 00587AD8 addss xmm0, [0x008061C4]
     W32(c.esp + 0x38u, c.ecx);  // 00587AE0 mov [esp+0x38], ecx
     LoadSS(c, 2, R32(c.esp + 0x38u));  // 00587AE4 movss xmm2, dword ptr [esp+0x38]
     W32(c.esp + 0x3Cu, c.edx);  // 00587AEA mov [esp+0x3C], edx
@@ -4810,7 +4811,7 @@ void BroLvl_liberator_CreateMe323NoseTurret(X86Context& c) {
     W32(c.esp + 0x38u, c.edx);  // 00587B20 mov [esp+0x38], edx
     W32(c.esp + 0x3Cu, c.eax);  // 00587B24 mov [esp+0x3C], eax
     CallAt(c, R32(0x922238u), 0x00587B2E);  // 00587B28 call [0x00922238]
-    { uint32_t ea = (uint32_t)(0x83EB64u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 00587B2E fmul [0x0083EB64]
+    { uint32_t ea = (uint32_t)(0x83EB64u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00587B2E fmul [0x0083EB64]
     c.ecx = c.esp + 0x4Cu;  // 00587B34 lea ecx, [esp+0x4C]
     Push(c, c.edi);  // 00587B38 push edi
     FstpF(c, c.esp + 0x24u);  // 00587B39 fstp [esp+0x24]
@@ -4823,7 +4824,7 @@ void BroLvl_liberator_CreateMe323NoseTurret(X86Context& c) {
     LoadSS(c, 2, R32(c.esp + 0x48u));  // 00587B50 movss xmm2, dword ptr [esp+0x48]
     W32(c.esp + 0x4Cu, c.ecx);  // 00587B56 mov [esp+0x4C], ecx
     LoadSS(c, 0, R32(c.esp + 0x4Cu));  // 00587B5A movss xmm0, dword ptr [esp+0x4C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x28u);  // 00587B60 addss xmm0, [esp+0x28]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x28u));  // 00587B60 addss xmm0, [esp+0x28]
     W32(c.esp + 0x50u, c.edx);  // 00587B66 mov [esp+0x50], edx
     LoadSS(c, 1, R32(c.esp + 0x50u));  // 00587B6A movss xmm1, dword ptr [esp+0x50]
     W32(c.esp + 0x48u, c.xmm[2].u[0]);  // 00587B70 movss [esp+0x48], xmm2

@@ -1,6 +1,7 @@
 // script / script_wait, agent 1 round 95: the waits of the mission scripts
 // Drafted by tools/decomp/draft.py from the game's listing (each line keeps the instruction it comes
 // from): the same registers, pushes, frames and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -36,7 +37,7 @@ void Scr_WaitExact(X86Context& c) {
 // Scr_Wait (0011E4F0): (the seconds) the same, the time first spread by the hook [0x922238]
 void Scr_Wait(X86Context& c) {
     LoadSS(c, 0, R32(c.esp + 0x4u));  // 0011E4F0 movss xmm0, dword ptr [esp+0x04]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EC90u);  // 0011E4F6 mulss xmm0, [0x0083EC90]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EC90u));  // 0011E4F6 mulss xmm0, [0x0083EC90]
     c.eax = R32(c.esp + 0x4u);  // 0011E4FE mov eax, [esp+0x04]
     Push(c, c.ecx);  // 0011E502 push ecx
     W32(c.esp, c.xmm[0].u[0]);  // 0011E503 movss [esp], xmm0

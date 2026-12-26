@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -1586,14 +1587,14 @@ loc_005CBD8F:
     c.eax = R32(c.eax + 0x8u);  // 005CBEA3 mov eax, [eax+0x08]
     W32(c.esp + 0x28u, c.ecx);  // 005CBEA6 mov [esp+0x28], ecx
     LoadSS(c, 2, R32(c.esp + 0x28u));  // 005CBEAA movss xmm2, dword ptr [esp+0x28]
-    c.xmm[2].f[0] = c.xmm[2].f[0] + F(0x83F11Cu);  // 005CBEB0 addss xmm2, [0x0083F11C]
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(0x83F11Cu));  // 005CBEB0 addss xmm2, [0x0083F11C]
     W32(c.esp + 0x2Cu, c.edx);  // 005CBEB8 mov [esp+0x2C], edx
     LoadSS(c, 1, R32(c.esp + 0x2Cu));  // 005CBEBC movss xmm1, dword ptr [esp+0x2C]
     Push(c, 0x0u);  // 005CBEC2 push 0x00
     c.ecx = c.esp + 0x38u;  // 005CBEC4 lea ecx, [esp+0x38]
     W32(c.esp + 0x34u, c.eax);  // 005CBEC8 mov [esp+0x34], eax
     LoadSS(c, 0, R32(c.esp + 0x34u));  // 005CBECC movss xmm0, dword ptr [esp+0x34]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EB9Cu);  // 005CBED2 addss xmm0, [0x0083EB9C]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EB9Cu));  // 005CBED2 addss xmm0, [0x0083EB9C]
     Push(c, c.ecx);  // 005CBEDA push ecx
     c.edx = c.esp + 0x2Cu;  // 005CBEDB lea edx, [esp+0x2C]
     Push(c, c.edx);  // 005CBEDF push edx
@@ -1948,8 +1949,8 @@ loc_005CD251:
     LoadSS(c, 0, R32(c.esp + 0x3Cu));  // 005CD2D7 movss xmm0, dword ptr [esp+0x3C]
     Push(c, c.ecx);  // 005CD2DD push ecx
     c.edx = c.esp + 0x20u;  // 005CD2DE lea edx, [esp+0x20]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 005CD2E2 addss xmm0, xmm1
-    c.xmm[3].f[0] = c.xmm[3].f[0] + c.xmm[1].f[0];  // 005CD2E6 addss xmm3, xmm1
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 005CD2E2 addss xmm0, xmm1
+    c.xmm[3].f[0] = AddSS(c.xmm[3].f[0], c.xmm[1].f[0]);  // 005CD2E6 addss xmm3, xmm1
     Push(c, c.edx);  // 005CD2EA push edx
     W32(c.esp + 0x48u, c.xmm[3].u[0]);  // 005CD2EB movss [esp+0x48], xmm3
     W32(c.esp + 0x4Cu, c.xmm[2].u[0]);  // 005CD2F1 movss [esp+0x4C], xmm2

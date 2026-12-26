@@ -177,6 +177,19 @@ def ret_stub():
     return 0
 
 
+X87OP = {'d + s': 'Add', 's + d': 'Add', 'd * s': 'Mul', 's * d': 'Mul', 'd - s': 'Sub', 's - d': 'SubR', 'd / s': 'Div', 's / d': 'DivR'}
+
+
+def cpu_nan(l):
+    """AT_CPU_NAN: a line of the original with the CPU's choice of NaN when both operands are one (decomp/fpu.h): the
+    generated a + b and a * b leave it to the host compiler, and then the reference is not what the game does"""
+    if 'double d = ' in l:
+        m = re.search(r'double s = (?:\(double\))?X86_MEMF(32|64)\(ea\);', l)
+        snan = ', decomp::regs::IsSNaN(uint%s_t(X86_MEM%s(ea)))' % (m[1], m[1]) if m else ''
+        l = re.sub(r'\(([ds] [-+*/] [ds])\)', lambda q: 'decomp::regs::X87%s(d, s%s)' % (X87OP[q[1]], snan) if q[1] in X87OP else q[0], l)
+    return re.sub(r'(\.f\[\w\] = )a ([+*]) b;', lambda q: q[1] + 'decomp::regs::%s(a, b);' % ('AddSS' if q[2] == '+' else 'MulSS'), l)
+
+
 def probe(addr, body, img):
     """the instrumented copy, the directions [(addr, insn, which, line)], pair, switch indices, constants"""
     f, first, lines = body
@@ -870,15 +883,26 @@ def main():
         for a_ in free.get(k_ & 0xFF, [])[:3]:
             stubs[a_] = k_
             free[k_ & 0xFF].remove(a_)
+    if os.environ.get('AT_CODE_STUBS'):  # functions whose address a tested function loads and may call through a register or a slot
+        cand = sorted({int(x, 16) for a in addrs for x in re.findall(r'// [0-9A-F]{8} mov \w+, 0x([0-9A-F]+)$', '\n'.join(found[a][2]), re.M)} - direct)
+        kk = hooked(cand) if cand else {}
+        for c, b in bodies(cand).items() if cand else ():
+            if c not in own_std and c not in host and c not in prov:
+                src.append('STANDIN%s(%08X, 0x%X)' % ('_D' if 'decompiled' in kk.get(c, '') else '', c, pops(b) or 0))
+            stubs[c] = pops(b) or 0
     src.append('static const struct AtStubs { AtStubs() { ' + ' '.join('at::Stubs()[0x%X] = %d;' % x for x in stubs.items()) + ' } } at_stubs;')
     tables = []
     info = {}
+    if os.environ.get('AT_CPU_NAN'):
+        src.append('#include "decomp/fpu.h"')
     for a in addrs:
         lines, dirs, pair, sw, consts = probe(a, found[a], img)
         if len(dirs) > 8000:
             print('%08X: %d directions, more than autotest.h keeps (kMaxDirs)' % (a, len(dirs)))
             return 1
         info[a] = dirs
+        if os.environ.get('AT_CPU_NAN'):
+            lines = [cpu_nan(l) for l in lines]
         src += lines + ['']
         name = nm.get(a, '-')
         tables += ['static const int at_pair_%08X[] = {%s};' % (a, ', '.join(map(str, pair or [0]))),
@@ -894,7 +918,10 @@ def main():
                 fo.write('%d %s %s | %s | %s:%d\n' % (k, va, insn, which, os.path.relpath(found[a][0], ROOT), line))
     src += ['#pragma GCC diagnostic pop', '#undef x87_compare', '#undef x86_icall', '#pragma pop_macro("X86_MEM8")', '#pragma pop_macro("X86_MEM16")',
             '#pragma pop_macro("X86_MEM32")', '#pragma pop_macro("X86_MEM64")', '#pragma pop_macro("X86_MEMF32")',
-            '#pragma pop_macro("X86_MEMF64")', ''] + tables
+            '#pragma pop_macro("X86_MEMF64")', '']
+    if os.environ.get('AT_SELF'):  # the original against itself: what differs then is the test's doing
+        tables = [re.sub(r'dt_run_(\w{8})', r'at_probe_\1', t) for t in tables]
+    src += tables
     # what each callee reads (the loose stand-in log)
     src += ['', 'static const struct AtCallees {', '    AtCallees() {']
     target_files = {kinds[a].split('decompiled in ', 1)[1].split(';')[0] for a in addrs if 'decompiled in ' in kinds.get(a, '')}

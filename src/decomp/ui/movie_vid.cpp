@@ -101,14 +101,6 @@ void Mc(X86Context& ctx, uint32_t width, decomp::Half half, bool avg) {
 }  // namespace
 
 using decomp::Half;
-DECOMP_FUNC(000D0570) { Mc(ctx, 16, Half::Y, true); }      // MovieVid_McAvg16Y
-DECOMP_FUNC(000D05B0) { Mc(ctx, 8, Half::Y, true); }       // MovieVid_McAvg8Y
-DECOMP_FUNC(000D05E0) { Mc(ctx, 16, Half::Y, false); }     // MovieVid_McPut16Y
-DECOMP_FUNC(000D0620) { Mc(ctx, 8, Half::Y, false); }      // MovieVid_McPut8Y
-DECOMP_FUNC(000D0650) { Mc(ctx, 16, Half::XY, true); }     // MovieVid_McAvg16XY
-DECOMP_FUNC(000D0700) { Mc(ctx, 8, Half::XY, true); }      // MovieVid_McAvg8XY
-DECOMP_FUNC(000D0760) { Mc(ctx, 16, Half::XY, false); }    // MovieVid_McPut16XY
-DECOMP_FUNC(000D0800) { Mc(ctx, 8, Half::XY, false); }     // MovieVid_McPut8XY
 namespace decomp {
 namespace {
 

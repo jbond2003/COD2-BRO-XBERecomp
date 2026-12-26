@@ -3,6 +3,7 @@
 // the game. How each was checked is in its row of the batch table.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -1119,7 +1120,7 @@ loc_001B44C5:
     W32(c.esp + 0x14u, c.eax);  // 001B44CA mov [esp+0x14], eax
     LoadSS(c, 0, R32(c.esp + 0x14u));  // 001B44CE movss xmm0, dword ptr [esp+0x14]
     W32(c.esp + 0x10u, c.eax);  // 001B44D4 mov [esp+0x10], eax
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x10u);  // 001B44D8 mulss xmm0, [esp+0x10]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x10u));  // 001B44D8 mulss xmm0, [esp+0x10]
 loc_001B44DE:
     Push(c, 0x83208Cu);  // 001B44DE push 0x83208C
     c.ecx = c.esp + 0x2Cu;  // 001B44E3 lea ecx, [esp+0x2C]
@@ -4127,7 +4128,7 @@ loc_001CBF4B:
     c.eax = c.ebx;  // 001CC057 mov eax, ebx
 loc_001CC059:
     c.xmm[0].f[0] = float(int32_t(c.eax));  // 001CC059 cvtsi2ss xmm0, eax
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EBF8u);  // 001CC05D mulss xmm0, [0x0083EBF8]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EBF8u));  // 001CC05D mulss xmm0, [0x0083EBF8]
     W32(c.esp + 0x38u, c.eax);  // 001CC065 mov [esp+0x38], eax
     c.edx = c.esp + 0x18u;  // 001CC069 lea edx, [esp+0x18]
     Push(c, c.edx);  // 001CC06D push edx
@@ -4282,7 +4283,7 @@ loc_001CC0F5:
         c.esp = c.esp + 0x4u;  // 001CC248 add esp, 0x04
     }
     c.xmm[0].f[0] = float(int32_t(c.ecx));  // 001CC24B cvtsi2ss xmm0, ecx
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EBF8u);  // 001CC24F mulss xmm0, [0x0083EBF8]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EBF8u));  // 001CC24F mulss xmm0, [0x0083EBF8]
     c.eax = c.esp + 0x18u;  // 001CC257 lea eax, [esp+0x18]
     Push(c, c.eax);  // 001CC25B push eax
     W32(c.esp + 0x3Cu, c.ecx);  // 001CC25C mov [esp+0x3C], ecx
@@ -6007,7 +6008,7 @@ void BroScr_ForceShootThread(X86Context& c) {
     c.esi = R32(c.esp + 0x68u);  // 001CA44E mov esi, [esp+0x68]
     W32(c.esp + 0x78u, c.ecx);  // 001CA452 mov [esp+0x78], ecx
     c.xmm[0].f[0] = float(int32_t(c.eax));  // 001CA456 cvtsi2ss xmm0, eax
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x78u);  // 001CA45A addss xmm0, [esp+0x78]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x78u));  // 001CA45A addss xmm0, [esp+0x78]
     Push(c, 0x6730AE8u);  // 001CA460 push 0x6730AE8
     c.edx = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 001CA465 cvttss2si edx, xmm0
     Push(c, c.esi);  // 001CA469 push esi
@@ -6493,7 +6494,7 @@ loc_001CAA50:
         Push(c, c.eax);  // 001CAAA7 push eax
         CallAt(c, 0x001A10C0, 0x001CAAAD);  // 001CAAA8 call 0x001A10C0
         LoadSS(c, 0, R32(c.esp + 0x28u));  // 001CAAAD movss xmm0, dword ptr [esp+0x28]
-        c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EBF8u);  // 001CAAB3 mulss xmm0, [0x0083EBF8]
+        c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EBF8u));  // 001CAAB3 mulss xmm0, [0x0083EBF8]
         c.esp = c.esp + 0x8u;  // 001CAABB add esp, 0x08
         goto loc_001CAAC8;  // 001CAABE jmp 0x001CAAC8
     }
@@ -6570,7 +6571,7 @@ loc_001CAB10:
     if (c.eax == 0) goto loc_001CAC6E;  // 001CABAB jz 0x001CAC6E
     c.edx = R32(c.esp + 0x18u);  // 001CABB1 mov edx, [esp+0x18]
     c.xmm[0].f[0] = float(int32_t(c.edi));  // 001CABB5 cvtsi2ss xmm0, edi
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EBF8u);  // 001CABB9 mulss xmm0, [0x0083EBF8]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EBF8u));  // 001CABB9 mulss xmm0, [0x0083EBF8]
     W32(c.esp + 0x24u, c.edx);  // 001CABC1 mov [esp+0x24], edx
     c.xmm[0].f[0] = c.xmm[0].f[0] / F(c.esp + 0x24u);  // 001CABC5 divss xmm0, [esp+0x24]
     Push(c, 0x14u);  // 001CABCB push 0x14
@@ -11864,7 +11865,7 @@ loc_001BCB6F:
     W32(c.esp + 0x10u, c.eax);  // 001BCB74 mov [esp+0x10], eax
     LoadSS(c, 0, R32(c.esp + 0x10u));  // 001BCB78 movss xmm0, dword ptr [esp+0x10]
     W32(c.esp + 0x20u, c.eax);  // 001BCB7E mov [esp+0x20], eax
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x20u);  // 001BCB82 mulss xmm0, [esp+0x20]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x20u));  // 001BCB82 mulss xmm0, [esp+0x20]
 loc_001BCB88:
     Push(c, c.ebp);  // 001BCB88 push ebp
     Push(c, c.ebp);  // 001BCB89 push ebp

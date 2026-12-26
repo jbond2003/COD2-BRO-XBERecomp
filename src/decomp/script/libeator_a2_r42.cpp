@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -1708,7 +1709,7 @@ loc_00588990:
     Push(c, 0x3F333333u);  // 00588A3D push 0x3F333333
     c.ebx = 0u;  // 00588A42 xor ebx, ebx
     CallAt(c, R32(0x922230u), 0x00588A4A);  // 00588A44 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83ED2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 00588A4A fadd [0x0083ED2C]
+    { uint32_t ea = (uint32_t)(0x83ED2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00588A4A fadd [0x0083ED2C]
     FstpF(c, c.esp);  // 00588A50 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x00588A58);  // 00588A53 call 0x0011E4F0
     Push(c, 0x3F800000u);  // 00588A58 push 0x3F800000
@@ -1891,14 +1892,14 @@ void BroLvl_libeator_ScrIface_Jump9E8_ScriptKeyTable_Find(X86Context& c) {
     W32(c.eax, c.xmm[0].u[0]);  // 00592DC8 movss [eax], xmm0
     CallAt(c, R32(0x922C30u), 0x00592DD2);  // 00592DCC call [0x00922C30]
     c.xmm[0].f[0] = float(int32_t(c.eax));  // 00592DD2 cvtsi2ss xmm0, eax
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83ECA4u);  // 00592DD6 mulss xmm0, [0x0083ECA4]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83ECA4u));  // 00592DD6 mulss xmm0, [0x0083ECA4]
     W32(c.esp + 0x28u, c.xmm[0].u[0]);  // 00592DDE movss [esp+0x28], xmm0
     c.ebp = R32(c.esp + 0x28u);  // 00592DE4 mov ebp, [esp+0x28]
     Push(c, c.esi);  // 00592DE8 push esi
     W32(c.esp + 0x18u, c.ebp);  // 00592DE9 mov [esp+0x18], ebp
     CallAt(c, R32(0x922C30u), 0x00592DF3);  // 00592DED call [0x00922C30]
     c.xmm[0].f[0] = float(int32_t(c.eax));  // 00592DF3 cvtsi2ss xmm0, eax
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EC3Cu);  // 00592DF7 mulss xmm0, [0x0083EC3C]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EC3Cu));  // 00592DF7 mulss xmm0, [0x0083EC3C]
     W32(c.esp + 0x2Cu, c.xmm[0].u[0]);  // 00592DFF movss [esp+0x2C], xmm0
     c.ebx = R32(c.esp + 0x2Cu);  // 00592E05 mov ebx, [esp+0x2C]
     Push(c, c.esi);  // 00592E09 push esi

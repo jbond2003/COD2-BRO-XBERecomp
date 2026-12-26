@@ -23,9 +23,6 @@ constexpr uint32_t kSeed = 0x008D5A70;         // the script's random seed
 constexpr uint32_t kUndefinedFloat = 0x00922EAC;  // the script's undefined float and int
 constexpr uint32_t kUndefinedInt = 0x00922EC0;
 
-// the x87 status word's C2 flag, which fsin, fcos and fptan clear
-void ClearC2() { t_ctx->fsw &= uint16_t(~0x400u); }
-
 // a square root through the game's C library, as the game's own code takes it
 double CrtSqrt(double x) {
     X86Context& ctx = *t_ctx;
@@ -71,23 +68,6 @@ float AtanLarge(float s) {
 }
 }  // namespace
 
-// cos, sin and tan of x (radians) on the x87
-double Scr_Cos(float x) {
-    ClearC2();
-    return std::cos(double(x));
-}
-double Scr_Sin(float x) {
-    ClearC2();
-    return std::sin(double(x));
-}
-double Scr_Tan(float x) {
-    ClearC2();
-    return std::tan(double(x));
-}
-
-// |x|
-double Scr_Abs(float x) { return std::fabs(double(x)); }
-
 // atan(x) (fpatan of x / 1)
 double Scr_Atan(float x) { return std::atan2(double(x), 1.0); }
 
@@ -124,26 +104,6 @@ void SetXmm0(X86Context& ctx, float v) {
     ctx.xmm[0].f[0] = v;
 }
 }  // namespace
-
-DECOMP_FUNC(00011000) {
-    PushX87(ctx, decomp::Scr_Cos(decomp::ArgF(ctx, 0)));
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00011020) {
-    PushX87(ctx, decomp::Scr_Sin(decomp::ArgF(ctx, 0)));
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00011030) {
-    PushX87(ctx, decomp::Scr_Tan(decomp::ArgF(ctx, 0)));
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00011010) {
-    PushX87(ctx, decomp::Scr_Abs(decomp::ArgF(ctx, 0)));
-    decomp::ReturnCdecl(ctx);
-}
 
 DECOMP_FUNC(00013A00) {
     PushX87(ctx, decomp::Scr_Atan(decomp::ArgF(ctx, 0)));

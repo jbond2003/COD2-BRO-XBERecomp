@@ -522,7 +522,12 @@ def draft(addr, nm, plain=False):
                         flags = None
             elif mnem in ('imul', 'mul') and len(ops) == 1:
                 s = Op(ops[0], 32)
-                if mnem == 'imul':
+                if s.size in (8, 16):  # al by a byte into ax; ax by a word into dx:ax (the upper halves stay)
+                    sg = ('int32_t(int%d_t(%%s))' if mnem == 'imul' else 'uint32_t(uint%d_t(%%s))') % s.size
+                    line = 'SetLow16(c.eax, uint32_t(%s * %s));' % (sg % 'c.eax', sg % s.read())
+                    if s.size == 16:
+                        line = '{ const uint32_t p = uint32_t(%s * %s); SetLow16(c.eax, p); SetLow16(c.edx, p >> 16); }' % (sg % 'c.eax', sg % s.read())
+                elif mnem == 'imul':
                     line = '{ const int64_t p = int64_t(int32_t(c.eax)) * int32_t(%s); c.eax = uint32_t(p); c.edx = uint32_t(uint64_t(p) >> 32); }' % s.read()
                 else:
                     line = '{ const uint64_t p = uint64_t(c.eax) * %s; c.eax = uint32_t(p); c.edx = uint32_t(p >> 32); }' % s.read()
