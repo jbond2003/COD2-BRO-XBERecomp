@@ -150,15 +150,6 @@ uint32_t XModel_GetLodParts(uint32_t model, int32_t lod) {
     return at<uint32_t>(at<uint32_t>(model + k * 4, 0x24), 8);
 }
 
-// XModelParts_FindBoneByName (parts in edx, name in ebx): the index of the bone (12-byte entries at +0x14, the name
-// at +4; +0x10 of them) with that name, or -1
-uint32_t XModelParts_FindBoneByName(uint32_t parts, uint32_t name) {
-    const uint32_t n = at<uint32_t>(parts, 0x10);
-    for (uint32_t i = 0; i < n; i++)
-        if (at<uint32_t>(at<uint32_t>(parts, 0x14) + i * 12, 4) == name) return i;
-    return 0xFFFFFFFF;
-}
-
 // XModelParts_FindBone (name in ebx, parts in esi): the index of the bone (12-byte entries at +0x14, the name text
 // at +0; +0x10 of them) whose name is the text, any case (_stricmp), or -1; none for a null text
 uint32_t XModelParts_FindBone(uint32_t name, uint32_t parts) {
@@ -694,10 +685,43 @@ DECOMP_FUNC(00014260) {
 }
 
 // the parts in edx, the name in ebx
-DECOMP_FUNC(000291D0) {
-    ctx.eax = decomp::XModelParts_FindBoneByName(ctx.edx, ctx.ebx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// XModelParts_FindBoneByName (parts in edx, name in ebx): the index of the bone (12-byte entries at +0x14, the name
+// at +4; +0x10 of them) with that name, or -1
+static void XModelParts_FindBoneByName(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ebp);  // 000291D0 push ebp
+    Push(c, c.esi);  // 000291D1 push esi
+    c.esi = R32(c.edx + 0x10u);  // 000291D2 mov esi, [edx+0x10]
+    c.eax = 0u;  // 000291D5 xor eax, eax
+    ua = c.esi;
+    Push(c, c.edi);  // 000291D9 push edi
+    if (int32_t(ua) == 0) goto loc_000291F9;  // 000291DA jbe 0x000291F9
+    c.edi = c.esi;  // 000291DC mov edi, esi
+    c.edi = c.edi;  // 000291DE mov edi, edi
+loc_000291E0:
+    ua = c.eax; ub = c.edi;
+    c.ecx = c.eax;  // 000291E2 mov ecx, eax
+    if (ua >= ub) {  // 000291E4 jb 0x000291E8
+        c.ecx = 0u;  // 000291E6 xor ecx, ecx
+    }
+    c.ebp = R32(c.edx + 0x14u);  // 000291E8 mov ebp, [edx+0x14]
+    c.ecx = c.ecx + c.ecx * 2;  // 000291EB lea ecx, [ecx+ecx*2]
+    if (R32(c.ebp + c.ecx * 4 + 0x4u) == c.ebx) goto loc_000291FC;  // 000291F2 jz 0x000291FC
+    c.eax = c.eax + 1u;  // 000291F4 inc eax
+    if (c.eax < c.esi) goto loc_000291E0;  // 000291F7 jb 0x000291E0
+loc_000291F9:
+    c.eax = c.eax | 0xFFFFFFFFu;  // 000291F9 or eax, 0xFFFFFFFF
+loc_000291FC:
+    c.edi = Pop(c);  // 000291FC pop edi
+    c.esi = Pop(c);  // 000291FD pop esi
+    c.ebp = Pop(c);  // 000291FE pop ebp
+    return Ret(c);  // 000291FF ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000291D0) { decomp::exact::XModelParts_FindBoneByName(ctx); }
 
 // the object in ecx, the flags in edi
 DECOMP_FUNC(0023A560) {

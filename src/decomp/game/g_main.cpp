@@ -9891,13 +9891,26 @@ uint32_t G_AddSpawnVarToken(uint32_t text) {
 }  // namespace
 
 // the handle's address in eax; the entity in eax
-DECOMP_FUNC(00013860) {
-    ctx.edx = decomp::at<uint32_t>(ctx.eax, 0);
-    ctx.ecx = ctx.edx & 0xFFF;
-    ctx.eax = decomp::G_EntHandleToEnt(ctx.eax);
-    if (int32_t(ctx.ecx) < 0x540) ctx.edx >>= 12;
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void G_EntHandleToEnt(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.edx = R32(c.eax);  // 00013860 mov edx, [eax]
+    c.ecx = c.edx;  // 00013862 mov ecx, edx
+    c.ecx = c.ecx & 0xFFFu;  // 00013864 and ecx, 0xFFF
+    c.eax = 0u;  // 0001386A xor eax, eax
+    if (int32_t(c.ecx) >= int32_t(0x540u)) goto loc_0001388B;  // 00013872 jnl 0x0001388B
+    Push(c, c.esi);  // 00013874 push esi
+    c.esi = R32(c.ecx * 8 + 0x97A96Cu);  // 00013875 mov esi, [ecx*8+0x97A96C]
+    c.edx = c.edx >> 12u;  // 0001387C shr edx, 0x0C
+    ua = c.edx; ub = c.esi;
+    c.esi = Pop(c);  // 00013881 pop esi
+    if (ua != ub) goto loc_0001388B;  // 00013882 jnz 0x0001388B
+    c.eax = R32(c.ecx * 8 + 0x97A968u);  // 00013884 mov eax, [ecx*8+0x97A968]
+loc_0001388B:
+    return Ret(c);  // 0001388B ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00013860) { decomp::exact::G_EntHandleToEnt(ctx); }
 namespace {
 void SetVectorRegs(X86Context& ctx, uint32_t v) {
     ctx.edx = decomp::at<uint32_t>(v, 4);

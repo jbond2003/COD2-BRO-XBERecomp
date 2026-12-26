@@ -160,19 +160,6 @@ void ScrStringHolder_DeletingDtor(X86Context& c) {
     c.esp = esp0 + 8;
 }
 
-// Iter_Nop (a, b, c; popped): reads its arguments' targets and does nothing else (what is left of an inlined
-// iterator check)
-void Iter_Nop(X86Context& c) {
-    const uint32_t esp0 = c.esp;
-    c.eax = R32_core_small(esp0 + 0x0C);
-    W32_core_small(esp0 - 4, c.esi);
-    (void)R32_core_small(c.eax);
-    W32_core_small(esp0 - 8, c.edi);
-    c.ecx = R32_core_small(esp0 + 8);
-    (void)R32_core_small(c.ecx);
-    c.esp = esp0 + 0x10;
-}
-
 // Loader_Load (ecx the loader; name, popped): the loader's source (+4) loads the name (its vtable +8); when there is
 // no source or it fails, the name goes to 0x28e610 with the zone list 0x95f630 (the name argument's low byte cleared
 // first, as the game does)
@@ -250,9 +237,25 @@ DECOMP_FUNC(000142C0) {
 DECOMP_FUNC(00014C50) {
     decomp::ScrStringHolder_DeletingDtor(ctx);
 }
-DECOMP_FUNC(00022BC0) {
-    decomp::Iter_Nop(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// Iter_Nop (a, b, c; popped): reads its arguments' targets and does nothing else (what is left of an inlined
+// iterator check)
+static void Iter_Nop(X86Context& c) {
+    c.eax = R32(c.esp + 0xCu);  // 00022BC0 mov eax, [esp+0x0C]
+    Push(c, c.esi);  // 00022BC4 push esi
+    c.esi = R32(c.eax);  // 00022BC5 mov esi, [eax]
+    Push(c, c.edi);  // 00022BC7 push edi
+    c.ecx = 0u;  // 00022BC8 xor ecx, ecx
+    c.ecx = R32(c.esp + 0x10u);  // 00022BCA mov ecx, [esp+0x10]
+    c.edi = R32(c.ecx);  // 00022BCE mov edi, [ecx]
+    c.edi = Pop(c);  // 00022BD0 pop edi
+    c.esi = Pop(c);  // 00022BD1 pop esi
+    return Ret(c, 0xC);  // 00022BD2 ret 0x0C
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00022BC0) { decomp::exact::Iter_Nop(ctx); }
 DECOMP_FUNC(00025CF0) {
     decomp::Loader_Load(ctx);
 }

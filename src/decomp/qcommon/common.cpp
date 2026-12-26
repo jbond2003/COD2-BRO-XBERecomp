@@ -7390,32 +7390,11 @@ DECOMP_FUNC(002979F0) {
 namespace decomp {
 namespace {
 
-// a handle pool: items +0 (each stride +0x1c bytes, handle at item +8), free list's head +4, used list's head +0x10,
-// count +0x20 and index mask +0x24; a list node is next +0, previous +4
-uint32_t PoolItem(uint32_t pool, int32_t handle) {
-    if (handle < 0) return 0;
-    const uint32_t index = at<uint32_t>(pool, 0x24) & uint32_t(handle);
-    if (index >= at<uint32_t>(pool, 0x20)) return 0;
-    const uint32_t item = at<uint32_t>(pool, 0x1C) * index + at<uint32_t>(pool, 0);
-    return at<uint32_t>(item, 8) == uint32_t(handle) ? item : 0;
-}
 }  // namespace
 
 // HandlePool_First: the handle of the first item in use
 uint32_t HandlePool_First(uint32_t pool) { return at<uint32_t>(at<uint32_t>(pool, 0x10), 8); }
 
-// HandlePool_Next: the handle of the item in use after handle's, -1 when handle is not a live one
-uint32_t HandlePool_Next(uint32_t pool, int32_t handle) {
-    const uint32_t item = PoolItem(pool, handle);
-    if (item == 0) return 0xFFFFFFFFu;
-    return at<uint32_t>(at<uint32_t>(item, 0), 8);
-}
-
-// HandlePool_Resolve: a live handle's index in the items, -1 when it is not live
-uint32_t HandlePool_Resolve(uint32_t pool, int32_t handle) {
-    if (PoolItem(pool, handle) == 0) return 0xFFFFFFFFu;
-    return uint32_t(handle) & at<uint32_t>(pool, 0x24);
-}
 }  // namespace
 
 // Z_MallocDebug: Z_Malloc (0x00042cb0); the size on the stack
@@ -7425,22 +7404,77 @@ DECOMP_FUNC(00042C20) {
 }
 
 // the pool on the stack
-DECOMP_FUNC(000CB5E0) {
-    ctx.eax = decomp::HandlePool_First(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void HandlePool_First(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 000CB5E0 mov eax, [esp+0x04]
+    c.ecx = R32(c.eax + 0x10u);  // 000CB5E4 mov ecx, [eax+0x10]
+    c.eax = R32(c.ecx + 0x8u);  // 000CB5E7 mov eax, [ecx+0x08]
+    return Ret(c);  // 000CB5EA ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000CB5E0) { decomp::exact::HandlePool_First(ctx); }
 
 // the pool and the handle on the stack
-DECOMP_FUNC(000CB600) {
-    ctx.eax = decomp::HandlePool_Next(decomp::Arg(ctx, 0), int32_t(decomp::Arg(ctx, 1)));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// HandlePool_Next: the handle of the item in use after handle's, -1 when handle is not a live one
+static void HandlePool_Next(X86Context& c) {
+    Push(c, c.esi);  // 000CB600 push esi
+    c.esi = R32(c.esp + 0xCu);  // 000CB601 mov esi, [esp+0x0C]
+    if (int32_t(c.esi) < 0) goto loc_000CB62D;  // 000CB607 js 0x000CB62D
+    c.edx = R32(c.esp + 0x8u);  // 000CB609 mov edx, [esp+0x08]
+    c.ecx = R32(c.edx + 0x24u);  // 000CB60D mov ecx, [edx+0x24]
+    c.eax = R32(c.edx + 0x20u);  // 000CB610 mov eax, [edx+0x20]
+    c.ecx = c.ecx & c.esi;  // 000CB613 and ecx, esi
+    if (c.ecx >= c.eax) goto loc_000CB62D;  // 000CB617 jnb 0x000CB62D
+    c.eax = R32(c.edx + 0x1Cu);  // 000CB619 mov eax, [edx+0x1C]
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(c.ecx));  // 000CB61C imul eax, ecx
+    c.eax = c.eax + R32(c.edx);  // 000CB61F add eax, [edx]
+    if (c.esi != R32(c.eax + 0x8u)) goto loc_000CB62D;  // 000CB624 jnz 0x000CB62D
+    c.eax = R32(c.eax);  // 000CB626 mov eax, [eax]
+    c.eax = R32(c.eax + 0x8u);  // 000CB628 mov eax, [eax+0x08]
+    c.esi = Pop(c);  // 000CB62B pop esi
+    return Ret(c);  // 000CB62C ret
+loc_000CB62D:
+    c.eax = c.eax | 0xFFFFFFFFu;  // 000CB62D or eax, 0xFFFFFFFF
+    c.esi = Pop(c);  // 000CB630 pop esi
+    return Ret(c);  // 000CB631 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000CB600) { decomp::exact::HandlePool_Next(ctx); }
 
 // the pool and the handle on the stack
-DECOMP_FUNC(000CB440) {
-    ctx.eax = decomp::HandlePool_Resolve(decomp::Arg(ctx, 0), int32_t(decomp::Arg(ctx, 1)));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// HandlePool_Resolve: a live handle's index in the items, -1 when it is not live
+static void HandlePool_Resolve(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.esi);  // 000CB440 push esi
+    c.esi = R32(c.esp + 0xCu);  // 000CB441 mov esi, [esp+0x0C]
+    ua = c.esi;
+    Push(c, c.edi);  // 000CB447 push edi
+    if (int32_t(ua) < 0) goto loc_000CB470;  // 000CB448 js 0x000CB470
+    c.edx = R32(c.esp + 0xCu);  // 000CB44A mov edx, [esp+0x0C]
+    c.edi = R32(c.edx + 0x24u);  // 000CB44E mov edi, [edx+0x24]
+    c.eax = R32(c.edx + 0x20u);  // 000CB451 mov eax, [edx+0x20]
+    c.ecx = c.edi;  // 000CB454 mov ecx, edi
+    c.ecx = c.ecx & c.esi;  // 000CB456 and ecx, esi
+    if (c.ecx >= c.eax) goto loc_000CB470;  // 000CB45A jnb 0x000CB470
+    c.eax = R32(c.edx + 0x1Cu);  // 000CB45C mov eax, [edx+0x1C]
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(c.ecx));  // 000CB45F imul eax, ecx
+    c.eax = c.eax + R32(c.edx);  // 000CB462 add eax, [edx]
+    c.eax = R32(c.eax + 0x8u);  // 000CB464 mov eax, [eax+0x08]
+    if (c.esi != c.eax) goto loc_000CB470;  // 000CB469 jnz 0x000CB470
+    c.eax = c.eax & c.edi;  // 000CB46B and eax, edi
+    c.edi = Pop(c);  // 000CB46D pop edi
+    c.esi = Pop(c);  // 000CB46E pop esi
+    return Ret(c);  // 000CB46F ret
+loc_000CB470:
+    c.edi = Pop(c);  // 000CB470 pop edi
+    c.eax = c.eax | 0xFFFFFFFFu;  // 000CB471 or eax, 0xFFFFFFFF
+    c.esi = Pop(c);  // 000CB474 pop esi
+    return Ret(c);  // 000CB475 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000CB440) { decomp::exact::HandlePool_Resolve(ctx); }
 
 // ---- from qcommon_cvar.cpp ----
 // Console variables: a string copied into the zone, a cvar got (made with its value and flags, or an existing one's

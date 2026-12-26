@@ -7162,14 +7162,313 @@ DECOMP_FUNC(0018EC80) { ScrField_InitString(ctx, 0x0018EC80, 0x1FBF2135, 0x00458
 DECOMP_FUNC(0018ECB0) { ScrField_IsStringSet(ctx, 0x0018ECB0, 0x1FBF2135); }
 DECOMP_FUNC(0018ED50) { ScrField_IsIntSet(ctx, 0x0018ED50, 0xC07C63AA, kUndefinedInt); }
 DECOMP_FUNC(0018EDF0) { ScrField_IsIntSet(ctx, 0x0018EDF0, 0x95EC6A8D, kUndefinedInt); }
-DECOMP_FUNC(0018F410) { ScrField_InitInt(ctx, 0x0018F410, 0xF3B8DCE5, kUndefinedInt); }
-DECOMP_FUNC(0018F450) { ScrField_IsIntSet(ctx, 0x0018F450, 0xF3B8DCE5, kUndefinedInt); }
-DECOMP_FUNC(0018F890) { ScrField_InitInt(ctx, 0x0018F890, 0xCE29C482, kUndefinedInt); }
-DECOMP_FUNC(0018F8D0) { ScrField_IsIntSet(ctx, 0x0018F8D0, 0xCE29C482, kUndefinedInt); }
-DECOMP_FUNC(0018F970) { ScrField_IsIntSet(ctx, 0x0018F970, 0xD66DCF8C, kUndefinedInt); }
-DECOMP_FUNC(0018FA70) { ScrField_InitInt(ctx, 0x0018FA70, 0x03375C37, kUndefinedInt); }
-DECOMP_FUNC(0018FAB0) { ScrField_IsIntSet(ctx, 0x0018FAB0, 0x03375C37, kUndefinedInt); }
-DECOMP_FUNC(0018FB60) { ScrField_IsFloatSet(ctx, 0x0018FB60, 0x6C663F49); }
+namespace decomp::exact {
+static void ScrField_InitInt(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 0018F410 mov eax, [esp+0x04]
+    Push(c, c.esi);  // 0018F414 push esi
+    Push(c, c.eax);  // 0018F415 push eax
+    CallAt(c, 0x0011DB20, 0x0018F41B);  // 0018F416 call 0x0011DB20
+    c.esi = c.eax;  // 0018F41B mov esi, eax
+    c.esp = c.esp + 0x4u;  // 0018F41D add esp, 0x04
+    if (c.esi == 0) {  // 0018F422 jnz 0x0018F429
+        c.esi = 0x922E94u;  // 0018F424 mov esi, 0x922E94
+    }
+    Push(c, 0xF3B8DCE5u);  // 0018F429 push 0xF3B8DCE5
+    c.ecx = c.esi;  // 0018F42E mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x0018F435);  // 0018F430 call 0x0011DB70
+    if (c.eax == 0) {  // 0018F437 jnz 0x0018F44B
+        c.eax = R32(0x922EC0u);  // 0018F439 mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 0018F43E push eax
+        Push(c, 0xF3B8DCE5u);  // 0018F43F push 0xF3B8DCE5
+        c.ecx = c.esi;  // 0018F444 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x0018F44B);  // 0018F446 call 0x0011EA10
+    }
+    c.esi = Pop(c);  // 0018F44B pop esi
+    return Ret(c);  // 0018F44C ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0018F410) { decomp::exact::ScrField_InitInt(ctx); }
+namespace decomp::exact {
+static void ScrField_IsIntSet(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 0018F450 push esi
+    c.esi = R32(c.esp + 0xCu);  // 0018F451 mov esi, [esp+0x0C]
+    Push(c, c.esi);  // 0018F455 push esi
+    CallAt(c, R32(0x922214u), 0x0018F45C);  // 0018F456 call [0x00922214]
+    c.esp = c.esp + 0x4u;  // 0018F45C add esp, 0x04
+    if (c.eax != 0) {  // 0018F461 jz 0x0018F470
+        Push(c, c.esi);  // 0018F463 push esi
+        CallAt(c, 0x0011DB20, 0x0018F469);  // 0018F464 call 0x0011DB20
+        c.esp = c.esp + 0x4u;  // 0018F469 add esp, 0x04
+        if (c.eax != 0) goto loc_0018F479;  // 0018F46E jnz 0x0018F479
+    }
+    c.eax = R32(c.esp + 0x8u);  // 0018F470 mov eax, [esp+0x08]
+    W8(c.eax, uint8_t(0x0u));  // 0018F474 mov byte ptr [eax], 0x00
+    c.esi = Pop(c);  // 0018F477 pop esi
+    return Ret(c);  // 0018F478 ret
+loc_0018F479:
+    Push(c, 0xF3B8DCE5u);  // 0018F479 push 0xF3B8DCE5
+    c.ecx = c.eax;  // 0018F47E mov ecx, eax
+    CallAt(c, 0x0011DB70, 0x0018F485);  // 0018F480 call 0x0011DB70
+    ua = c.eax;
+    c.ecx = R32(0x922EC0u);  // 0018F487 mov ecx, [0x00922EC0]
+    if (ua != 0) {  // 0018F48D jz 0x0018F49E
+        c.eax = R32(c.eax);  // 0018F48F mov eax, [eax]
+        ua = c.eax; ub = c.ecx;
+        c.eax = R32(c.esp + 0x8u);  // 0018F493 mov eax, [esp+0x08]
+        SetLow8(c.ecx, (ua != ub) ? 1u : 0u);  // 0018F497 setnz cl
+        W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 0018F49A mov byte ptr [eax], cl
+        c.esi = Pop(c);  // 0018F49C pop esi
+        return Ret(c);  // 0018F49D ret
+    }
+    c.eax = c.ecx;  // 0018F49E mov eax, ecx
+    ua = c.eax; ub = c.ecx;
+    c.eax = R32(c.esp + 0x8u);  // 0018F4A2 mov eax, [esp+0x08]
+    SetLow8(c.ecx, (ua != ub) ? 1u : 0u);  // 0018F4A6 setnz cl
+    W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 0018F4A9 mov byte ptr [eax], cl
+    c.esi = Pop(c);  // 0018F4AB pop esi
+    return Ret(c);  // 0018F4AC ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0018F450) { decomp::exact::ScrField_IsIntSet(ctx); }
+namespace decomp::exact {
+static void ScrField_InitInt_0018F890(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 0018F890 mov eax, [esp+0x04]
+    Push(c, c.esi);  // 0018F894 push esi
+    Push(c, c.eax);  // 0018F895 push eax
+    CallAt(c, 0x0011DB20, 0x0018F89B);  // 0018F896 call 0x0011DB20
+    c.esi = c.eax;  // 0018F89B mov esi, eax
+    c.esp = c.esp + 0x4u;  // 0018F89D add esp, 0x04
+    if (c.esi == 0) {  // 0018F8A2 jnz 0x0018F8A9
+        c.esi = 0x922E94u;  // 0018F8A4 mov esi, 0x922E94
+    }
+    Push(c, 0xCE29C482u);  // 0018F8A9 push 0xCE29C482
+    c.ecx = c.esi;  // 0018F8AE mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x0018F8B5);  // 0018F8B0 call 0x0011DB70
+    if (c.eax == 0) {  // 0018F8B7 jnz 0x0018F8CB
+        c.eax = R32(0x922EC0u);  // 0018F8B9 mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 0018F8BE push eax
+        Push(c, 0xCE29C482u);  // 0018F8BF push 0xCE29C482
+        c.ecx = c.esi;  // 0018F8C4 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x0018F8CB);  // 0018F8C6 call 0x0011EA10
+    }
+    c.esi = Pop(c);  // 0018F8CB pop esi
+    return Ret(c);  // 0018F8CC ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0018F890) { decomp::exact::ScrField_InitInt_0018F890(ctx); }
+namespace decomp::exact {
+static void ScrField_IsIntSet_0018F8D0(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 0018F8D0 push esi
+    c.esi = R32(c.esp + 0xCu);  // 0018F8D1 mov esi, [esp+0x0C]
+    Push(c, c.esi);  // 0018F8D5 push esi
+    CallAt(c, R32(0x922214u), 0x0018F8DC);  // 0018F8D6 call [0x00922214]
+    c.esp = c.esp + 0x4u;  // 0018F8DC add esp, 0x04
+    if (c.eax != 0) {  // 0018F8E1 jz 0x0018F8F0
+        Push(c, c.esi);  // 0018F8E3 push esi
+        CallAt(c, 0x0011DB20, 0x0018F8E9);  // 0018F8E4 call 0x0011DB20
+        c.esp = c.esp + 0x4u;  // 0018F8E9 add esp, 0x04
+        if (c.eax != 0) goto loc_0018F8F9;  // 0018F8EE jnz 0x0018F8F9
+    }
+    c.eax = R32(c.esp + 0x8u);  // 0018F8F0 mov eax, [esp+0x08]
+    W8(c.eax, uint8_t(0x0u));  // 0018F8F4 mov byte ptr [eax], 0x00
+    c.esi = Pop(c);  // 0018F8F7 pop esi
+    return Ret(c);  // 0018F8F8 ret
+loc_0018F8F9:
+    Push(c, 0xCE29C482u);  // 0018F8F9 push 0xCE29C482
+    c.ecx = c.eax;  // 0018F8FE mov ecx, eax
+    CallAt(c, 0x0011DB70, 0x0018F905);  // 0018F900 call 0x0011DB70
+    ua = c.eax;
+    c.ecx = R32(0x922EC0u);  // 0018F907 mov ecx, [0x00922EC0]
+    if (ua != 0) {  // 0018F90D jz 0x0018F91E
+        c.eax = R32(c.eax);  // 0018F90F mov eax, [eax]
+        ua = c.eax; ub = c.ecx;
+        c.eax = R32(c.esp + 0x8u);  // 0018F913 mov eax, [esp+0x08]
+        SetLow8(c.ecx, (ua != ub) ? 1u : 0u);  // 0018F917 setnz cl
+        W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 0018F91A mov byte ptr [eax], cl
+        c.esi = Pop(c);  // 0018F91C pop esi
+        return Ret(c);  // 0018F91D ret
+    }
+    c.eax = c.ecx;  // 0018F91E mov eax, ecx
+    ua = c.eax; ub = c.ecx;
+    c.eax = R32(c.esp + 0x8u);  // 0018F922 mov eax, [esp+0x08]
+    SetLow8(c.ecx, (ua != ub) ? 1u : 0u);  // 0018F926 setnz cl
+    W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 0018F929 mov byte ptr [eax], cl
+    c.esi = Pop(c);  // 0018F92B pop esi
+    return Ret(c);  // 0018F92C ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0018F8D0) { decomp::exact::ScrField_IsIntSet_0018F8D0(ctx); }
+namespace decomp::exact {
+static void ScrField_IsIntSet_0018F970(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 0018F970 push esi
+    c.esi = R32(c.esp + 0xCu);  // 0018F971 mov esi, [esp+0x0C]
+    Push(c, c.esi);  // 0018F975 push esi
+    CallAt(c, R32(0x922214u), 0x0018F97C);  // 0018F976 call [0x00922214]
+    c.esp = c.esp + 0x4u;  // 0018F97C add esp, 0x04
+    if (c.eax != 0) {  // 0018F981 jz 0x0018F990
+        Push(c, c.esi);  // 0018F983 push esi
+        CallAt(c, 0x0011DB20, 0x0018F989);  // 0018F984 call 0x0011DB20
+        c.esp = c.esp + 0x4u;  // 0018F989 add esp, 0x04
+        if (c.eax != 0) goto loc_0018F999;  // 0018F98E jnz 0x0018F999
+    }
+    c.eax = R32(c.esp + 0x8u);  // 0018F990 mov eax, [esp+0x08]
+    W8(c.eax, uint8_t(0x0u));  // 0018F994 mov byte ptr [eax], 0x00
+    c.esi = Pop(c);  // 0018F997 pop esi
+    return Ret(c);  // 0018F998 ret
+loc_0018F999:
+    Push(c, 0xD66DCF8Cu);  // 0018F999 push 0xD66DCF8C
+    c.ecx = c.eax;  // 0018F99E mov ecx, eax
+    CallAt(c, 0x0011DB70, 0x0018F9A5);  // 0018F9A0 call 0x0011DB70
+    ua = c.eax;
+    c.ecx = R32(0x922EC0u);  // 0018F9A7 mov ecx, [0x00922EC0]
+    if (ua != 0) {  // 0018F9AD jz 0x0018F9BE
+        c.eax = R32(c.eax);  // 0018F9AF mov eax, [eax]
+        ua = c.eax; ub = c.ecx;
+        c.eax = R32(c.esp + 0x8u);  // 0018F9B3 mov eax, [esp+0x08]
+        SetLow8(c.ecx, (ua != ub) ? 1u : 0u);  // 0018F9B7 setnz cl
+        W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 0018F9BA mov byte ptr [eax], cl
+        c.esi = Pop(c);  // 0018F9BC pop esi
+        return Ret(c);  // 0018F9BD ret
+    }
+    c.eax = c.ecx;  // 0018F9BE mov eax, ecx
+    ua = c.eax; ub = c.ecx;
+    c.eax = R32(c.esp + 0x8u);  // 0018F9C2 mov eax, [esp+0x08]
+    SetLow8(c.ecx, (ua != ub) ? 1u : 0u);  // 0018F9C6 setnz cl
+    W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 0018F9C9 mov byte ptr [eax], cl
+    c.esi = Pop(c);  // 0018F9CB pop esi
+    return Ret(c);  // 0018F9CC ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0018F970) { decomp::exact::ScrField_IsIntSet_0018F970(ctx); }
+namespace decomp::exact {
+static void ScrField_InitInt_0018FA70(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 0018FA70 mov eax, [esp+0x04]
+    Push(c, c.esi);  // 0018FA74 push esi
+    Push(c, c.eax);  // 0018FA75 push eax
+    CallAt(c, 0x0011DB20, 0x0018FA7B);  // 0018FA76 call 0x0011DB20
+    c.esi = c.eax;  // 0018FA7B mov esi, eax
+    c.esp = c.esp + 0x4u;  // 0018FA7D add esp, 0x04
+    if (c.esi == 0) {  // 0018FA82 jnz 0x0018FA89
+        c.esi = 0x922E94u;  // 0018FA84 mov esi, 0x922E94
+    }
+    Push(c, 0x3375C37u);  // 0018FA89 push 0x3375C37
+    c.ecx = c.esi;  // 0018FA8E mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x0018FA95);  // 0018FA90 call 0x0011DB70
+    if (c.eax == 0) {  // 0018FA97 jnz 0x0018FAAB
+        c.eax = R32(0x922EC0u);  // 0018FA99 mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 0018FA9E push eax
+        Push(c, 0x3375C37u);  // 0018FA9F push 0x3375C37
+        c.ecx = c.esi;  // 0018FAA4 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x0018FAAB);  // 0018FAA6 call 0x0011EA10
+    }
+    c.esi = Pop(c);  // 0018FAAB pop esi
+    return Ret(c);  // 0018FAAC ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0018FA70) { decomp::exact::ScrField_InitInt_0018FA70(ctx); }
+namespace decomp::exact {
+static void ScrField_IsIntSet_0018FAB0(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 0018FAB0 push esi
+    c.esi = R32(c.esp + 0xCu);  // 0018FAB1 mov esi, [esp+0x0C]
+    Push(c, c.esi);  // 0018FAB5 push esi
+    CallAt(c, R32(0x922214u), 0x0018FABC);  // 0018FAB6 call [0x00922214]
+    c.esp = c.esp + 0x4u;  // 0018FABC add esp, 0x04
+    if (c.eax != 0) {  // 0018FAC1 jz 0x0018FAD0
+        Push(c, c.esi);  // 0018FAC3 push esi
+        CallAt(c, 0x0011DB20, 0x0018FAC9);  // 0018FAC4 call 0x0011DB20
+        c.esp = c.esp + 0x4u;  // 0018FAC9 add esp, 0x04
+        if (c.eax != 0) goto loc_0018FAD9;  // 0018FACE jnz 0x0018FAD9
+    }
+    c.eax = R32(c.esp + 0x8u);  // 0018FAD0 mov eax, [esp+0x08]
+    W8(c.eax, uint8_t(0x0u));  // 0018FAD4 mov byte ptr [eax], 0x00
+    c.esi = Pop(c);  // 0018FAD7 pop esi
+    return Ret(c);  // 0018FAD8 ret
+loc_0018FAD9:
+    Push(c, 0x3375C37u);  // 0018FAD9 push 0x3375C37
+    c.ecx = c.eax;  // 0018FADE mov ecx, eax
+    CallAt(c, 0x0011DB70, 0x0018FAE5);  // 0018FAE0 call 0x0011DB70
+    ua = c.eax;
+    c.ecx = R32(0x922EC0u);  // 0018FAE7 mov ecx, [0x00922EC0]
+    if (ua != 0) {  // 0018FAED jz 0x0018FAFE
+        c.eax = R32(c.eax);  // 0018FAEF mov eax, [eax]
+        ua = c.eax; ub = c.ecx;
+        c.eax = R32(c.esp + 0x8u);  // 0018FAF3 mov eax, [esp+0x08]
+        SetLow8(c.ecx, (ua != ub) ? 1u : 0u);  // 0018FAF7 setnz cl
+        W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 0018FAFA mov byte ptr [eax], cl
+        c.esi = Pop(c);  // 0018FAFC pop esi
+        return Ret(c);  // 0018FAFD ret
+    }
+    c.eax = c.ecx;  // 0018FAFE mov eax, ecx
+    ua = c.eax; ub = c.ecx;
+    c.eax = R32(c.esp + 0x8u);  // 0018FB02 mov eax, [esp+0x08]
+    SetLow8(c.ecx, (ua != ub) ? 1u : 0u);  // 0018FB06 setnz cl
+    W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 0018FB09 mov byte ptr [eax], cl
+    c.esi = Pop(c);  // 0018FB0B pop esi
+    return Ret(c);  // 0018FB0C ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0018FAB0) { decomp::exact::ScrField_IsIntSet_0018FAB0(ctx); }
+namespace decomp::exact {
+static void ScrField_IsFloatSet_0018FB60(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ecx);  // 0018FB60 push ecx
+    Push(c, c.esi);  // 0018FB61 push esi
+    c.esi = R32(c.esp + 0x10u);  // 0018FB62 mov esi, [esp+0x10]
+    Push(c, c.esi);  // 0018FB66 push esi
+    CallAt(c, R32(0x922214u), 0x0018FB6D);  // 0018FB67 call [0x00922214]
+    c.esp = c.esp + 0x4u;  // 0018FB6D add esp, 0x04
+    if (c.eax != 0) {  // 0018FB72 jz 0x0018FB81
+        Push(c, c.esi);  // 0018FB74 push esi
+        CallAt(c, 0x0011DB20, 0x0018FB7A);  // 0018FB75 call 0x0011DB20
+        c.esp = c.esp + 0x4u;  // 0018FB7A add esp, 0x04
+        if (c.eax != 0) goto loc_0018FB8B;  // 0018FB7F jnz 0x0018FB8B
+    }
+    c.eax = R32(c.esp + 0xCu);  // 0018FB81 mov eax, [esp+0x0C]
+    W8(c.eax, uint8_t(0x0u));  // 0018FB85 mov byte ptr [eax], 0x00
+    c.esi = Pop(c);  // 0018FB88 pop esi
+    c.ecx = Pop(c);  // 0018FB89 pop ecx
+    return Ret(c);  // 0018FB8A ret
+loc_0018FB8B:
+    Push(c, 0x6C663F49u);  // 0018FB8B push 0x6C663F49
+    c.ecx = c.eax;  // 0018FB90 mov ecx, eax
+    CallAt(c, 0x0011DB70, 0x0018FB97);  // 0018FB92 call 0x0011DB70
+    ua = c.eax;
+    LoadSS(c, 0, R32(0x922EACu));  // 0018FB99 movss xmm0, dword ptr [0x00922EAC]
+    if (ua != 0) {  // 0018FBA1 jz 0x0018FBA7
+        c.eax = R32(c.eax);  // 0018FBA3 mov eax, [eax]
+        goto loc_0018FBB1;  // 0018FBA5 jmp 0x0018FBB1
+    }
+    W32(c.esp + 0x4u, c.xmm[0].u[0]);  // 0018FBA7 movss [esp+0x04], xmm0
+    c.eax = R32(c.esp + 0x4u);  // 0018FBAD mov eax, [esp+0x04]
+loc_0018FBB1:
+    W32(c.esp + 0x4u, c.eax);  // 0018FBB1 mov [esp+0x04], eax
+    LoadSS(c, 1, R32(c.esp + 0x4u));  // 0018FBB5 movss xmm1, dword ptr [esp+0x04]
+    SetHigh8(c.eax, LahfOf(c.xmm[1].f[0], c.xmm[0].f[0]));  // 0018FBBE lahf
+    if (EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) {  // 0018FBC2 jnp 0x0018FBD7
+        c.eax = 0x1u;  // 0018FBC4 mov eax, 0x01
+        ua = (c.eax & 0xFF);
+        c.eax = R32(c.esp + 0xCu);  // 0018FBCB mov eax, [esp+0x0C]
+        SetLow8(c.ecx, (ua != 0) ? 1u : 0u);  // 0018FBCF setnz cl
+        W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 0018FBD2 mov byte ptr [eax], cl
+        c.esi = Pop(c);  // 0018FBD4 pop esi
+        c.ecx = Pop(c);  // 0018FBD5 pop ecx
+        return Ret(c);  // 0018FBD6 ret
+    }
+    c.eax = 0u;  // 0018FBD7 xor eax, eax
+    ua = (c.eax & 0xFF);
+    c.eax = R32(c.esp + 0xCu);  // 0018FBDB mov eax, [esp+0x0C]
+    SetLow8(c.ecx, (ua != 0) ? 1u : 0u);  // 0018FBDF setnz cl
+    W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 0018FBE2 mov byte ptr [eax], cl
+    c.esi = Pop(c);  // 0018FBE4 pop esi
+    c.ecx = Pop(c);  // 0018FBE5 pop ecx
+    return Ret(c);  // 0018FBE6 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0018FB60) { decomp::exact::ScrField_IsFloatSet_0018FB60(ctx); }
 DECOMP_FUNC(0018FCD0) { ScrField_IsIntSet(ctx, 0x0018FCD0, 0x026E8E55, kUndefinedInt); }
 DECOMP_FUNC(0018FE00) { ScrField_IsIntSet(ctx, 0x0018FE00, 0x8BBE4822, kUndefinedInt); }
 DECOMP_FUNC(0018FE60) { ScrField_InitFloat(ctx, 0x0018FE60, 0xAFF9C3B8); }
@@ -11809,37 +12108,565 @@ DECOMP_FUNC(0018F2A0) { ScrField_InitString(ctx, 0x0018F2A0, 0x8035694D, 0x00458
 // ScrField_script_waittill_IsDefined
 DECOMP_FUNC(0018F2D0) { ScrField_IsStringSet(ctx, 0x0018F2D0, 0x8035694D); }
 // ScrField_h41a569d7
-DECOMP_FUNC(0018F330) { ScrField_InitFloat(ctx, 0x0018F330, 0x41A569D7); }
+namespace decomp::exact {
+static void ScrField_InitFloat(X86Context& c) {
+    Push(c, c.ecx);  // 0018F330 push ecx
+    c.eax = R32(c.esp + 0x8u);  // 0018F331 mov eax, [esp+0x08]
+    Push(c, c.esi);  // 0018F335 push esi
+    Push(c, c.eax);  // 0018F336 push eax
+    CallAt(c, 0x0011DB20, 0x0018F33C);  // 0018F337 call 0x0011DB20
+    c.esi = c.eax;  // 0018F33C mov esi, eax
+    c.esp = c.esp + 0x4u;  // 0018F33E add esp, 0x04
+    if (c.esi == 0) {  // 0018F343 jnz 0x0018F34A
+        c.esi = 0x922E94u;  // 0018F345 mov esi, 0x922E94
+    }
+    Push(c, 0x41A569D7u);  // 0018F34A push 0x41A569D7
+    c.ecx = c.esi;  // 0018F34F mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x0018F356);  // 0018F351 call 0x0011DB70
+    if (c.eax == 0) {  // 0018F358 jnz 0x0018F379
+        LoadSS(c, 0, R32(0x922EACu));  // 0018F35A movss xmm0, dword ptr [0x00922EAC]
+        W32(c.esp + 0x4u, c.xmm[0].u[0]);  // 0018F362 movss [esp+0x04], xmm0
+        c.ecx = R32(c.esp + 0x4u);  // 0018F368 mov ecx, [esp+0x04]
+        Push(c, c.ecx);  // 0018F36C push ecx
+        Push(c, 0x41A569D7u);  // 0018F36D push 0x41A569D7
+        c.ecx = c.esi;  // 0018F372 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x0018F379);  // 0018F374 call 0x0011EA10
+    }
+    c.esi = Pop(c);  // 0018F379 pop esi
+    c.ecx = Pop(c);  // 0018F37A pop ecx
+    return Ret(c);  // 0018F37B ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0018F330) { decomp::exact::ScrField_InitFloat(ctx); }
 // ScrField_h41a569d7_IsDefined
-DECOMP_FUNC(0018F380) { ScrField_IsFloatSet(ctx, 0x0018F380, 0x41A569D7); }
+namespace decomp::exact {
+static void ScrField_IsFloatSet(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ecx);  // 0018F380 push ecx
+    Push(c, c.esi);  // 0018F381 push esi
+    c.esi = R32(c.esp + 0x10u);  // 0018F382 mov esi, [esp+0x10]
+    Push(c, c.esi);  // 0018F386 push esi
+    CallAt(c, R32(0x922214u), 0x0018F38D);  // 0018F387 call [0x00922214]
+    c.esp = c.esp + 0x4u;  // 0018F38D add esp, 0x04
+    if (c.eax != 0) {  // 0018F392 jz 0x0018F3A1
+        Push(c, c.esi);  // 0018F394 push esi
+        CallAt(c, 0x0011DB20, 0x0018F39A);  // 0018F395 call 0x0011DB20
+        c.esp = c.esp + 0x4u;  // 0018F39A add esp, 0x04
+        if (c.eax != 0) goto loc_0018F3AB;  // 0018F39F jnz 0x0018F3AB
+    }
+    c.eax = R32(c.esp + 0xCu);  // 0018F3A1 mov eax, [esp+0x0C]
+    W8(c.eax, uint8_t(0x0u));  // 0018F3A5 mov byte ptr [eax], 0x00
+    c.esi = Pop(c);  // 0018F3A8 pop esi
+    c.ecx = Pop(c);  // 0018F3A9 pop ecx
+    return Ret(c);  // 0018F3AA ret
+loc_0018F3AB:
+    Push(c, 0x41A569D7u);  // 0018F3AB push 0x41A569D7
+    c.ecx = c.eax;  // 0018F3B0 mov ecx, eax
+    CallAt(c, 0x0011DB70, 0x0018F3B7);  // 0018F3B2 call 0x0011DB70
+    ua = c.eax;
+    LoadSS(c, 0, R32(0x922EACu));  // 0018F3B9 movss xmm0, dword ptr [0x00922EAC]
+    if (ua != 0) {  // 0018F3C1 jz 0x0018F3C7
+        c.eax = R32(c.eax);  // 0018F3C3 mov eax, [eax]
+        goto loc_0018F3D1;  // 0018F3C5 jmp 0x0018F3D1
+    }
+    W32(c.esp + 0x4u, c.xmm[0].u[0]);  // 0018F3C7 movss [esp+0x04], xmm0
+    c.eax = R32(c.esp + 0x4u);  // 0018F3CD mov eax, [esp+0x04]
+loc_0018F3D1:
+    W32(c.esp + 0x4u, c.eax);  // 0018F3D1 mov [esp+0x04], eax
+    LoadSS(c, 1, R32(c.esp + 0x4u));  // 0018F3D5 movss xmm1, dword ptr [esp+0x04]
+    SetHigh8(c.eax, LahfOf(c.xmm[1].f[0], c.xmm[0].f[0]));  // 0018F3DE lahf
+    if (EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) {  // 0018F3E2 jnp 0x0018F3F7
+        c.eax = 0x1u;  // 0018F3E4 mov eax, 0x01
+        ua = (c.eax & 0xFF);
+        c.eax = R32(c.esp + 0xCu);  // 0018F3EB mov eax, [esp+0x0C]
+        SetLow8(c.ecx, (ua != 0) ? 1u : 0u);  // 0018F3EF setnz cl
+        W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 0018F3F2 mov byte ptr [eax], cl
+        c.esi = Pop(c);  // 0018F3F4 pop esi
+        c.ecx = Pop(c);  // 0018F3F5 pop ecx
+        return Ret(c);  // 0018F3F6 ret
+    }
+    c.eax = 0u;  // 0018F3F7 xor eax, eax
+    ua = (c.eax & 0xFF);
+    c.eax = R32(c.esp + 0xCu);  // 0018F3FB mov eax, [esp+0x0C]
+    SetLow8(c.ecx, (ua != 0) ? 1u : 0u);  // 0018F3FF setnz cl
+    W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 0018F402 mov byte ptr [eax], cl
+    c.esi = Pop(c);  // 0018F404 pop esi
+    c.ecx = Pop(c);  // 0018F405 pop ecx
+    return Ret(c);  // 0018F406 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0018F380) { decomp::exact::ScrField_IsFloatSet(ctx); }
 // ScrField_script_start
-DECOMP_FUNC(0018F4B0) { ScrField_InitInt(ctx, 0x0018F4B0, 0x8109A0A9, kUndefinedInt); }
+namespace decomp::exact {
+static void ScrField_InitInt_0018F4B0(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 0018F4B0 mov eax, [esp+0x04]
+    Push(c, c.esi);  // 0018F4B4 push esi
+    Push(c, c.eax);  // 0018F4B5 push eax
+    CallAt(c, 0x0011DB20, 0x0018F4BB);  // 0018F4B6 call 0x0011DB20
+    c.esi = c.eax;  // 0018F4BB mov esi, eax
+    c.esp = c.esp + 0x4u;  // 0018F4BD add esp, 0x04
+    if (c.esi == 0) {  // 0018F4C2 jnz 0x0018F4C9
+        c.esi = 0x922E94u;  // 0018F4C4 mov esi, 0x922E94
+    }
+    Push(c, 0x8109A0A9u);  // 0018F4C9 push 0x8109A0A9
+    c.ecx = c.esi;  // 0018F4CE mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x0018F4D5);  // 0018F4D0 call 0x0011DB70
+    if (c.eax == 0) {  // 0018F4D7 jnz 0x0018F4EB
+        c.eax = R32(0x922EC0u);  // 0018F4D9 mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 0018F4DE push eax
+        Push(c, 0x8109A0A9u);  // 0018F4DF push 0x8109A0A9
+        c.ecx = c.esi;  // 0018F4E4 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x0018F4EB);  // 0018F4E6 call 0x0011EA10
+    }
+    c.esi = Pop(c);  // 0018F4EB pop esi
+    return Ret(c);  // 0018F4EC ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0018F4B0) { decomp::exact::ScrField_InitInt_0018F4B0(ctx); }
 // ScrField_script_start_IsDefined
-DECOMP_FUNC(0018F4F0) { ScrField_IsIntSet(ctx, 0x0018F4F0, 0x8109A0A9, kUndefinedInt); }
+namespace decomp::exact {
+static void ScrField_IsIntSet_0018F4F0(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 0018F4F0 push esi
+    c.esi = R32(c.esp + 0xCu);  // 0018F4F1 mov esi, [esp+0x0C]
+    Push(c, c.esi);  // 0018F4F5 push esi
+    CallAt(c, R32(0x922214u), 0x0018F4FC);  // 0018F4F6 call [0x00922214]
+    c.esp = c.esp + 0x4u;  // 0018F4FC add esp, 0x04
+    if (c.eax != 0) {  // 0018F501 jz 0x0018F510
+        Push(c, c.esi);  // 0018F503 push esi
+        CallAt(c, 0x0011DB20, 0x0018F509);  // 0018F504 call 0x0011DB20
+        c.esp = c.esp + 0x4u;  // 0018F509 add esp, 0x04
+        if (c.eax != 0) goto loc_0018F519;  // 0018F50E jnz 0x0018F519
+    }
+    c.eax = R32(c.esp + 0x8u);  // 0018F510 mov eax, [esp+0x08]
+    W8(c.eax, uint8_t(0x0u));  // 0018F514 mov byte ptr [eax], 0x00
+    c.esi = Pop(c);  // 0018F517 pop esi
+    return Ret(c);  // 0018F518 ret
+loc_0018F519:
+    Push(c, 0x8109A0A9u);  // 0018F519 push 0x8109A0A9
+    c.ecx = c.eax;  // 0018F51E mov ecx, eax
+    CallAt(c, 0x0011DB70, 0x0018F525);  // 0018F520 call 0x0011DB70
+    ua = c.eax;
+    c.ecx = R32(0x922EC0u);  // 0018F527 mov ecx, [0x00922EC0]
+    if (ua != 0) {  // 0018F52D jz 0x0018F53E
+        c.eax = R32(c.eax);  // 0018F52F mov eax, [eax]
+        ua = c.eax; ub = c.ecx;
+        c.eax = R32(c.esp + 0x8u);  // 0018F533 mov eax, [esp+0x08]
+        SetLow8(c.ecx, (ua != ub) ? 1u : 0u);  // 0018F537 setnz cl
+        W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 0018F53A mov byte ptr [eax], cl
+        c.esi = Pop(c);  // 0018F53C pop esi
+        return Ret(c);  // 0018F53D ret
+    }
+    c.eax = c.ecx;  // 0018F53E mov eax, ecx
+    ua = c.eax; ub = c.ecx;
+    c.eax = R32(c.esp + 0x8u);  // 0018F542 mov eax, [esp+0x08]
+    SetLow8(c.ecx, (ua != ub) ? 1u : 0u);  // 0018F546 setnz cl
+    W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 0018F549 mov byte ptr [eax], cl
+    c.esi = Pop(c);  // 0018F54B pop esi
+    return Ret(c);  // 0018F54C ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0018F4F0) { decomp::exact::ScrField_IsIntSet_0018F4F0(ctx); }
 // ScrField_h552cfcab
-DECOMP_FUNC(0018F550) { ScrField_InitByte(ctx, 0x0018F550, 0x552CFCAB); }
+namespace decomp::exact {
+static void ScrField_InitByte(X86Context& c) {
+    Push(c, c.ecx);  // 0018F550 push ecx
+    c.eax = R32(c.esp + 0x8u);  // 0018F551 mov eax, [esp+0x08]
+    Push(c, c.esi);  // 0018F555 push esi
+    Push(c, c.eax);  // 0018F556 push eax
+    CallAt(c, 0x0011DB20, 0x0018F55C);  // 0018F557 call 0x0011DB20
+    c.esi = c.eax;  // 0018F55C mov esi, eax
+    c.esp = c.esp + 0x4u;  // 0018F55E add esp, 0x04
+    if (c.esi == 0) {  // 0018F563 jnz 0x0018F56A
+        c.esi = 0x922E94u;  // 0018F565 mov esi, 0x922E94
+    }
+    Push(c, 0x552CFCABu);  // 0018F56A push 0x552CFCAB
+    c.ecx = c.esi;  // 0018F56F mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x0018F576);  // 0018F571 call 0x0011DB70
+    if (c.eax == 0) {  // 0018F578 jnz 0x0018F595
+        SetLow8(c.ecx, uint32_t(R8(0x922ED0u)));  // 0018F57A mov cl, byte ptr [0x00922ED0]
+        W8(c.esp + 0x4u, uint8_t((c.ecx & 0xFF)));  // 0018F580 mov byte ptr [esp+0x04], cl
+        c.edx = R32(c.esp + 0x4u);  // 0018F584 mov edx, [esp+0x04]
+        Push(c, c.edx);  // 0018F588 push edx
+        Push(c, 0x552CFCABu);  // 0018F589 push 0x552CFCAB
+        c.ecx = c.esi;  // 0018F58E mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x0018F595);  // 0018F590 call 0x0011EA10
+    }
+    c.esi = Pop(c);  // 0018F595 pop esi
+    c.ecx = Pop(c);  // 0018F596 pop ecx
+    return Ret(c);  // 0018F597 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0018F550) { decomp::exact::ScrField_InitByte(ctx); }
 // ScrField_h7bc62f6e
-DECOMP_FUNC(0018F6B0) { ScrField_InitInt(ctx, 0x0018F6B0, 0x7BC62F6E, kUndefinedInt2); }
+namespace decomp::exact {
+static void ScrField_InitInt_0018F6B0(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 0018F6B0 mov eax, [esp+0x04]
+    Push(c, c.esi);  // 0018F6B4 push esi
+    Push(c, c.eax);  // 0018F6B5 push eax
+    CallAt(c, 0x0011DB20, 0x0018F6BB);  // 0018F6B6 call 0x0011DB20
+    c.esi = c.eax;  // 0018F6BB mov esi, eax
+    c.esp = c.esp + 0x4u;  // 0018F6BD add esp, 0x04
+    if (c.esi == 0) {  // 0018F6C2 jnz 0x0018F6C9
+        c.esi = 0x922E94u;  // 0018F6C4 mov esi, 0x922E94
+    }
+    Push(c, 0x7BC62F6Eu);  // 0018F6C9 push 0x7BC62F6E
+    c.ecx = c.esi;  // 0018F6CE mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x0018F6D5);  // 0018F6D0 call 0x0011DB70
+    if (c.eax == 0) {  // 0018F6D7 jnz 0x0018F6EB
+        c.eax = R32(0x922EB4u);  // 0018F6D9 mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 0018F6DE push eax
+        Push(c, 0x7BC62F6Eu);  // 0018F6DF push 0x7BC62F6E
+        c.ecx = c.esi;  // 0018F6E4 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x0018F6EB);  // 0018F6E6 call 0x0011EA10
+    }
+    c.esi = Pop(c);  // 0018F6EB pop esi
+    return Ret(c);  // 0018F6EC ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0018F6B0) { decomp::exact::ScrField_InitInt_0018F6B0(ctx); }
 // ScrField_h7bc62f6e_IsDefined
-DECOMP_FUNC(0018F6F0) { ScrField_IsIntSet(ctx, 0x0018F6F0, 0x7BC62F6E, kUndefinedInt2); }
+namespace decomp::exact {
+static void ScrField_IsIntSet_0018F6F0(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 0018F6F0 push esi
+    c.esi = R32(c.esp + 0xCu);  // 0018F6F1 mov esi, [esp+0x0C]
+    Push(c, c.esi);  // 0018F6F5 push esi
+    CallAt(c, R32(0x922214u), 0x0018F6FC);  // 0018F6F6 call [0x00922214]
+    c.esp = c.esp + 0x4u;  // 0018F6FC add esp, 0x04
+    if (c.eax != 0) {  // 0018F701 jz 0x0018F710
+        Push(c, c.esi);  // 0018F703 push esi
+        CallAt(c, 0x0011DB20, 0x0018F709);  // 0018F704 call 0x0011DB20
+        c.esp = c.esp + 0x4u;  // 0018F709 add esp, 0x04
+        if (c.eax != 0) goto loc_0018F719;  // 0018F70E jnz 0x0018F719
+    }
+    c.eax = R32(c.esp + 0x8u);  // 0018F710 mov eax, [esp+0x08]
+    W8(c.eax, uint8_t(0x0u));  // 0018F714 mov byte ptr [eax], 0x00
+    c.esi = Pop(c);  // 0018F717 pop esi
+    return Ret(c);  // 0018F718 ret
+loc_0018F719:
+    Push(c, 0x7BC62F6Eu);  // 0018F719 push 0x7BC62F6E
+    c.ecx = c.eax;  // 0018F71E mov ecx, eax
+    CallAt(c, 0x0011DB70, 0x0018F725);  // 0018F720 call 0x0011DB70
+    ua = c.eax;
+    c.ecx = R32(0x922EB4u);  // 0018F727 mov ecx, [0x00922EB4]
+    if (ua != 0) {  // 0018F72D jz 0x0018F73E
+        c.eax = R32(c.eax);  // 0018F72F mov eax, [eax]
+        ua = c.eax; ub = c.ecx;
+        c.eax = R32(c.esp + 0x8u);  // 0018F733 mov eax, [esp+0x08]
+        SetLow8(c.ecx, (ua != ub) ? 1u : 0u);  // 0018F737 setnz cl
+        W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 0018F73A mov byte ptr [eax], cl
+        c.esi = Pop(c);  // 0018F73C pop esi
+        return Ret(c);  // 0018F73D ret
+    }
+    c.eax = c.ecx;  // 0018F73E mov eax, ecx
+    ua = c.eax; ub = c.ecx;
+    c.eax = R32(c.esp + 0x8u);  // 0018F742 mov eax, [esp+0x08]
+    SetLow8(c.ecx, (ua != ub) ? 1u : 0u);  // 0018F746 setnz cl
+    W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 0018F749 mov byte ptr [eax], cl
+    c.esi = Pop(c);  // 0018F74B pop esi
+    return Ret(c);  // 0018F74C ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0018F6F0) { decomp::exact::ScrField_IsIntSet_0018F6F0(ctx); }
 // ScrField_script_vehiclegroup
-DECOMP_FUNC(0018F750) { ScrField_InitInt(ctx, 0x0018F750, 0xC6C08C3F, kUndefinedInt); }
+namespace decomp::exact {
+static void ScrField_InitInt_0018F750(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 0018F750 mov eax, [esp+0x04]
+    Push(c, c.esi);  // 0018F754 push esi
+    Push(c, c.eax);  // 0018F755 push eax
+    CallAt(c, 0x0011DB20, 0x0018F75B);  // 0018F756 call 0x0011DB20
+    c.esi = c.eax;  // 0018F75B mov esi, eax
+    c.esp = c.esp + 0x4u;  // 0018F75D add esp, 0x04
+    if (c.esi == 0) {  // 0018F762 jnz 0x0018F769
+        c.esi = 0x922E94u;  // 0018F764 mov esi, 0x922E94
+    }
+    Push(c, 0xC6C08C3Fu);  // 0018F769 push 0xC6C08C3F
+    c.ecx = c.esi;  // 0018F76E mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x0018F775);  // 0018F770 call 0x0011DB70
+    if (c.eax == 0) {  // 0018F777 jnz 0x0018F78B
+        c.eax = R32(0x922EC0u);  // 0018F779 mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 0018F77E push eax
+        Push(c, 0xC6C08C3Fu);  // 0018F77F push 0xC6C08C3F
+        c.ecx = c.esi;  // 0018F784 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x0018F78B);  // 0018F786 call 0x0011EA10
+    }
+    c.esi = Pop(c);  // 0018F78B pop esi
+    return Ret(c);  // 0018F78C ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0018F750) { decomp::exact::ScrField_InitInt_0018F750(ctx); }
 // ScrField_script_vehiclegroup_IsDefined
-DECOMP_FUNC(0018F790) { ScrField_IsIntSet(ctx, 0x0018F790, 0xC6C08C3F, kUndefinedInt); }
+namespace decomp::exact {
+static void ScrField_IsIntSet_0018F790(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 0018F790 push esi
+    c.esi = R32(c.esp + 0xCu);  // 0018F791 mov esi, [esp+0x0C]
+    Push(c, c.esi);  // 0018F795 push esi
+    CallAt(c, R32(0x922214u), 0x0018F79C);  // 0018F796 call [0x00922214]
+    c.esp = c.esp + 0x4u;  // 0018F79C add esp, 0x04
+    if (c.eax != 0) {  // 0018F7A1 jz 0x0018F7B0
+        Push(c, c.esi);  // 0018F7A3 push esi
+        CallAt(c, 0x0011DB20, 0x0018F7A9);  // 0018F7A4 call 0x0011DB20
+        c.esp = c.esp + 0x4u;  // 0018F7A9 add esp, 0x04
+        if (c.eax != 0) goto loc_0018F7B9;  // 0018F7AE jnz 0x0018F7B9
+    }
+    c.eax = R32(c.esp + 0x8u);  // 0018F7B0 mov eax, [esp+0x08]
+    W8(c.eax, uint8_t(0x0u));  // 0018F7B4 mov byte ptr [eax], 0x00
+    c.esi = Pop(c);  // 0018F7B7 pop esi
+    return Ret(c);  // 0018F7B8 ret
+loc_0018F7B9:
+    Push(c, 0xC6C08C3Fu);  // 0018F7B9 push 0xC6C08C3F
+    c.ecx = c.eax;  // 0018F7BE mov ecx, eax
+    CallAt(c, 0x0011DB70, 0x0018F7C5);  // 0018F7C0 call 0x0011DB70
+    ua = c.eax;
+    c.ecx = R32(0x922EC0u);  // 0018F7C7 mov ecx, [0x00922EC0]
+    if (ua != 0) {  // 0018F7CD jz 0x0018F7DE
+        c.eax = R32(c.eax);  // 0018F7CF mov eax, [eax]
+        ua = c.eax; ub = c.ecx;
+        c.eax = R32(c.esp + 0x8u);  // 0018F7D3 mov eax, [esp+0x08]
+        SetLow8(c.ecx, (ua != ub) ? 1u : 0u);  // 0018F7D7 setnz cl
+        W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 0018F7DA mov byte ptr [eax], cl
+        c.esi = Pop(c);  // 0018F7DC pop esi
+        return Ret(c);  // 0018F7DD ret
+    }
+    c.eax = c.ecx;  // 0018F7DE mov eax, ecx
+    ua = c.eax; ub = c.ecx;
+    c.eax = R32(c.esp + 0x8u);  // 0018F7E2 mov eax, [esp+0x08]
+    SetLow8(c.ecx, (ua != ub) ? 1u : 0u);  // 0018F7E6 setnz cl
+    W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 0018F7E9 mov byte ptr [eax], cl
+    c.esi = Pop(c);  // 0018F7EB pop esi
+    return Ret(c);  // 0018F7EC ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0018F790) { decomp::exact::ScrField_IsIntSet_0018F790(ctx); }
 // ScrField_chain_pos
-DECOMP_FUNC(0018F7F0) { ScrField_InitInt(ctx, 0x0018F7F0, 0x94CE2DCB, kUndefinedInt); }
+namespace decomp::exact {
+static void ScrField_InitInt_0018F7F0(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 0018F7F0 mov eax, [esp+0x04]
+    Push(c, c.esi);  // 0018F7F4 push esi
+    Push(c, c.eax);  // 0018F7F5 push eax
+    CallAt(c, 0x0011DB20, 0x0018F7FB);  // 0018F7F6 call 0x0011DB20
+    c.esi = c.eax;  // 0018F7FB mov esi, eax
+    c.esp = c.esp + 0x4u;  // 0018F7FD add esp, 0x04
+    if (c.esi == 0) {  // 0018F802 jnz 0x0018F809
+        c.esi = 0x922E94u;  // 0018F804 mov esi, 0x922E94
+    }
+    Push(c, 0x94CE2DCBu);  // 0018F809 push 0x94CE2DCB
+    c.ecx = c.esi;  // 0018F80E mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x0018F815);  // 0018F810 call 0x0011DB70
+    if (c.eax == 0) {  // 0018F817 jnz 0x0018F82B
+        c.eax = R32(0x922EC0u);  // 0018F819 mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 0018F81E push eax
+        Push(c, 0x94CE2DCBu);  // 0018F81F push 0x94CE2DCB
+        c.ecx = c.esi;  // 0018F824 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x0018F82B);  // 0018F826 call 0x0011EA10
+    }
+    c.esi = Pop(c);  // 0018F82B pop esi
+    return Ret(c);  // 0018F82C ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0018F7F0) { decomp::exact::ScrField_InitInt_0018F7F0(ctx); }
 // ScrField_chain_pos_IsDefined
-DECOMP_FUNC(0018F830) { ScrField_IsIntSet(ctx, 0x0018F830, 0x94CE2DCB, kUndefinedInt); }
+namespace decomp::exact {
+static void ScrField_IsIntSet_0018F830(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 0018F830 push esi
+    c.esi = R32(c.esp + 0xCu);  // 0018F831 mov esi, [esp+0x0C]
+    Push(c, c.esi);  // 0018F835 push esi
+    CallAt(c, R32(0x922214u), 0x0018F83C);  // 0018F836 call [0x00922214]
+    c.esp = c.esp + 0x4u;  // 0018F83C add esp, 0x04
+    if (c.eax != 0) {  // 0018F841 jz 0x0018F850
+        Push(c, c.esi);  // 0018F843 push esi
+        CallAt(c, 0x0011DB20, 0x0018F849);  // 0018F844 call 0x0011DB20
+        c.esp = c.esp + 0x4u;  // 0018F849 add esp, 0x04
+        if (c.eax != 0) goto loc_0018F859;  // 0018F84E jnz 0x0018F859
+    }
+    c.eax = R32(c.esp + 0x8u);  // 0018F850 mov eax, [esp+0x08]
+    W8(c.eax, uint8_t(0x0u));  // 0018F854 mov byte ptr [eax], 0x00
+    c.esi = Pop(c);  // 0018F857 pop esi
+    return Ret(c);  // 0018F858 ret
+loc_0018F859:
+    Push(c, 0x94CE2DCBu);  // 0018F859 push 0x94CE2DCB
+    c.ecx = c.eax;  // 0018F85E mov ecx, eax
+    CallAt(c, 0x0011DB70, 0x0018F865);  // 0018F860 call 0x0011DB70
+    ua = c.eax;
+    c.ecx = R32(0x922EC0u);  // 0018F867 mov ecx, [0x00922EC0]
+    if (ua != 0) {  // 0018F86D jz 0x0018F87E
+        c.eax = R32(c.eax);  // 0018F86F mov eax, [eax]
+        ua = c.eax; ub = c.ecx;
+        c.eax = R32(c.esp + 0x8u);  // 0018F873 mov eax, [esp+0x08]
+        SetLow8(c.ecx, (ua != ub) ? 1u : 0u);  // 0018F877 setnz cl
+        W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 0018F87A mov byte ptr [eax], cl
+        c.esi = Pop(c);  // 0018F87C pop esi
+        return Ret(c);  // 0018F87D ret
+    }
+    c.eax = c.ecx;  // 0018F87E mov eax, ecx
+    ua = c.eax; ub = c.ecx;
+    c.eax = R32(c.esp + 0x8u);  // 0018F882 mov eax, [esp+0x08]
+    SetLow8(c.ecx, (ua != ub) ? 1u : 0u);  // 0018F886 setnz cl
+    W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 0018F889 mov byte ptr [eax], cl
+    c.esi = Pop(c);  // 0018F88B pop esi
+    return Ret(c);  // 0018F88C ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0018F830) { decomp::exact::ScrField_IsIntSet_0018F830(ctx); }
 // ScrField_drophealth
-DECOMP_FUNC(0018F930) { ScrField_InitInt(ctx, 0x0018F930, 0xD66DCF8C, kUndefinedInt); }
+namespace decomp::exact {
+static void ScrField_InitInt_0018F930(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 0018F930 mov eax, [esp+0x04]
+    Push(c, c.esi);  // 0018F934 push esi
+    Push(c, c.eax);  // 0018F935 push eax
+    CallAt(c, 0x0011DB20, 0x0018F93B);  // 0018F936 call 0x0011DB20
+    c.esi = c.eax;  // 0018F93B mov esi, eax
+    c.esp = c.esp + 0x4u;  // 0018F93D add esp, 0x04
+    if (c.esi == 0) {  // 0018F942 jnz 0x0018F949
+        c.esi = 0x922E94u;  // 0018F944 mov esi, 0x922E94
+    }
+    Push(c, 0xD66DCF8Cu);  // 0018F949 push 0xD66DCF8C
+    c.ecx = c.esi;  // 0018F94E mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x0018F955);  // 0018F950 call 0x0011DB70
+    if (c.eax == 0) {  // 0018F957 jnz 0x0018F96B
+        c.eax = R32(0x922EC0u);  // 0018F959 mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 0018F95E push eax
+        Push(c, 0xD66DCF8Cu);  // 0018F95F push 0xD66DCF8C
+        c.ecx = c.esi;  // 0018F964 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x0018F96B);  // 0018F966 call 0x0011EA10
+    }
+    c.esi = Pop(c);  // 0018F96B pop esi
+    return Ret(c);  // 0018F96C ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0018F930) { decomp::exact::ScrField_InitInt_0018F930(ctx); }
 // ScrField_h60d7df22
-DECOMP_FUNC(0018F9D0) { ScrField_InitInt(ctx, 0x0018F9D0, 0x60D7DF22, kUndefinedInt); }
+namespace decomp::exact {
+static void ScrField_InitInt_0018F9D0(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 0018F9D0 mov eax, [esp+0x04]
+    Push(c, c.esi);  // 0018F9D4 push esi
+    Push(c, c.eax);  // 0018F9D5 push eax
+    CallAt(c, 0x0011DB20, 0x0018F9DB);  // 0018F9D6 call 0x0011DB20
+    c.esi = c.eax;  // 0018F9DB mov esi, eax
+    c.esp = c.esp + 0x4u;  // 0018F9DD add esp, 0x04
+    if (c.esi == 0) {  // 0018F9E2 jnz 0x0018F9E9
+        c.esi = 0x922E94u;  // 0018F9E4 mov esi, 0x922E94
+    }
+    Push(c, 0x60D7DF22u);  // 0018F9E9 push 0x60D7DF22
+    c.ecx = c.esi;  // 0018F9EE mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x0018F9F5);  // 0018F9F0 call 0x0011DB70
+    if (c.eax == 0) {  // 0018F9F7 jnz 0x0018FA0B
+        c.eax = R32(0x922EC0u);  // 0018F9F9 mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 0018F9FE push eax
+        Push(c, 0x60D7DF22u);  // 0018F9FF push 0x60D7DF22
+        c.ecx = c.esi;  // 0018FA04 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x0018FA0B);  // 0018FA06 call 0x0011EA10
+    }
+    c.esi = Pop(c);  // 0018FA0B pop esi
+    return Ret(c);  // 0018FA0C ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0018F9D0) { decomp::exact::ScrField_InitInt_0018F9D0(ctx); }
 // ScrField_h60d7df22_IsDefined
-DECOMP_FUNC(0018FA10) { ScrField_IsIntSet(ctx, 0x0018FA10, 0x60D7DF22, kUndefinedInt); }
+namespace decomp::exact {
+static void ScrField_IsIntSet_0018FA10(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 0018FA10 push esi
+    c.esi = R32(c.esp + 0xCu);  // 0018FA11 mov esi, [esp+0x0C]
+    Push(c, c.esi);  // 0018FA15 push esi
+    CallAt(c, R32(0x922214u), 0x0018FA1C);  // 0018FA16 call [0x00922214]
+    c.esp = c.esp + 0x4u;  // 0018FA1C add esp, 0x04
+    if (c.eax != 0) {  // 0018FA21 jz 0x0018FA30
+        Push(c, c.esi);  // 0018FA23 push esi
+        CallAt(c, 0x0011DB20, 0x0018FA29);  // 0018FA24 call 0x0011DB20
+        c.esp = c.esp + 0x4u;  // 0018FA29 add esp, 0x04
+        if (c.eax != 0) goto loc_0018FA39;  // 0018FA2E jnz 0x0018FA39
+    }
+    c.eax = R32(c.esp + 0x8u);  // 0018FA30 mov eax, [esp+0x08]
+    W8(c.eax, uint8_t(0x0u));  // 0018FA34 mov byte ptr [eax], 0x00
+    c.esi = Pop(c);  // 0018FA37 pop esi
+    return Ret(c);  // 0018FA38 ret
+loc_0018FA39:
+    Push(c, 0x60D7DF22u);  // 0018FA39 push 0x60D7DF22
+    c.ecx = c.eax;  // 0018FA3E mov ecx, eax
+    CallAt(c, 0x0011DB70, 0x0018FA45);  // 0018FA40 call 0x0011DB70
+    ua = c.eax;
+    c.ecx = R32(0x922EC0u);  // 0018FA47 mov ecx, [0x00922EC0]
+    if (ua != 0) {  // 0018FA4D jz 0x0018FA5E
+        c.eax = R32(c.eax);  // 0018FA4F mov eax, [eax]
+        ua = c.eax; ub = c.ecx;
+        c.eax = R32(c.esp + 0x8u);  // 0018FA53 mov eax, [esp+0x08]
+        SetLow8(c.ecx, (ua != ub) ? 1u : 0u);  // 0018FA57 setnz cl
+        W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 0018FA5A mov byte ptr [eax], cl
+        c.esi = Pop(c);  // 0018FA5C pop esi
+        return Ret(c);  // 0018FA5D ret
+    }
+    c.eax = c.ecx;  // 0018FA5E mov eax, ecx
+    ua = c.eax; ub = c.ecx;
+    c.eax = R32(c.esp + 0x8u);  // 0018FA62 mov eax, [esp+0x08]
+    SetLow8(c.ecx, (ua != ub) ? 1u : 0u);  // 0018FA66 setnz cl
+    W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 0018FA69 mov byte ptr [eax], cl
+    c.esi = Pop(c);  // 0018FA6B pop esi
+    return Ret(c);  // 0018FA6C ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0018FA10) { decomp::exact::ScrField_IsIntSet_0018FA10(ctx); }
 // ScrField_script_delay_max
-DECOMP_FUNC(0018FB10) { ScrField_InitFloat(ctx, 0x0018FB10, 0x6C663F49); }
+namespace decomp::exact {
+static void ScrField_InitFloat_0018FB10(X86Context& c) {
+    Push(c, c.ecx);  // 0018FB10 push ecx
+    c.eax = R32(c.esp + 0x8u);  // 0018FB11 mov eax, [esp+0x08]
+    Push(c, c.esi);  // 0018FB15 push esi
+    Push(c, c.eax);  // 0018FB16 push eax
+    CallAt(c, 0x0011DB20, 0x0018FB1C);  // 0018FB17 call 0x0011DB20
+    c.esi = c.eax;  // 0018FB1C mov esi, eax
+    c.esp = c.esp + 0x4u;  // 0018FB1E add esp, 0x04
+    if (c.esi == 0) {  // 0018FB23 jnz 0x0018FB2A
+        c.esi = 0x922E94u;  // 0018FB25 mov esi, 0x922E94
+    }
+    Push(c, 0x6C663F49u);  // 0018FB2A push 0x6C663F49
+    c.ecx = c.esi;  // 0018FB2F mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x0018FB36);  // 0018FB31 call 0x0011DB70
+    if (c.eax == 0) {  // 0018FB38 jnz 0x0018FB59
+        LoadSS(c, 0, R32(0x922EACu));  // 0018FB3A movss xmm0, dword ptr [0x00922EAC]
+        W32(c.esp + 0x4u, c.xmm[0].u[0]);  // 0018FB42 movss [esp+0x04], xmm0
+        c.ecx = R32(c.esp + 0x4u);  // 0018FB48 mov ecx, [esp+0x04]
+        Push(c, c.ecx);  // 0018FB4C push ecx
+        Push(c, 0x6C663F49u);  // 0018FB4D push 0x6C663F49
+        c.ecx = c.esi;  // 0018FB52 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x0018FB59);  // 0018FB54 call 0x0011EA10
+    }
+    c.esi = Pop(c);  // 0018FB59 pop esi
+    c.ecx = Pop(c);  // 0018FB5A pop ecx
+    return Ret(c);  // 0018FB5B ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0018FB10) { decomp::exact::ScrField_InitFloat_0018FB10(ctx); }
 // ScrField_hb5ef42c3
-DECOMP_FUNC(0018FBF0) { ScrField_InitInt(ctx, 0x0018FBF0, 0xB5EF42C3, kUndefinedInt); }
+namespace decomp::exact {
+static void ScrField_InitInt_0018FBF0(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 0018FBF0 mov eax, [esp+0x04]
+    Push(c, c.esi);  // 0018FBF4 push esi
+    Push(c, c.eax);  // 0018FBF5 push eax
+    CallAt(c, 0x0011DB20, 0x0018FBFB);  // 0018FBF6 call 0x0011DB20
+    c.esi = c.eax;  // 0018FBFB mov esi, eax
+    c.esp = c.esp + 0x4u;  // 0018FBFD add esp, 0x04
+    if (c.esi == 0) {  // 0018FC02 jnz 0x0018FC09
+        c.esi = 0x922E94u;  // 0018FC04 mov esi, 0x922E94
+    }
+    Push(c, 0xB5EF42C3u);  // 0018FC09 push 0xB5EF42C3
+    c.ecx = c.esi;  // 0018FC0E mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x0018FC15);  // 0018FC10 call 0x0011DB70
+    if (c.eax == 0) {  // 0018FC17 jnz 0x0018FC2B
+        c.eax = R32(0x922EC0u);  // 0018FC19 mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 0018FC1E push eax
+        Push(c, 0xB5EF42C3u);  // 0018FC1F push 0xB5EF42C3
+        c.ecx = c.esi;  // 0018FC24 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x0018FC2B);  // 0018FC26 call 0x0011EA10
+    }
+    c.esi = Pop(c);  // 0018FC2B pop esi
+    return Ret(c);  // 0018FC2C ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0018FBF0) { decomp::exact::ScrField_InitInt_0018FBF0(ctx); }
 // ScrField_hb5ef42c3_IsDefined
 DECOMP_FUNC(0018FC30) { ScrField_IsIntSet(ctx, 0x0018FC30, 0xB5EF42C3, kUndefinedInt); }
 // ScrField_script_battle

@@ -198,12 +198,48 @@ uint32_t DebugDraw_Flush(uint32_t flip) {
 }  // namespace
 
 // DebugDraw_MakeTriangle (out, a; edx b, ecx c; ret 8): eax out, ecx c's last word, edx its third
-DECOMP_FUNC(00027D60) {
-    const uint32_t out = decomp::Arg(ctx, 0), c = ctx.ecx;
-    decomp::DebugDraw_MakeTriangle(out, decomp::Arg(ctx, 1), ctx.edx, c);
-    ctx.eax = out, ctx.edx = decomp::at<uint32_t>(c, 8), ctx.ecx = decomp::at<uint32_t>(c, 0xC);
-    ctx.esp += 4 + 8;
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+static void DebugDraw_MakeTriangle(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 00027D60 mov eax, [esp+0x04]
+    Push(c, c.ebx);  // 00027D64 push ebx
+    Push(c, c.esi);  // 00027D65 push esi
+    c.esi = R32(c.esp + 0x10u);  // 00027D66 mov esi, [esp+0x10]
+    c.ebx = R32(c.esi);  // 00027D6A mov ebx, [esi]
+    Push(c, c.edi);  // 00027D6C push edi
+    c.edi = c.eax;  // 00027D6D mov edi, eax
+    W32(c.edi, c.ebx);  // 00027D6F mov [edi], ebx
+    c.ebx = R32(c.esi + 0x4u);  // 00027D71 mov ebx, [esi+0x04]
+    W32(c.edi + 0x4u, c.ebx);  // 00027D74 mov [edi+0x04], ebx
+    c.ebx = R32(c.esi + 0x8u);  // 00027D77 mov ebx, [esi+0x08]
+    W32(c.edi + 0x8u, c.ebx);  // 00027D7A mov [edi+0x08], ebx
+    c.esi = R32(c.esi + 0xCu);  // 00027D7D mov esi, [esi+0x0C]
+    W32(c.edi + 0xCu, c.esi);  // 00027D80 mov [edi+0x0C], esi
+    c.edi = R32(c.edx);  // 00027D83 mov edi, [edx]
+    c.esi = c.eax + 0x10u;  // 00027D85 lea esi, [eax+0x10]
+    W32(c.esi, c.edi);  // 00027D88 mov [esi], edi
+    c.edi = R32(c.edx + 0x4u);  // 00027D8A mov edi, [edx+0x04]
+    W32(c.esi + 0x4u, c.edi);  // 00027D8D mov [esi+0x04], edi
+    c.edi = R32(c.edx + 0x8u);  // 00027D90 mov edi, [edx+0x08]
+    W32(c.esi + 0x8u, c.edi);  // 00027D93 mov [esi+0x08], edi
+    c.edx = R32(c.edx + 0xCu);  // 00027D96 mov edx, [edx+0x0C]
+    W32(c.esi + 0xCu, c.edx);  // 00027D99 mov [esi+0x0C], edx
+    c.edx = R32(c.ecx);  // 00027D9C mov edx, [ecx]
+    W32(c.eax + 0x20u, c.edx);  // 00027D9E mov [eax+0x20], edx
+    c.edx = R32(c.ecx + 0x4u);  // 00027DA1 mov edx, [ecx+0x04]
+    W32(c.eax + 0x24u, c.edx);  // 00027DA4 mov [eax+0x24], edx
+    c.edx = R32(c.ecx + 0x8u);  // 00027DA7 mov edx, [ecx+0x08]
+    c.edi = Pop(c);  // 00027DAA pop edi
+    W32(c.eax + 0x28u, c.edx);  // 00027DAB mov [eax+0x28], edx
+    c.ecx = R32(c.ecx + 0xCu);  // 00027DAE mov ecx, [ecx+0x0C]
+    c.esi = Pop(c);  // 00027DB1 pop esi
+    W32(c.eax + 0x2Cu, c.ecx);  // 00027DB2 mov [eax+0x2C], ecx
+    c.ebx = Pop(c);  // 00027DB5 pop ebx
+    return Ret(c, 0x8);  // 00027DB6 ret 0x08
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00027D60) { decomp::exact::DebugDraw_MakeTriangle(ctx); }
 
 // DebugDraw_QueueLine (eax the queue; the line; ret 4): eax the record
 namespace decomp::exact {

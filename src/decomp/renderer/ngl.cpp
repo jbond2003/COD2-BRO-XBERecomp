@@ -28,11 +28,6 @@ uint32_t AnimScript_AppendIndices(uint32_t list, uint32_t count, uint32_t base) 
     return i;
 }
 
-// fills the dwords from first up to last with *value; eax ends at last
-uint32_t AnimFill32(uint32_t first, uint32_t last, uint32_t value) {
-    for (; first != last; first += 4) at<uint32_t>(first, 0) = at<uint32_t>(value, 0);
-    return first;
-}
 }  // namespace
 
 // the list, count and base on the stack
@@ -42,10 +37,27 @@ DECOMP_FUNC(0001D230) {
 }
 
 // first and last on the stack, the value in edx
-DECOMP_FUNC(00023290) {
-    ctx.eax = decomp::AnimFill32(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.edx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// fills the dwords from first up to last with *value; eax ends at last
+static void AnimFill32(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 00023290 mov eax, [esp+0x04]
+    c.ecx = R32(c.esp + 0x8u);  // 00023294 mov ecx, [esp+0x08]
+    if (c.eax == c.ecx) goto loc_000232AC;  // 0002329A jz 0x000232AC
+    Push(c, c.esi);  // 0002329C push esi
+    c.ecx = c.ecx;  // 0002329D lea ecx, [ecx]
+loc_000232A0:
+    c.esi = R32(c.edx);  // 000232A0 mov esi, [edx]
+    W32(c.eax, c.esi);  // 000232A2 mov [eax], esi
+    c.eax = c.eax + 0x4u;  // 000232A4 add eax, 0x04
+    if (c.eax != c.ecx) goto loc_000232A0;  // 000232A9 jnz 0x000232A0
+    c.esi = Pop(c);  // 000232AB pop esi
+loc_000232AC:
+    return Ret(c);  // 000232AC ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00023290) { decomp::exact::AnimFill32(ctx); }
 
 // ---- from eng_small.cpp ----
 // Small engine functions: the renderer's (ngl) materials, textures, fonts, vertex buffers and render lists, the
@@ -3362,13 +3374,6 @@ void nglSetClearFlags(uint32_t flags) { at<uint32_t>(title_global<uint32_t>(kSce
 void nglSetSceneDepthEnable(uint8_t on) { at<uint8_t>(title_global<uint32_t>(kScene), 0x384) = on; }
 void nglSetSceneDepthTest(uint8_t on) { at<uint8_t>(title_global<uint32_t>(kScene), 0x385) = on; }
 
-// the current scene popped: the one it was pushed over becomes current. Returns the popped scene
-uint32_t nglPopScene() {
-    const uint32_t scene = title_global<uint32_t>(kScene);
-    title_global<uint32_t>(kScene) = at<uint32_t>(scene, 0x2D0);
-    return scene;
-}
-
 // the callback run at the end of a frame and its argument
 void nglSetEndFrameCallback(uint32_t callback, uint32_t data) {
     title_global<uint32_t>(0x009025C8) = callback;
@@ -3415,15 +3420,6 @@ void nglInitQuad(uint32_t quad) {
     }
     at<uint32_t>(quad, 0x54) = 0xC2;
     at<uint32_t>(quad, 0x58) = 2;
-}
-
-// the current scene's clear color (r, g, b, a)
-void nglSetClearColor(uint32_t r, uint32_t gr, uint32_t b, uint32_t a) {
-    const uint32_t color = title_global<uint32_t>(kScene) + 0x370;
-    at<uint32_t>(color, 0) = r;
-    at<uint32_t>(color, 4) = gr;
-    at<uint32_t>(color, 8) = b;
-    at<uint32_t>(color, 0xC) = a;
 }
 
 // a texture by name, from the texture manager (vtable +8)
@@ -3496,23 +3492,11 @@ void nglSetColorWriteMask(uint32_t mask) { at<uint32_t>(title_global<uint32_t>(k
 void nglSetSceneLightSet(uint32_t set) { at<uint32_t>(title_global<uint32_t>(kScene), 0x314) = set; }
 void nglSetSceneFlags(uint32_t flags) { at<uint32_t>(title_global<uint32_t>(kScene), 4) = flags; }
 
-// the current scene's render target (+0x2f8); the scene's kind (+8) becomes 6, a scene drawn into a target
-void nglSetRenderTarget(uint32_t target) {
-    at<uint32_t>(title_global<uint32_t>(kScene), 0x2F8) = target;
-    at<uint32_t>(title_global<uint32_t>(kScene), 8) = 6;
-}
-
 // a scene made current. Returns the one it replaces
 uint32_t nglSetCurrentScene(uint32_t scene) {
     const uint32_t old = title_global<uint32_t>(kScene);
     title_global<uint32_t>(kScene) = scene;
     return old;
-}
-
-// the callback run before the buffers are swapped and its argument
-void nglSetPreSwapCallback(uint32_t callback, uint32_t data) {
-    title_global<uint32_t>(0x009025C0) = callback;
-    title_global<uint32_t>(0x009025C4) = data;
 }
 
 // a quad's blend mode (+0x58) and its parameter (+0x5c)
@@ -3560,16 +3544,6 @@ bool nglStateCache_SetFogEnable(uint32_t cache, uint8_t enable) {
     return true;
 }
 
-// a material's texture pointer (+0x18) moved by delta when it is set (a loaded material relocated). Returns it
-uint32_t nglMaterial_Relocate(uint32_t material, uint32_t delta) {
-    uint32_t texture = at<uint32_t>(material, 0x18);
-    if (texture) {
-        texture += delta;
-        at<uint32_t>(material, 0x18) = texture;
-    }
-    return texture;
-}
-
 // a sphere (its center, three floats, and radius) against the current scene's six frustum planes (+0x270, 16 bytes
 // each: the normal and its distance at +0xc): out as soon as it lies wholly behind one. Returns the planes it passed
 // (6: in view), and in `last` the last plane's signed distance plus the radius
@@ -3605,16 +3579,6 @@ void nglSetQuadUV(uint32_t quad, uint32_t u0, uint32_t v0, uint32_t u1, uint32_t
     at<uint32_t>(quad, 0x34) = v1;
     at<uint32_t>(quad, 0x44) = u1;
     at<uint32_t>(quad, 0x48) = v1;
-}
-
-// the current scene's fog: its start (+0x388, at least the near plane +0x3c4), end and two more values
-void nglSetFog(float start, uint32_t end, uint32_t b, uint32_t c) {
-    const uint32_t scene = title_global<uint32_t>(kScene);
-    const float near_plane = at<float>(scene, 0x3C4);
-    at<float>(scene, 0x388) = start > near_plane ? start : near_plane;
-    at<uint32_t>(title_global<uint32_t>(kScene), 0x38C) = end;
-    at<uint32_t>(title_global<uint32_t>(kScene), 0x390) = b;
-    at<uint32_t>(title_global<uint32_t>(kScene), 0x394) = c;
 }
 
 // the shaders' clock (0x00901e90) moved on by `dt` (x87), the frame's four shader constants (0x00901ea0) set, and the
@@ -3684,15 +3648,6 @@ float nglRotateQuadField(uint32_t quad, uint32_t field, float cx, float cy, floa
     return last;
 }
 
-// the current scene's fog color (+0x3a0): r, g, b and alpha 1 (the constant at 0x0083eb20)
-void nglSetFogColor(uint32_t r, uint32_t g, uint32_t b) {
-    const uint32_t color = title_global<uint32_t>(kScene) + 0x3A0;
-    at<uint32_t>(color, 0) = r;
-    at<uint32_t>(color, 4) = g;
-    at<uint32_t>(color, 8) = b;
-    at<uint32_t>(color, 0xC) = title_global<uint32_t>(0x0083EB20);
-}
-
 // one of the current scene's three callbacks (0 at +0x2e0, 1 at +0x2e8, 2 at +0x2f0) and its argument; any other
 // number is ignored
 void nglSetSceneCallback(uint32_t which, uint32_t callback, uint32_t data) {
@@ -3713,21 +3668,6 @@ uint32_t nglMaterial_Relocate4(uint32_t material, uint32_t delta) {
         }
     }
     return p;
-}
-
-// the scene's ambient color (the light state at 0x00902e44, +0x60): r, g, b and alpha the constant at 0x007beb50,
-// each clamped between the vectors at 0x007beb20 and 0x007beae0 (maxps, minps). Returns the stored vector
-X86Xmm nglSetAmbientColor(uint32_t r, uint32_t gr, uint32_t b) {
-    const uint32_t lo = 0x007BEB20, hi = 0x007BEAE0;
-    const uint32_t in[4] = {r, gr, b, title_global<uint32_t>(0x007BEB50)};
-    X86Xmm v;
-    for (uint32_t i = 0; i < 4; i++) {
-        const float f = std::bit_cast<float>(in[i]);
-        v.f[i] = sse_min(sse_max(f, at<float>(lo, i * 4)), at<float>(hi, i * 4));
-    }
-    const uint32_t out = title_global<uint32_t>(0x00902E44) + 0x60;
-    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(out, i * 4) = v.u[i];
-    return v;
 }
 
 // a directional light added to a light set: 0x20 bytes of the frame's scratch memory (0x009025a8, 16-aligned): its
@@ -3759,38 +3699,6 @@ uint32_t nglAddDirectionalLight(uint32_t set, uint32_t dir, uint32_t color, uint
     return light;
 }
 
-// a packed color (a8r8g8b8) as four floats r, g, b, a, each byte through the x87 times the constant at 0x0083eb30
-// (1/255). `out` the four floats (unaligned). Returns the vector (the game's xmm1)
-X86Xmm nglColorToVec4(uint32_t out, uint32_t argb) {
-    const float scale = g(0x0083EB30);
-    const uint32_t bytes[4] = {(argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF, argb >> 24};
-    X86Xmm v;
-    for (uint32_t i = 0; i < 4; i++) {
-        const float f = float(X87(double(int32_t(bytes[i]))));
-        v.f[i] = f * scale;
-    }
-    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(out, i * 4) = v.u[i];
-    return v;
-}
-
-// a view depth as the depth buffer's value: clamped to the current scene's near and far planes (+0x3c4, +0x3c8),
-// projected by its projection matrix's third and fourth columns (+0x130 the depth's factors, +0x140 the constants),
-// z over w, then held between 0 (the constant at 0x0083eafc) and the one at 0x0083eee8. The result is the x87's
-float nglDepthToZValue(float depth) {
-    const uint32_t scene = title_global<uint32_t>(kScene);
-    float d = depth;
-    if (at<float>(scene, 0x3C4) > d) d = at<float>(scene, 0x3C4);
-    if (d > at<float>(scene, 0x3C8)) d = at<float>(scene, 0x3C8);
-    float z = at<float>(scene, 0x138) * d;
-    float w = at<float>(scene, 0x13C) * d;
-    z = z + at<float>(scene, 0x148);
-    w = w + at<float>(scene, 0x14C);
-    z = z / w;
-    if (0.0f > z) return g(0x0083EAFC);
-    if (z > g(0x0083EEE8)) return g(0x0083EEE8);
-    return z;
-}
-
 // text measured at a size: formatted into 0x400 bytes of the game's frame (vsprintf 0x1eea95, the arguments after
 // `fmt` at `va`), then by nglGetTextExtent (0x65f00: font, text, width out, height out, x and y scale). Returns its eax
 uint32_t nglMeasureText(uint32_t font, uint32_t w, uint32_t h, uint32_t sx, uint32_t sy, uint32_t fmt, uint32_t va,
@@ -3807,63 +3715,6 @@ uint32_t nglMeasureText(uint32_t font, uint32_t w, uint32_t h, uint32_t sx, uint
     const uint32_t r = Call(0x00065F00, {font, buf, w, h, sx, sy});
     ctx.esp = saved;
     return r;
-}
-
-// a light put on the current light set's lists (0x00902e44: eight list heads): a 0x30-byte node from the frame's
-// scratch memory (0x009025a8, 16-aligned; nothing added when the pointer was 0) with the light's type (+0x28), the
-// light (+0x2c) and its mask (+0x24); for each of the mask's bits 24 to 31 it goes first on that list (its link at
-// +4*i). Returns the node; `edx` the edx the game's code leaves
-uint32_t nglLightSetAddLight(uint32_t type, uint32_t light, uint32_t mask, uint32_t& edx) {
-    const uint32_t node = (title_global<uint32_t>(0x009025A8) + 0xF) & ~0xFu;
-    title_global<uint32_t>(0x009025A8) = node + 0x30;
-    if (!node) return 0;
-    at<uint32_t>(node, 0x2C) = light;
-    at<uint32_t>(node, 0x28) = type;
-    at<uint32_t>(node, 0x24) = mask;
-    for (uint32_t i = 0; i < 8; i++) {
-        if (!(mask & (0x01000000u << i))) continue;
-        const uint32_t head = at<uint32_t>(title_global<uint32_t>(0x00902E44), i * 4);
-        at<uint32_t>(node, i * 4) = head;
-        // edx the set, but the old head for the last list (the game's code loads it in edx there)
-        edx = i == 7 ? head : title_global<uint32_t>(0x00902E44);
-        at<uint32_t>(title_global<uint32_t>(0x00902E44), i * 4) = node;
-    }
-    return node;
-}
-
-// a new light set made current (0x00902e44): 0x70 bytes of the frame's scratch memory (16-aligned; none when the
-// pointer was 0) cleared, its eight list heads (+0) pointing at itself, +0x30..+0x4c all pointing at +0x30, its
-// ambient color (+0x60) the vector at 0x007beae0. Returns the set
-uint32_t nglCreateLightSet() {
-    const uint32_t set = (title_global<uint32_t>(0x009025A8) + 0xF) & ~0xFu;
-    title_global<uint32_t>(0x009025A8) = set + 0x70;
-    if (!set) return 0;
-    std::memset(kernel::HostPtr(set), 0, 0x70);
-    for (uint32_t i = 0; i < 8; i++) at<uint32_t>(set, 0x30 + i * 4) = set + 0x30;
-    for (uint32_t i = 0; i < 8; i++) at<uint32_t>(set, i * 4) = set;
-    for (uint32_t i = 0; i < 0x10; i += 4) at<uint32_t>(set, 0x60 + i) = title_global<uint32_t>(0x007BEAE0 + i);
-    title_global<uint32_t>(0x00902E44) = set;
-    return set;
-}
-
-// a light's vector at a world position: a directional light (type 0, +0x28) is its own data (+0x2c, returned, out
-// untouched); a point light (type 1) gives out the position minus its data's direction times the constant at
-// 0x007bed14, +0x10 the data's next 16 bytes and +0x20, +0x24 the constant at 0x007bed10 (returns out); any other
-// type 0
-uint32_t nglLightVectorWorld(uint32_t out, uint32_t light, uint32_t pos) {
-    const uint32_t type = at<uint32_t>(light, 0x28);
-    if (type == 0) return at<uint32_t>(light, 0x2C);
-    if (type != 1) return 0;
-    const uint32_t data = at<uint32_t>(light, 0x2C);
-    const float scale = g(0x007BED14);
-    for (uint32_t i = 0; i < 4; i++) {
-        const float d = at<float>(data, i * 4) * scale;
-        at<float>(out, i * 4) = at<float>(pos, i * 4) - d;
-    }
-    at<uint32_t>(out, 0x24) = title_global<uint32_t>(0x007BED10);
-    at<uint32_t>(out, 0x20) = title_global<uint32_t>(0x007BED10);
-    for (uint32_t i = 0; i < 0x10; i += 4) at<uint32_t>(out, 0x10 + i) = at<uint32_t>(data, 0x10 + i);
-    return out;
 }
 
 // a new scene pushed: 0x3e0 bytes of the frame's scratch memory (16-aligned; none when the pointer was 0), then its
@@ -3982,35 +3833,57 @@ DECOMP_FUNC(0005DF20) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(0005E430) {
-    ctx.eax = decomp::Arg(ctx, 0), ctx.ecx = decomp::title_global<uint32_t>(0x0090259C);
-    decomp::nglSetClearFlags(ctx.eax);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void nglSetClearFlags(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 0005E430 mov eax, [esp+0x04]
+    c.ecx = R32(0x90259Cu);  // 0005E434 mov ecx, [0x0090259C]
+    W32(c.ecx + 0x360u, c.eax);  // 0005E43A mov [ecx+0x360], eax
+    return Ret(c);  // 0005E440 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0005E430) { decomp::exact::nglSetClearFlags(ctx); }
 
-DECOMP_FUNC(0005E490) {
-    ctx.eax = (ctx.eax & ~0xFFu) | (decomp::Arg(ctx, 0) & 0xFF), ctx.ecx = decomp::title_global<uint32_t>(0x0090259C);
-    decomp::nglSetSceneDepthEnable(uint8_t(ctx.eax));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void nglSetSceneDepthEnable(X86Context& c) {
+    SetLow8(c.eax, uint32_t(R8(c.esp + 0x4u)));  // 0005E490 mov al, byte ptr [esp+0x04]
+    c.ecx = R32(0x90259Cu);  // 0005E494 mov ecx, [0x0090259C]
+    W8(c.ecx + 0x384u, uint8_t((c.eax & 0xFF)));  // 0005E49A mov byte ptr [ecx+0x384], al
+    return Ret(c);  // 0005E4A0 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0005E490) { decomp::exact::nglSetSceneDepthEnable(ctx); }
 
-DECOMP_FUNC(0005E4B0) {
-    ctx.eax = (ctx.eax & ~0xFFu) | (decomp::Arg(ctx, 0) & 0xFF), ctx.ecx = decomp::title_global<uint32_t>(0x0090259C);
-    decomp::nglSetSceneDepthTest(uint8_t(ctx.eax));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void nglSetSceneDepthTest(X86Context& c) {
+    SetLow8(c.eax, uint32_t(R8(c.esp + 0x4u)));  // 0005E4B0 mov al, byte ptr [esp+0x04]
+    c.ecx = R32(0x90259Cu);  // 0005E4B4 mov ecx, [0x0090259C]
+    W8(c.ecx + 0x385u, uint8_t((c.eax & 0xFF)));  // 0005E4BA mov byte ptr [ecx+0x385], al
+    return Ret(c);  // 0005E4C0 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0005E4B0) { decomp::exact::nglSetSceneDepthTest(ctx); }
 
-DECOMP_FUNC(0005E730) {
-    ctx.eax = decomp::nglPopScene();
-    ctx.ecx = decomp::title_global<uint32_t>(0x0090259C);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// the current scene popped: the one it was pushed over becomes current. Returns the popped scene
+static void nglPopScene(X86Context& c) {
+    c.eax = R32(0x90259Cu);  // 0005E730 mov eax, [0x0090259C]
+    c.ecx = R32(c.eax + 0x2D0u);  // 0005E735 mov ecx, [eax+0x2D0]
+    W32(0x90259Cu, c.ecx);  // 0005E73B mov [0x0090259C], ecx
+    return Ret(c);  // 0005E741 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0005E730) { decomp::exact::nglPopScene(ctx); }
 
-DECOMP_FUNC(0005E670) {
-    ctx.eax = decomp::Arg(ctx, 0), ctx.ecx = decomp::Arg(ctx, 1);
-    decomp::nglSetEndFrameCallback(ctx.eax, ctx.ecx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void nglSetEndFrameCallback(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 0005E670 mov eax, [esp+0x04]
+    c.ecx = R32(c.esp + 0x8u);  // 0005E674 mov ecx, [esp+0x08]
+    W32(0x9025C8u, c.eax);  // 0005E678 mov [0x009025C8], eax
+    W32(0x9025CCu, c.ecx);  // 0005E67D mov [0x009025CC], ecx
+    return Ret(c);  // 0005E683 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0005E670) { decomp::exact::nglSetEndFrameCallback(ctx); }
 
 DECOMP_FUNC(0005DF90) {
     ctx.eax = decomp::Arg(ctx, 1) * 5, ctx.ecx = decomp::Arg(ctx, 2), ctx.edx = decomp::Arg(ctx, 0);
@@ -4056,12 +3929,39 @@ DECOMP_FUNC(0005DDB0) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(0005EAA0) {
-    decomp::nglSetClearColor(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3));
-    ctx.eax = decomp::title_global<uint32_t>(0x0090259C) + 0x370, ctx.ecx = decomp::Arg(ctx, 2), ctx.edx = decomp::Arg(ctx, 3);
-    for (uint32_t i = 0; i < 4; i++) ctx.xmm[0].u[i] = decomp::Arg(ctx, i);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// the current scene's clear color (r, g, b, a)
+static void nglSetClearColor(X86Context& c) {
+    Push(c, c.ebp);  // 0005EAA0 push ebp
+    c.ebp = c.esp;  // 0005EAA1 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 0005EAA3 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0x10u;  // 0005EAA6 sub esp, 0x10
+    LoadSS(c, 0, R32(c.ebp + 0x14u));  // 0005EAA9 movss xmm0, dword ptr [ebp+0x14]
+    c.eax = R32(0x90259Cu);  // 0005EAAE mov eax, [0x0090259C]
+    W32(c.esp + 0xCu, c.xmm[0].u[0]);  // 0005EAB3 movss [esp+0x0C], xmm0
+    LoadSS(c, 0, R32(c.ebp + 0x10u));  // 0005EAB9 movss xmm0, dword ptr [ebp+0x10]
+    W32(c.esp + 0x8u, c.xmm[0].u[0]);  // 0005EABE movss [esp+0x08], xmm0
+    LoadSS(c, 0, R32(c.ebp + 0xCu));  // 0005EAC4 movss xmm0, dword ptr [ebp+0x0C]
+    W32(c.esp + 0x4u, c.xmm[0].u[0]);  // 0005EAC9 movss [esp+0x04], xmm0
+    LoadSS(c, 0, R32(c.ebp + 0x8u));  // 0005EACF movss xmm0, dword ptr [ebp+0x08]
+    W32(c.esp, c.xmm[0].u[0]);  // 0005EAD4 movss [esp], xmm0
+    { uint32_t ea = (uint32_t)(c.esp); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 0005EAD9 movaps xmm0, [esp]
+    { uint32_t ea = (uint32_t)(c.esp); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 0005EADD movaps [esp], xmm0
+    c.ecx = R32(c.esp);  // 0005EAE1 mov ecx, [esp]
+    c.edx = R32(c.esp + 0x4u);  // 0005EAE4 mov edx, [esp+0x04]
+    c.eax = c.eax + 0x370u;  // 0005EAE8 add eax, 0x370
+    W32(c.eax, c.ecx);  // 0005EAED mov [eax], ecx
+    c.ecx = R32(c.esp + 0x8u);  // 0005EAEF mov ecx, [esp+0x08]
+    W32(c.eax + 0x4u, c.edx);  // 0005EAF3 mov [eax+0x04], edx
+    c.edx = R32(c.esp + 0xCu);  // 0005EAF6 mov edx, [esp+0x0C]
+    W32(c.eax + 0x8u, c.ecx);  // 0005EAFA mov [eax+0x08], ecx
+    W32(c.eax + 0xCu, c.edx);  // 0005EAFD mov [eax+0x0C], edx
+    c.esp = c.ebp;  // 0005EB00 mov esp, ebp
+    c.ebp = Pop(c);  // 0005EB02 pop ebp
+    return Ret(c);  // 0005EB03 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0005EAA0) { decomp::exact::nglSetClearColor(ctx); }
 
 DECOMP_FUNC(00063530) {
     ctx.eax = decomp::nglFindTexture(decomp::Arg(ctx, 0));
@@ -4095,11 +3995,21 @@ DECOMP_FUNC(0006A860) { decomp::ReturnCdecl(ctx); }
 // update and frame begin, and a shader's per-object hook (ret 4)
 DECOMP_FUNC(00064570) { decomp::ReturnCdecl(ctx); }
 DECOMP_FUNC(00066960) { decomp::ReturnCdecl(ctx); }
-DECOMP_FUNC(00073AD0) { decomp::ReturnCdecl(ctx); }
+namespace decomp::exact {
+static void Func_00073AD0(X86Context& c) {
+    return Ret(c);  // 00073AD0 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00073AD0) { decomp::exact::Func_00073AD0(ctx); }
 DECOMP_FUNC(000794A0) { decomp::ReturnCdecl(ctx); }
 DECOMP_FUNC(0007A410) { decomp::ReturnCdecl(ctx); }
 DECOMP_FUNC(0007B1A0) { decomp::ReturnCdecl(ctx); }
-DECOMP_FUNC(00080060) { ctx.esp += 4 + 4; }
+namespace decomp::exact {
+static void Func_00080060(X86Context& c) {
+    return Ret(c, 0x4);  // 00080060 ret 0x04
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00080060) { decomp::exact::Func_00080060(ctx); }
 
 // the screen's size (640 x 480), and an output wait that is always done (1)
 DECOMP_FUNC(00064640) {
@@ -4120,37 +4030,52 @@ DECOMP_FUNC(000633C0) {
     ctx.eax = decomp::nglTextureManagerPtr();
     decomp::ReturnCdecl(ctx);
 }
-DECOMP_FUNC(000673D0) {
-    ctx.eax = decomp::nglMeshFileManagerPtr();
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void nglMeshFileManagerPtr_000673D0(X86Context& c) {
+    c.eax = R32(0x902A84u);  // 000673D0 mov eax, [0x00902A84]
+    return Ret(c);  // 000673D5 ret
 }
-DECOMP_FUNC(000673F0) {
-    ctx.eax = decomp::nglMeshManagerPtr();
-    decomp::ReturnCdecl(ctx);
+}  // namespace decomp::exact
+DECOMP_FUNC(000673D0) { decomp::exact::nglMeshFileManagerPtr_000673D0(ctx); }
+namespace decomp::exact {
+static void nglMeshManagerPtr_000673F0(X86Context& c) {
+    c.eax = R32(0x902A80u);  // 000673F0 mov eax, [0x00902A80]
+    return Ret(c);  // 000673F5 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000673F0) { decomp::exact::nglMeshManagerPtr_000673F0(ctx); }
 DECOMP_FUNC(000633B0) {
     ctx.eax = decomp::Arg(ctx, 0);
     decomp::nglTextureManagerPtr() = ctx.eax;
     decomp::ReturnCdecl(ctx);
 }
-DECOMP_FUNC(000673C0) {
-    ctx.eax = decomp::Arg(ctx, 0);
-    decomp::nglMeshFileManagerPtr() = ctx.eax;
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void nglMeshFileManagerPtr(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 000673C0 mov eax, [esp+0x04]
+    W32(0x902A84u, c.eax);  // 000673C4 mov [0x00902A84], eax
+    return Ret(c);  // 000673C9 ret
 }
-DECOMP_FUNC(000673E0) {
-    ctx.eax = decomp::Arg(ctx, 0);
-    decomp::nglMeshManagerPtr() = ctx.eax;
-    decomp::ReturnCdecl(ctx);
+}  // namespace decomp::exact
+DECOMP_FUNC(000673C0) { decomp::exact::nglMeshFileManagerPtr(ctx); }
+namespace decomp::exact {
+static void nglMeshManagerPtr(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 000673E0 mov eax, [esp+0x04]
+    W32(0x902A80u, c.eax);  // 000673E4 mov [0x00902A80], eax
+    return Ret(c);  // 000673E9 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000673E0) { decomp::exact::nglMeshManagerPtr(ctx); }
 
 // the scene's float settings: eax the scene, xmm0 the value as movss leaves it
-DECOMP_FUNC(0005E450) {
-    ctx.eax = decomp::title_global<uint32_t>(0x0090259C);
-    ctx.xmm[0].u[0] = decomp::Arg(ctx, 0), ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
-    decomp::nglSetClearDepth(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void nglSetClearDepth(X86Context& c) {
+    c.eax = R32(0x90259Cu);  // 0005E450 mov eax, [0x0090259C]
+    LoadSS(c, 0, R32(c.esp + 0x4u));  // 0005E455 movss xmm0, dword ptr [esp+0x04]
+    W32(c.eax + 0x364u, c.xmm[0].u[0]);  // 0005E45B movss [eax+0x364], xmm0
+    return Ret(c);  // 0005E463 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0005E450) { decomp::exact::nglSetClearDepth(ctx); }
 DECOMP_FUNC(0005E550) {
     ctx.eax = decomp::title_global<uint32_t>(0x0090259C);
     ctx.xmm[0].u[0] = decomp::Arg(ctx, 0), ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
@@ -4159,42 +4084,71 @@ DECOMP_FUNC(0005E550) {
 }
 
 // the scene's other settings: eax the value, ecx the scene
-DECOMP_FUNC(0005E470) {
-    ctx.eax = decomp::Arg(ctx, 0), ctx.ecx = decomp::title_global<uint32_t>(0x0090259C);
-    decomp::nglSetColorWriteMask(ctx.eax);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void nglSetColorWriteMask(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 0005E470 mov eax, [esp+0x04]
+    c.ecx = R32(0x90259Cu);  // 0005E474 mov ecx, [0x0090259C]
+    W32(c.ecx + 0x380u, c.eax);  // 0005E47A mov [ecx+0x380], eax
+    return Ret(c);  // 0005E480 ret
 }
-DECOMP_FUNC(0006F550) {
-    ctx.eax = decomp::Arg(ctx, 0), ctx.ecx = decomp::title_global<uint32_t>(0x0090259C);
-    decomp::nglSetSceneLightSet(ctx.eax);
-    decomp::ReturnCdecl(ctx);
+}  // namespace decomp::exact
+DECOMP_FUNC(0005E470) { decomp::exact::nglSetColorWriteMask(ctx); }
+namespace decomp::exact {
+static void nglSetSceneLightSet(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 0006F550 mov eax, [esp+0x04]
+    c.ecx = R32(0x90259Cu);  // 0006F554 mov ecx, [0x0090259C]
+    W32(c.ecx + 0x314u, c.eax);  // 0006F55A mov [ecx+0x314], eax
+    return Ret(c);  // 0006F560 ret
 }
-DECOMP_FUNC(00073AE0) {
-    ctx.eax = decomp::Arg(ctx, 0), ctx.ecx = decomp::title_global<uint32_t>(0x0090259C);
-    decomp::nglSetSceneFlags(ctx.eax);
-    decomp::ReturnCdecl(ctx);
+}  // namespace decomp::exact
+DECOMP_FUNC(0006F550) { decomp::exact::nglSetSceneLightSet(ctx); }
+namespace decomp::exact {
+static void nglSetSceneFlags(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 00073AE0 mov eax, [esp+0x04]
+    c.ecx = R32(0x90259Cu);  // 00073AE4 mov ecx, [0x0090259C]
+    W32(c.ecx + 0x4u, c.eax);  // 00073AEA mov [ecx+0x04], eax
+    return Ret(c);  // 00073AED ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00073AE0) { decomp::exact::nglSetSceneFlags(ctx); }
 
 // eax and edx the scene, ecx the target
-DECOMP_FUNC(00073A70) {
-    ctx.eax = ctx.edx = decomp::title_global<uint32_t>(0x0090259C), ctx.ecx = decomp::Arg(ctx, 0);
-    decomp::nglSetRenderTarget(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// the current scene's render target (+0x2f8); the scene's kind (+8) becomes 6, a scene drawn into a target
+static void nglSetRenderTarget(X86Context& c) {
+    c.eax = R32(0x90259Cu);  // 00073A70 mov eax, [0x0090259C]
+    c.ecx = R32(c.esp + 0x4u);  // 00073A75 mov ecx, [esp+0x04]
+    W32(c.eax + 0x2F8u, c.ecx);  // 00073A79 mov [eax+0x2F8], ecx
+    c.edx = R32(0x90259Cu);  // 00073A7F mov edx, [0x0090259C]
+    W32(c.edx + 0x8u, 0x6u);  // 00073A85 mov dword ptr [edx+0x08], 0x06
+    return Ret(c);  // 00073A8C ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00073A70) { decomp::exact::nglSetRenderTarget(ctx); }
 
 // ecx the new scene; eax the old one
-DECOMP_FUNC(0005E750) {
-    ctx.ecx = decomp::Arg(ctx, 0);
-    ctx.eax = decomp::nglSetCurrentScene(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void nglSetCurrentScene(X86Context& c) {
+    c.ecx = R32(c.esp + 0x4u);  // 0005E750 mov ecx, [esp+0x04]
+    c.eax = R32(0x90259Cu);  // 0005E754 mov eax, [0x0090259C]
+    W32(0x90259Cu, c.ecx);  // 0005E759 mov [0x0090259C], ecx
+    return Ret(c);  // 0005E75F ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0005E750) { decomp::exact::nglSetCurrentScene(ctx); }
 
 // eax the callback, ecx its argument
-DECOMP_FUNC(0005E650) {
-    ctx.eax = decomp::Arg(ctx, 0), ctx.ecx = decomp::Arg(ctx, 1);
-    decomp::nglSetPreSwapCallback(ctx.eax, ctx.ecx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// the callback run before the buffers are swapped and its argument
+static void nglSetPreSwapCallback(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 0005E650 mov eax, [esp+0x04]
+    c.ecx = R32(c.esp + 0x8u);  // 0005E654 mov ecx, [esp+0x08]
+    W32(0x9025C0u, c.eax);  // 0005E658 mov [0x009025C0], eax
+    W32(0x9025C4u, c.ecx);  // 0005E65D mov [0x009025C4], ecx
+    return Ret(c);  // 0005E663 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0005E650) { decomp::exact::nglSetPreSwapCallback(ctx); }
 
 // eax the quad, ecx the mode, edx the parameter
 DECOMP_FUNC(0005DE40) {
@@ -4273,12 +4227,20 @@ DECOMP_FUNC(00046D50) {
 }
 
 // (material, delta; ret 8): ecx the material, eax the pointer, edx the delta when it was moved
-DECOMP_FUNC(0004DFB0) {
-    ctx.ecx = decomp::Arg(ctx, 0);
-    if (decomp::at<uint32_t>(ctx.ecx, 0x18)) ctx.edx = decomp::Arg(ctx, 1);
-    ctx.eax = decomp::nglMaterial_Relocate(ctx.ecx, decomp::Arg(ctx, 1));
-    ctx.esp += 4 + 8;
+namespace decomp::exact {
+// a material's texture pointer (+0x18) moved by delta when it is set (a loaded material relocated). Returns it
+static void nglMaterial_Relocate(X86Context& c) {
+    c.ecx = R32(c.esp + 0x4u);  // 0004DFB0 mov ecx, [esp+0x04]
+    c.eax = R32(c.ecx + 0x18u);  // 0004DFB4 mov eax, [ecx+0x18]
+    if (c.eax != 0) {  // 0004DFB9 jz 0x0004DFC4
+        c.edx = R32(c.esp + 0x8u);  // 0004DFBB mov edx, [esp+0x08]
+        c.eax = c.eax + c.edx;  // 0004DFBF add eax, edx
+        W32(c.ecx + 0x18u, c.eax);  // 0004DFC1 mov [ecx+0x18], eax
+    }
+    return Ret(c, 0x8);  // 0004DFC4 ret 0x08
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0004DFB0) { decomp::exact::nglMaterial_Relocate(ctx); }
 
 // the vertex buffer in ecx: its D3D buffer (+8)
 DECOMP_FUNC(00066A10) {
@@ -4513,12 +4475,28 @@ DECOMP_FUNC(0005DE60) {
 }
 
 // nglSetFog (start, end, b, c; cdecl): eax, ecx and edx the scene, xmm0 c
-DECOMP_FUNC(0005E4D0) {
-    decomp::nglSetFog(decomp::ArgF(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3));
-    ctx.eax = ctx.ecx = ctx.edx = decomp::title_global<uint32_t>(0x0090259C);
-    ctx.xmm[0].u[0] = decomp::Arg(ctx, 3), ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// the current scene's fog: its start (+0x388, at least the near plane +0x3c4), end and two more values
+static void nglSetFog(X86Context& c) {
+    c.eax = R32(0x90259Cu);  // 0005E4D0 mov eax, [0x0090259C]
+    LoadSS(c, 0, R32(c.esp + 0x4u));  // 0005E4D5 movss xmm0, dword ptr [esp+0x04]
+    if (!(c.xmm[0].f[0] > F(c.eax + 0x3C4u))) {  // 0005E4E2 jnbe 0x0005E4EC
+        LoadSS(c, 0, R32(c.eax + 0x3C4u));  // 0005E4E4 movss xmm0, dword ptr [eax+0x3C4]
+    }
+    W32(c.eax + 0x388u, c.xmm[0].u[0]);  // 0005E4EC movss [eax+0x388], xmm0
+    c.eax = R32(0x90259Cu);  // 0005E4F4 mov eax, [0x0090259C]
+    LoadSS(c, 0, R32(c.esp + 0x8u));  // 0005E4F9 movss xmm0, dword ptr [esp+0x08]
+    W32(c.eax + 0x38Cu, c.xmm[0].u[0]);  // 0005E4FF movss [eax+0x38C], xmm0
+    c.ecx = R32(0x90259Cu);  // 0005E507 mov ecx, [0x0090259C]
+    LoadSS(c, 0, R32(c.esp + 0xCu));  // 0005E50D movss xmm0, dword ptr [esp+0x0C]
+    W32(c.ecx + 0x390u, c.xmm[0].u[0]);  // 0005E513 movss [ecx+0x390], xmm0
+    c.edx = R32(0x90259Cu);  // 0005E51B mov edx, [0x0090259C]
+    LoadSS(c, 0, R32(c.esp + 0x10u));  // 0005E521 movss xmm0, dword ptr [esp+0x10]
+    W32(c.edx + 0x394u, c.xmm[0].u[0]);  // 0005E527 movss [edx+0x394], xmm0
+    return Ret(c);  // 0005E52F ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0005E4D0) { decomp::exact::nglSetFog(ctx); }
 
 // nglAdvanceShaderTime (constants, dt; cdecl): ecx the clock's bits (its pop), eax the scene and xmm0 the clock (as
 // nglSetSceneTime leaves them), edx the last constant
@@ -4579,25 +4557,79 @@ DECOMP_FUNC(0005DFB0) { RotateQuadWrapper(ctx, 0); }
 DECOMP_FUNC(0005E110) { RotateQuadWrapper(ctx, 8); }
 
 // nglSetFogColor (r, g, b; cdecl): eax the color, ecx b, edx alpha, xmm0 the four
-DECOMP_FUNC(0005EB60) {
-    decomp::nglSetFogColor(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
-    ctx.eax = decomp::title_global<uint32_t>(0x0090259C) + 0x3A0;
-    ctx.ecx = decomp::Arg(ctx, 2), ctx.edx = decomp::title_global<uint32_t>(0x0083EB20);
-    for (int i = 0; i < 4; i++) ctx.xmm[0].u[i] = decomp::at<uint32_t>(ctx.eax, i * 4);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// the current scene's fog color (+0x3a0): r, g, b and alpha 1 (the constant at 0x0083eb20)
+static void nglSetFogColor(X86Context& c) {
+    Push(c, c.ebp);  // 0005EB60 push ebp
+    c.ebp = c.esp;  // 0005EB61 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 0005EB63 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0x10u;  // 0005EB66 sub esp, 0x10
+    LoadSS(c, 0, R32(0x83EB20u));  // 0005EB69 movss xmm0, dword ptr [0x0083EB20]
+    c.eax = R32(0x90259Cu);  // 0005EB71 mov eax, [0x0090259C]
+    W32(c.esp + 0xCu, c.xmm[0].u[0]);  // 0005EB76 movss [esp+0x0C], xmm0
+    LoadSS(c, 0, R32(c.ebp + 0x10u));  // 0005EB7C movss xmm0, dword ptr [ebp+0x10]
+    W32(c.esp + 0x8u, c.xmm[0].u[0]);  // 0005EB81 movss [esp+0x08], xmm0
+    LoadSS(c, 0, R32(c.ebp + 0xCu));  // 0005EB87 movss xmm0, dword ptr [ebp+0x0C]
+    W32(c.esp + 0x4u, c.xmm[0].u[0]);  // 0005EB8C movss [esp+0x04], xmm0
+    LoadSS(c, 0, R32(c.ebp + 0x8u));  // 0005EB92 movss xmm0, dword ptr [ebp+0x08]
+    W32(c.esp, c.xmm[0].u[0]);  // 0005EB97 movss [esp], xmm0
+    { uint32_t ea = (uint32_t)(c.esp); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 0005EB9C movaps xmm0, [esp]
+    { uint32_t ea = (uint32_t)(c.esp); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 0005EBA0 movaps [esp], xmm0
+    c.ecx = R32(c.esp);  // 0005EBA4 mov ecx, [esp]
+    c.edx = R32(c.esp + 0x4u);  // 0005EBA7 mov edx, [esp+0x04]
+    c.eax = c.eax + 0x3A0u;  // 0005EBAB add eax, 0x3A0
+    W32(c.eax, c.ecx);  // 0005EBB0 mov [eax], ecx
+    c.ecx = R32(c.esp + 0x8u);  // 0005EBB2 mov ecx, [esp+0x08]
+    W32(c.eax + 0x4u, c.edx);  // 0005EBB6 mov [eax+0x04], edx
+    c.edx = R32(c.esp + 0xCu);  // 0005EBB9 mov edx, [esp+0x0C]
+    W32(c.eax + 0x8u, c.ecx);  // 0005EBBD mov [eax+0x08], ecx
+    W32(c.eax + 0xCu, c.edx);  // 0005EBC0 mov [eax+0x0C], edx
+    c.esp = c.ebp;  // 0005EBC3 mov esp, ebp
+    c.ebp = Pop(c);  // 0005EBC5 pop ebp
+    return Ret(c);  // 0005EBC6 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0005EB60) { decomp::exact::nglSetFogColor(ctx); }
 
 // nglSetSceneCallback (which, callback, data; cdecl): the registers as each case leaves them; eax which - 2 when ignored
-DECOMP_FUNC(0005E5C0) {
-    const uint32_t which = decomp::Arg(ctx, 0), callback = decomp::Arg(ctx, 1), data = decomp::Arg(ctx, 2);
-    decomp::nglSetSceneCallback(which, callback, data);
-    const uint32_t scene = decomp::title_global<uint32_t>(0x0090259C);
-    if (which == 0) ctx.edx = scene, ctx.eax = callback, ctx.ecx = data;
-    else if (which == 1) ctx.ecx = scene, ctx.edx = callback, ctx.eax = data;
-    else if (which == 2) ctx.eax = scene, ctx.ecx = callback, ctx.edx = data;
-    else ctx.eax = which - 2;
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void nglSetSceneCallback(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.eax = R32(c.esp + 0x4u);  // 0005E5C0 mov eax, [esp+0x04]
+    ua = c.eax; ub = 0x0u;
+    c.eax = c.eax - 0x0u;  // 0005E5C4 sub eax, 0x00
+    if (ua != ub) {  // 0005E5C7 jz 0x0005E60F
+        c.eax = c.eax - 1u;  // 0005E5C9 dec eax
+        if (c.eax != 0) {  // 0005E5CA jz 0x0005E5EE
+            c.eax = c.eax - 1u;  // 0005E5CC dec eax
+            if (c.eax != 0) goto loc_0005E62F;  // 0005E5CD jnz 0x0005E62F
+            c.eax = R32(0x90259Cu);  // 0005E5CF mov eax, [0x0090259C]
+            c.ecx = R32(c.esp + 0x8u);  // 0005E5D4 mov ecx, [esp+0x08]
+            c.edx = R32(c.esp + 0xCu);  // 0005E5D8 mov edx, [esp+0x0C]
+            W32(c.eax + 0x2F0u, c.ecx);  // 0005E5DC mov [eax+0x2F0], ecx
+            c.eax = R32(0x90259Cu);  // 0005E5E2 mov eax, [0x0090259C]
+            W32(c.eax + 0x2F4u, c.edx);  // 0005E5E7 mov [eax+0x2F4], edx
+            return Ret(c);  // 0005E5ED ret
+        }
+        c.ecx = R32(0x90259Cu);  // 0005E5EE mov ecx, [0x0090259C]
+        c.edx = R32(c.esp + 0x8u);  // 0005E5F4 mov edx, [esp+0x08]
+        c.eax = R32(c.esp + 0xCu);  // 0005E5F8 mov eax, [esp+0x0C]
+        W32(c.ecx + 0x2E8u, c.edx);  // 0005E5FC mov [ecx+0x2E8], edx
+        c.ecx = R32(0x90259Cu);  // 0005E602 mov ecx, [0x0090259C]
+        W32(c.ecx + 0x2ECu, c.eax);  // 0005E608 mov [ecx+0x2EC], eax
+        return Ret(c);  // 0005E60E ret
+    }
+    c.edx = R32(0x90259Cu);  // 0005E60F mov edx, [0x0090259C]
+    c.eax = R32(c.esp + 0x8u);  // 0005E615 mov eax, [esp+0x08]
+    c.ecx = R32(c.esp + 0xCu);  // 0005E619 mov ecx, [esp+0x0C]
+    W32(c.edx + 0x2E0u, c.eax);  // 0005E61D mov [edx+0x2E0], eax
+    c.edx = R32(0x90259Cu);  // 0005E623 mov edx, [0x0090259C]
+    W32(c.edx + 0x2E4u, c.ecx);  // 0005E629 mov [edx+0x2E4], ecx
+loc_0005E62F:
+    return Ret(c);  // 0005E62F ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0005E5C0) { decomp::exact::nglSetSceneCallback(ctx); }
 
 // nglMaterial_Relocate4 (ecx the material, delta; ret 4): eax the last pointer, edx the delta
 DECOMP_FUNC(0004EA50) {
@@ -4608,17 +4640,47 @@ DECOMP_FUNC(0004EA50) {
 
 // nglSetAmbientColor (r, g, b; cdecl): eax the stored color, ecx and edx its last two lanes, xmm0 the color, xmm1
 // the upper bound, xmm2 (b, b, alpha, alpha)
-DECOMP_FUNC(0006F8D0) {
-    const uint32_t b = decomp::Arg(ctx, 2);
-    const X86Xmm v = decomp::nglSetAmbientColor(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), b);
-    ctx.eax = decomp::title_global<uint32_t>(0x00902E44) + 0x60;
-    ctx.ecx = v.u[2], ctx.edx = v.u[3];
-    ctx.xmm[0] = v;
-    for (uint32_t i = 0; i < 4; i++) ctx.xmm[1].u[i] = decomp::title_global<uint32_t>(0x007BEAE0 + i * 4);
-    const uint32_t alpha = decomp::title_global<uint32_t>(0x007BEB50);
-    ctx.xmm[2].u[0] = b, ctx.xmm[2].u[1] = b, ctx.xmm[2].u[2] = alpha, ctx.xmm[2].u[3] = alpha;
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// the scene's ambient color (the light state at 0x00902e44, +0x60): r, g, b and alpha the constant at 0x007beb50,
+// each clamped between the vectors at 0x007beb20 and 0x007beae0 (maxps, minps). Returns the stored vector
+static void nglSetAmbientColor(X86Context& c) {
+    Push(c, c.ebp);  // 0006F8D0 push ebp
+    c.ebp = c.esp;  // 0006F8D1 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 0006F8D3 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0x10u;  // 0006F8D6 sub esp, 0x10
+    LoadSS(c, 1, R32(c.ebp + 0x10u));  // 0006F8D9 movss xmm1, dword ptr [ebp+0x10]
+    LoadSS(c, 0, R32(c.ebp + 0x8u));  // 0006F8DE movss xmm0, dword ptr [ebp+0x08]
+    c.eax = R32(0x902E44u);  // 0006F8E3 mov eax, [0x00902E44]
+    W32(c.esp + 0x8u, c.xmm[1].u[0]);  // 0006F8E8 movss [esp+0x08], xmm1
+    LoadSS(c, 1, R32(c.ebp + 0xCu));  // 0006F8EE movss xmm1, dword ptr [ebp+0x0C]
+    W32(c.esp + 0xCu, c.xmm[0].u[0]);  // 0006F8F3 movss [esp+0x0C], xmm0
+    W32(c.esp + 0x4u, c.xmm[1].u[0]);  // 0006F8F9 movss [esp+0x04], xmm1
+    { uint32_t ea = (uint32_t)(0x7BEB50u); c.xmm[1] = kernel::G<X86Xmm>(ea); }  // 0006F8FF movaps xmm1, [0x007BEB50]
+    W32(c.esp, c.xmm[0].u[0]);  // 0006F906 movss [esp], xmm0
+    { uint32_t ea = (uint32_t)(c.esp); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 0006F90B movaps xmm0, [esp]
+    c.xmm[2] = c.xmm[0];  // 0006F90F movaps xmm2, xmm0
+    { X86Xmm a = c.xmm[2], b = c.xmm[1]; c.xmm[2].u[0] = a.u[2]; c.xmm[2].u[1] = a.u[2]; c.xmm[2].u[2] = b.u[0]; c.xmm[2].u[3] = b.u[0]; }  // 0006F912 shufps xmm2, xmm1, 0x0A
+    { uint32_t ea = (uint32_t)(0x7BEB20u); c.xmm[1] = kernel::G<X86Xmm>(ea); }  // 0006F916 movaps xmm1, [0x007BEB20]
+    { X86Xmm a = c.xmm[0], b = c.xmm[2]; c.xmm[0].u[0] = a.u[0]; c.xmm[0].u[1] = a.u[1]; c.xmm[0].u[2] = b.u[0]; c.xmm[0].u[3] = b.u[2]; }  // 0006F91D shufps xmm0, xmm2, 0x84
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = sse_max(a, b); } }  // 0006F921 maxps xmm0, xmm1
+    { uint32_t ea = (uint32_t)(0x7BEAE0u); c.xmm[1] = kernel::G<X86Xmm>(ea); }  // 0006F924 movaps xmm1, [0x007BEAE0]
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = sse_min(a, b); } }  // 0006F92B minps xmm0, xmm1
+    { uint32_t ea = (uint32_t)(c.esp); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 0006F92E movaps [esp], xmm0
+    c.ecx = R32(c.esp);  // 0006F932 mov ecx, [esp]
+    c.edx = R32(c.esp + 0x4u);  // 0006F935 mov edx, [esp+0x04]
+    c.eax = c.eax + 0x60u;  // 0006F939 add eax, 0x60
+    W32(c.eax, c.ecx);  // 0006F93C mov [eax], ecx
+    c.ecx = R32(c.esp + 0x8u);  // 0006F93E mov ecx, [esp+0x08]
+    W32(c.eax + 0x4u, c.edx);  // 0006F942 mov [eax+0x04], edx
+    c.edx = R32(c.esp + 0xCu);  // 0006F945 mov edx, [esp+0x0C]
+    W32(c.eax + 0x8u, c.ecx);  // 0006F949 mov [eax+0x08], ecx
+    W32(c.eax + 0xCu, c.edx);  // 0006F94C mov [eax+0x0C], edx
+    c.esp = c.ebp;  // 0006F94F mov esp, ebp
+    c.ebp = Pop(c);  // 0006F951 pop ebp
+    return Ret(c);  // 0006F952 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0006F8D0) { decomp::exact::nglSetAmbientColor(ctx); }
 
 // nglAddDirectionalLight (set, direction, color; cdecl): eax as the game's code leaves it
 namespace decomp::exact {
@@ -4678,31 +4740,131 @@ DECOMP_FUNC(0006F960) { decomp::exact::nglAddDirectionalLight(ctx); }
 
 // nglColorToVec4 (out, color; cdecl): eax the out, ecx and edx the green and blue bytes, xmm0 the scale, xmm1 the
 // vector
-DECOMP_FUNC(0006E780) {
-    const uint32_t out = decomp::Arg(ctx, 0), argb = decomp::Arg(ctx, 1);
-    ctx.xmm[1] = decomp::nglColorToVec4(out, argb);
-    for (uint32_t i = 0; i < 4; i++) ctx.xmm[0].u[i] = decomp::title_global<uint32_t>(0x0083EB30);
-    ctx.eax = out, ctx.ecx = (argb >> 8) & 0xFF, ctx.edx = argb & 0xFF;
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// st(i) of the x87 stack
+[[maybe_unused]] static inline double& ST(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
+// fstp dword [a]: st0 stored as a float and popped
+[[maybe_unused]] static inline void FstpF(X86Context& c, uint32_t a) {
+    kernel::G<float>(a) = float(ST(c, 0));
+    x87_pop(c);
 }
+// a packed color (a8r8g8b8) as four floats r, g, b, a, each byte through the x87 times the constant at 0x0083eb30
+// (1/255). `out` the four floats (unaligned). Returns the vector (the game's xmm1)
+static void nglColorToVec4(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ebp);  // 0006E780 push ebp
+    c.ebp = c.esp;  // 0006E781 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 0006E783 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0x20u;  // 0006E786 sub esp, 0x20
+    c.eax = R32(c.ebp + 0xCu);  // 0006E789 mov eax, [ebp+0x0C]
+    LoadSS(c, 0, R32(0x83EB30u));  // 0006E78C movss xmm0, dword ptr [0x0083EB30]
+    c.ecx = c.eax;  // 0006E794 mov ecx, eax
+    c.ecx = c.ecx >> 24u;  // 0006E796 shr ecx, 0x18
+    ua = c.ecx;
+    W32(c.esp + 0xCu, c.ecx);  // 0006E79B mov [esp+0x0C], ecx
+    { uint32_t ea = (uint32_t)(c.esp + 0xCu); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }  // 0006E79F fild [esp+0x0C]
+    { X86Xmm a = c.xmm[0], b = c.xmm[0]; c.xmm[0].u[0] = a.u[0]; c.xmm[0].u[1] = a.u[0]; c.xmm[0].u[2] = b.u[0]; c.xmm[0].u[3] = b.u[0]; }  // 0006E7A3 shufps xmm0, xmm0, 0x00
+    if (int32_t(ua) < 0) {  // 0006E7A7 jnl 0x0006E7AF
+        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0006E7A9 fadd [0x0083EB2C]
+    }
+    FstpF(c, c.esp + 0xCu);  // 0006E7AF fstp [esp+0x0C]
+    c.edx = c.eax;  // 0006E7B3 mov edx, eax
+    LoadSS(c, 1, R32(c.esp + 0xCu));  // 0006E7B5 movss xmm1, dword ptr [esp+0x0C]
+    c.edx = c.edx & 0xFFu;  // 0006E7BB and edx, 0xFF
+    ua = c.edx;
+    W32(c.esp + 0xCu, c.edx);  // 0006E7C3 mov [esp+0x0C], edx
+    { uint32_t ea = (uint32_t)(c.esp + 0xCu); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }  // 0006E7C7 fild [esp+0x0C]
+    W32(c.esp + 0x1Cu, c.xmm[1].u[0]);  // 0006E7CB movss [esp+0x1C], xmm1
+    if (int32_t(ua) < 0) {  // 0006E7D1 jnl 0x0006E7D9
+        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0006E7D3 fadd [0x0083EB2C]
+    }
+    c.ecx = c.eax;  // 0006E7D9 mov ecx, eax
+    FstpF(c, c.esp + 0xCu);  // 0006E7DB fstp [esp+0x0C]
+    LoadSS(c, 1, R32(c.esp + 0xCu));  // 0006E7DF movss xmm1, dword ptr [esp+0x0C]
+    c.ecx = c.ecx >> 8u;  // 0006E7E5 shr ecx, 0x08
+    c.ecx = c.ecx & 0xFFu;  // 0006E7E8 and ecx, 0xFF
+    ua = c.ecx;
+    W32(c.esp + 0xCu, c.ecx);  // 0006E7F0 mov [esp+0x0C], ecx
+    { uint32_t ea = (uint32_t)(c.esp + 0xCu); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }  // 0006E7F4 fild [esp+0x0C]
+    W32(c.esp + 0x18u, c.xmm[1].u[0]);  // 0006E7F8 movss [esp+0x18], xmm1
+    if (int32_t(ua) < 0) {  // 0006E7FE jnl 0x0006E806
+        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0006E800 fadd [0x0083EB2C]
+    }
+    FstpF(c, c.esp + 0xCu);  // 0006E806 fstp [esp+0x0C]
+    c.eax = c.eax >> 16u;  // 0006E80A shr eax, 0x10
+    LoadSS(c, 1, R32(c.esp + 0xCu));  // 0006E80D movss xmm1, dword ptr [esp+0x0C]
+    c.eax = c.eax & 0xFFu;  // 0006E813 and eax, 0xFF
+    ua = c.eax;
+    W32(c.esp + 0xCu, c.eax);  // 0006E81A mov [esp+0x0C], eax
+    { uint32_t ea = (uint32_t)(c.esp + 0xCu); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }  // 0006E81E fild [esp+0x0C]
+    W32(c.esp + 0x14u, c.xmm[1].u[0]);  // 0006E822 movss [esp+0x14], xmm1
+    if (int32_t(ua) < 0) {  // 0006E828 jnl 0x0006E830
+        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0006E82A fadd [0x0083EB2C]
+    }
+    c.eax = R32(c.ebp + 0x8u);  // 0006E830 mov eax, [ebp+0x08]
+    FstpF(c, c.esp + 0xCu);  // 0006E833 fstp [esp+0x0C]
+    LoadSS(c, 1, R32(c.esp + 0xCu));  // 0006E837 movss xmm1, dword ptr [esp+0x0C]
+    W32(c.esp + 0x10u, c.xmm[1].u[0]);  // 0006E83D movss [esp+0x10], xmm1
+    { uint32_t ea = (uint32_t)(c.esp + 0x10u); c.xmm[1] = kernel::G<X86Xmm>(ea); }  // 0006E843 movaps xmm1, [esp+0x10]
+    { X86Xmm v = c.xmm[0]; for (int i = 0; i < 4; i++) { float a = c.xmm[1].f[i], b = v.f[i]; (void)a; c.xmm[1].f[i] = a * b; } }  // 0006E848 mulps xmm1, xmm0
+    { uint32_t ea = (uint32_t)(c.eax); kernel::G<X86Xmm>(ea) = c.xmm[1]; }  // 0006E84B movups [eax], xmm1
+    c.esp = c.ebp;  // 0006E84E mov esp, ebp
+    c.ebp = Pop(c);  // 0006E850 pop ebp
+    return Ret(c);  // 0006E851 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0006E780) { decomp::exact::nglColorToVec4(ctx); }
 
 // nglDepthToZValue (depth; cdecl): the result on the x87 stack; eax the scene, xmm0 z over w, xmm1 0
-DECOMP_FUNC(0006E860) {
-    using decomp::at;
-    const float z = decomp::nglDepthToZValue(decomp::ArgF(ctx, 0));
-    ctx.eax = decomp::title_global<uint32_t>(0x0090259C);
-    float d = decomp::ArgF(ctx, 0);
-    if (at<float>(ctx.eax, 0x3C4) > d) d = at<float>(ctx.eax, 0x3C4);
-    if (d > at<float>(ctx.eax, 0x3C8)) d = at<float>(ctx.eax, 0x3C8);
-    float pz = at<float>(ctx.eax, 0x138) * d;
-    float pw = at<float>(ctx.eax, 0x13C) * d;
-    pz = pz + at<float>(ctx.eax, 0x148);
-    pw = pw + at<float>(ctx.eax, 0x14C);
-    ctx.xmm[0].f[0] = pz / pw, ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
-    for (uint32_t i = 0; i < 4; i++) ctx.xmm[1].u[i] = 0;
-    x87_push(ctx, z);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// a view depth as the depth buffer's value: clamped to the current scene's near and far planes (+0x3c4, +0x3c8),
+// projected by its projection matrix's third and fourth columns (+0x130 the depth's factors, +0x140 the constants),
+// z over w, then held between 0 (the constant at 0x0083eafc) and the one at 0x0083eee8. The result is the x87's
+static void nglDepthToZValue(X86Context& c) {
+    Push(c, c.ebp);  // 0006E860 push ebp
+    c.ebp = c.esp;  // 0006E861 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 0006E863 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0x10u;  // 0006E866 sub esp, 0x10
+    c.eax = R32(0x90259Cu);  // 0006E869 mov eax, [0x0090259C]
+    LoadSS(c, 0, R32(c.eax + 0x3C4u));  // 0006E86E movss xmm0, dword ptr [eax+0x3C4]
+    LoadSS(c, 1, R32(c.ebp + 0x8u));  // 0006E876 movss xmm1, dword ptr [ebp+0x08]
+    if (c.xmm[0].f[0] > c.xmm[1].f[0]) {  // 0006E87E jbe 0x0006E883
+        c.xmm[1] = c.xmm[0];  // 0006E880 movaps xmm1, xmm0
+    }
+    if (c.xmm[1].f[0] > F(c.eax + 0x3C8u)) {  // 0006E88A jbe 0x0006E894
+        LoadSS(c, 1, R32(c.eax + 0x3C8u));  // 0006E88C movss xmm1, dword ptr [eax+0x3C8]
+    }
+    { uint32_t ea = (uint32_t)(c.eax + 0x130u); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 0006E894 movaps xmm0, [eax+0x130]
+    c.xmm[1].u[0] = c.xmm[1].u[0];  // 0006E89B movss xmm1, xmm1
+    { X86Xmm a = c.xmm[1], b = c.xmm[1]; c.xmm[1].u[0] = a.u[0]; c.xmm[1].u[1] = a.u[0]; c.xmm[1].u[2] = b.u[0]; c.xmm[1].u[3] = b.u[0]; }  // 0006E89F shufps xmm1, xmm1, 0x00
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a * b; } }  // 0006E8A3 mulps xmm0, xmm1
+    { uint32_t ea = (uint32_t)(c.eax + 0x140u); c.xmm[1] = kernel::G<X86Xmm>(ea); }  // 0006E8A6 movaps xmm1, [eax+0x140]
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a + b; } }  // 0006E8AD addps xmm0, xmm1
+    c.xmm[1] = c.xmm[0];  // 0006E8B0 movaps xmm1, xmm0
+    { X86Xmm a = c.xmm[1], b = c.xmm[0]; c.xmm[1].u[0] = a.u[3]; c.xmm[1].u[1] = a.u[3]; c.xmm[1].u[2] = b.u[3]; c.xmm[1].u[3] = b.u[3]; }  // 0006E8B3 shufps xmm1, xmm0, 0xFF
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a / b; } }  // 0006E8B7 divps xmm0, xmm1
+    c.xmm[1] = X86Xmm{};  // 0006E8BA xorps xmm1, xmm1
+    { uint32_t ea = (uint32_t)(c.esp); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 0006E8BD movaps [esp], xmm0
+    LoadSS(c, 0, R32(c.esp + 0x8u));  // 0006E8C1 movss xmm0, dword ptr [esp+0x08]
+    if (c.xmm[1].f[0] > c.xmm[0].f[0]) {  // 0006E8CA jbe 0x0006E8D6
+        x87_push(c, double(F(0x83EAFCu)));  // 0006E8CC fld [0x0083EAFC]
+        c.esp = c.ebp;  // 0006E8D2 mov esp, ebp
+        c.ebp = Pop(c);  // 0006E8D4 pop ebp
+        return Ret(c);  // 0006E8D5 ret
+    }
+    if (c.xmm[0].f[0] > F(0x83EEE8u)) {  // 0006E8DD jbe 0x0006E8E9
+        x87_push(c, double(F(0x83EEE8u)));  // 0006E8DF fld [0x0083EEE8]
+        c.esp = c.ebp;  // 0006E8E5 mov esp, ebp
+        c.ebp = Pop(c);  // 0006E8E7 pop ebp
+        return Ret(c);  // 0006E8E8 ret
+    }
+    x87_push(c, double(F(c.esp + 0x8u)));  // 0006E8E9 fld [esp+0x08]
+    c.esp = c.ebp;  // 0006E8ED mov esp, ebp
+    c.ebp = Pop(c);  // 0006E8EF pop ebp
+    return Ret(c);  // 0006E8F0 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0006E860) { decomp::exact::nglDepthToZValue(ctx); }
 
 // nglGetTextExtentf (font, width out, height out, fmt, ...; cdecl) at scale 1: eax as nglGetTextExtent leaves it
 DECOMP_FUNC(000662C0) {
@@ -4722,44 +4884,214 @@ DECOMP_FUNC(00066310) {
 
 // nglLightSetAddLight (type, light, mask; cdecl): eax the node, ecx the mask (the light set when bit 31 is set; 0x30
 // with no node)
-DECOMP_FUNC(0006F580) {
-    const uint32_t mask = decomp::Arg(ctx, 2);
-    uint32_t edx = decomp::Arg(ctx, 0);
-    ctx.eax = decomp::nglLightSetAddLight(edx, decomp::Arg(ctx, 1), mask, edx);
-    if (ctx.eax) {
-        ctx.ecx = (mask & 0x80000000u) ? decomp::title_global<uint32_t>(0x00902E44) : mask;
-        ctx.edx = edx;
-    } else {
-        ctx.ecx = 0x30;
+namespace decomp::exact {
+// a light put on the current light set's lists (0x00902e44: eight list heads): a 0x30-byte node from the frame's
+// scratch memory (0x009025a8, 16-aligned; nothing added when the pointer was 0) with the light's type (+0x28), the
+// light (+0x2c) and its mask (+0x24); for each of the mask's bits 24 to 31 it goes first on that list (its link at
+// +4*i). Returns the node; `edx` the edx the game's code leaves
+static void nglLightSetAddLight(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.eax = R32(0x9025A8u);  // 0006F580 mov eax, [0x009025A8]
+    c.eax = c.eax + 0xFu;  // 0006F585 add eax, 0x0F
+    c.eax = c.eax & 0xFFFFFFF0u;  // 0006F588 and eax, 0xFFFFFFF0
+    ua = c.eax;
+    c.ecx = c.eax + 0x30u;  // 0006F58B lea ecx, [eax+0x30]
+    W32(0x9025A8u, c.ecx);  // 0006F58E mov [0x009025A8], ecx
+    if (ua == 0) goto loc_0006F690;  // 0006F594 jz 0x0006F690
+    c.ecx = R32(c.esp + 0x8u);  // 0006F59A mov ecx, [esp+0x08]
+    c.edx = R32(c.esp + 0x4u);  // 0006F59E mov edx, [esp+0x04]
+    W32(c.eax + 0x2Cu, c.ecx);  // 0006F5A2 mov [eax+0x2C], ecx
+    c.ecx = R32(c.esp + 0xCu);  // 0006F5A5 mov ecx, [esp+0x0C]
+    ua = c.ecx; ub = 0x1000000u;
+    W32(c.eax + 0x28u, c.edx);  // 0006F5AF mov [eax+0x28], edx
+    W32(c.eax + 0x24u, c.ecx);  // 0006F5B2 mov [eax+0x24], ecx
+    if ((ua & ub) != 0) {  // 0006F5B5 jz 0x0006F5C9
+        c.edx = R32(0x902E44u);  // 0006F5B7 mov edx, [0x00902E44]
+        c.edx = R32(c.edx);  // 0006F5BD mov edx, [edx]
+        W32(c.eax, c.edx);  // 0006F5BF mov [eax], edx
+        c.edx = R32(0x902E44u);  // 0006F5C1 mov edx, [0x00902E44]
+        W32(c.edx, c.eax);  // 0006F5C7 mov [edx], eax
     }
-    decomp::ReturnCdecl(ctx);
+    if ((c.ecx & 0x2000000u) != 0) {  // 0006F5CF jz 0x0006F5E6
+        c.edx = R32(0x902E44u);  // 0006F5D1 mov edx, [0x00902E44]
+        c.edx = R32(c.edx + 0x4u);  // 0006F5D7 mov edx, [edx+0x04]
+        W32(c.eax + 0x4u, c.edx);  // 0006F5DA mov [eax+0x04], edx
+        c.edx = R32(0x902E44u);  // 0006F5DD mov edx, [0x00902E44]
+        W32(c.edx + 0x4u, c.eax);  // 0006F5E3 mov [edx+0x04], eax
+    }
+    if ((c.ecx & 0x4000000u) != 0) {  // 0006F5EC jz 0x0006F603
+        c.edx = R32(0x902E44u);  // 0006F5EE mov edx, [0x00902E44]
+        c.edx = R32(c.edx + 0x8u);  // 0006F5F4 mov edx, [edx+0x08]
+        W32(c.eax + 0x8u, c.edx);  // 0006F5F7 mov [eax+0x08], edx
+        c.edx = R32(0x902E44u);  // 0006F5FA mov edx, [0x00902E44]
+        W32(c.edx + 0x8u, c.eax);  // 0006F600 mov [edx+0x08], eax
+    }
+    if ((c.ecx & 0x8000000u) != 0) {  // 0006F609 jz 0x0006F620
+        c.edx = R32(0x902E44u);  // 0006F60B mov edx, [0x00902E44]
+        c.edx = R32(c.edx + 0xCu);  // 0006F611 mov edx, [edx+0x0C]
+        W32(c.eax + 0xCu, c.edx);  // 0006F614 mov [eax+0x0C], edx
+        c.edx = R32(0x902E44u);  // 0006F617 mov edx, [0x00902E44]
+        W32(c.edx + 0xCu, c.eax);  // 0006F61D mov [edx+0x0C], eax
+    }
+    if ((c.ecx & 0x10000000u) != 0) {  // 0006F626 jz 0x0006F63D
+        c.edx = R32(0x902E44u);  // 0006F628 mov edx, [0x00902E44]
+        c.edx = R32(c.edx + 0x10u);  // 0006F62E mov edx, [edx+0x10]
+        W32(c.eax + 0x10u, c.edx);  // 0006F631 mov [eax+0x10], edx
+        c.edx = R32(0x902E44u);  // 0006F634 mov edx, [0x00902E44]
+        W32(c.edx + 0x10u, c.eax);  // 0006F63A mov [edx+0x10], eax
+    }
+    if ((c.ecx & 0x20000000u) != 0) {  // 0006F643 jz 0x0006F65A
+        c.edx = R32(0x902E44u);  // 0006F645 mov edx, [0x00902E44]
+        c.edx = R32(c.edx + 0x14u);  // 0006F64B mov edx, [edx+0x14]
+        W32(c.eax + 0x14u, c.edx);  // 0006F64E mov [eax+0x14], edx
+        c.edx = R32(0x902E44u);  // 0006F651 mov edx, [0x00902E44]
+        W32(c.edx + 0x14u, c.eax);  // 0006F657 mov [edx+0x14], eax
+    }
+    if ((c.ecx & 0x40000000u) != 0) {  // 0006F660 jz 0x0006F677
+        c.edx = R32(0x902E44u);  // 0006F662 mov edx, [0x00902E44]
+        c.edx = R32(c.edx + 0x18u);  // 0006F668 mov edx, [edx+0x18]
+        W32(c.eax + 0x18u, c.edx);  // 0006F66B mov [eax+0x18], edx
+        c.edx = R32(0x902E44u);  // 0006F66E mov edx, [0x00902E44]
+        W32(c.edx + 0x18u, c.eax);  // 0006F674 mov [edx+0x18], eax
+    }
+    if (int32_t(c.ecx) >= 0) goto loc_0006F690;  // 0006F679 jns 0x0006F690
+    c.ecx = R32(0x902E44u);  // 0006F67B mov ecx, [0x00902E44]
+    c.edx = R32(c.ecx + 0x1Cu);  // 0006F681 mov edx, [ecx+0x1C]
+    W32(c.eax + 0x1Cu, c.edx);  // 0006F684 mov [eax+0x1C], edx
+    c.ecx = R32(0x902E44u);  // 0006F687 mov ecx, [0x00902E44]
+    W32(c.ecx + 0x1Cu, c.eax);  // 0006F68D mov [ecx+0x1C], eax
+loc_0006F690:
+    return Ret(c);  // 0006F690 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0006F580) { decomp::exact::nglLightSetAddLight(ctx); }
 
 // nglCreateLightSet: eax and edx the set; ecx the ambient color's second lane (unchanged with none)
-DECOMP_FUNC(0006F7C0) {
-    ctx.eax = decomp::nglCreateLightSet();
-    ctx.edx = ctx.eax;
-    if (ctx.eax) ctx.ecx = decomp::title_global<uint32_t>(0x007BEAE4);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// a new light set made current (0x00902e44): 0x70 bytes of the frame's scratch memory (16-aligned; none when the
+// pointer was 0) cleared, its eight list heads (+0) pointing at itself, +0x30..+0x4c all pointing at +0x30, its
+// ambient color (+0x60) the vector at 0x007beae0. Returns the set
+static void nglCreateLightSet(X86Context& c) {
+    uint32_t ua = 0;
+    c.edx = R32(0x9025A8u);  // 0006F7C0 mov edx, [0x009025A8]
+    c.edx = c.edx + 0xFu;  // 0006F7C6 add edx, 0x0F
+    Push(c, c.ebx);  // 0006F7C9 push ebx
+    c.edx = c.edx & 0xFFFFFFF0u;  // 0006F7CA and edx, 0xFFFFFFF0
+    ua = c.edx;
+    Push(c, c.esi);  // 0006F7CD push esi
+    c.eax = c.edx + 0x70u;  // 0006F7CE lea eax, [edx+0x70]
+    Push(c, c.edi);  // 0006F7D1 push edi
+    W32(0x9025A8u, c.eax);  // 0006F7D2 mov [0x009025A8], eax
+    if (ua == 0) {  // 0006F7D7 jnz 0x0006F7DF
+        c.eax = 0u;  // 0006F7D9 xor eax, eax
+        c.edi = Pop(c);  // 0006F7DB pop edi
+        c.esi = Pop(c);  // 0006F7DC pop esi
+        c.ebx = Pop(c);  // 0006F7DD pop ebx
+        return Ret(c);  // 0006F7DE ret
+    }
+    c.eax = 0u;  // 0006F7DF xor eax, eax
+    c.ecx = 0x1Cu;  // 0006F7E1 mov ecx, 0x1C
+    c.edi = c.edx;  // 0006F7E6 mov edi, edx
+    x86_rep_stos(c, kernel::g_base, 4);  // 0006F7E8 rep stosd
+    c.eax = c.edx + 0x30u;  // 0006F7EA lea eax, [edx+0x30]
+    W32(c.eax, c.eax);  // 0006F7ED mov [eax], eax
+    W32(c.edx + 0x34u, c.eax);  // 0006F7EF mov [edx+0x34], eax
+    W32(c.edx + 0x38u, c.eax);  // 0006F7F2 mov [edx+0x38], eax
+    W32(c.edx + 0x3Cu, c.eax);  // 0006F7F5 mov [edx+0x3C], eax
+    W32(c.edx + 0x40u, c.eax);  // 0006F7F8 mov [edx+0x40], eax
+    W32(c.edx + 0x44u, c.eax);  // 0006F7FB mov [edx+0x44], eax
+    W32(c.edx + 0x48u, c.eax);  // 0006F7FE mov [edx+0x48], eax
+    W32(c.edx + 0x4Cu, c.eax);  // 0006F801 mov [edx+0x4C], eax
+    W32(c.edx, c.edx);  // 0006F804 mov [edx], edx
+    W32(c.edx + 0x4u, c.edx);  // 0006F806 mov [edx+0x04], edx
+    W32(c.edx + 0x8u, c.edx);  // 0006F809 mov [edx+0x08], edx
+    W32(c.edx + 0xCu, c.edx);  // 0006F80C mov [edx+0x0C], edx
+    W32(c.edx + 0x10u, c.edx);  // 0006F80F mov [edx+0x10], edx
+    W32(c.edx + 0x14u, c.edx);  // 0006F812 mov [edx+0x14], edx
+    W32(c.edx + 0x18u, c.edx);  // 0006F815 mov [edx+0x18], edx
+    W32(c.edx + 0x1Cu, c.edx);  // 0006F818 mov [edx+0x1C], edx
+    c.eax = R32(0x7BEAE0u);  // 0006F81B mov eax, [0x007BEAE0]
+    c.esi = R32(0x7BEAE8u);  // 0006F820 mov esi, [0x007BEAE8]
+    c.edi = R32(0x7BEAECu);  // 0006F826 mov edi, [0x007BEAEC]
+    c.ecx = R32(0x7BEAE4u);  // 0006F82C mov ecx, [0x007BEAE4]
+    c.ebx = c.edx + 0x60u;  // 0006F832 lea ebx, [edx+0x60]
+    W32(c.ebx, c.eax);  // 0006F835 mov [ebx], eax
+    W32(c.ebx + 0x4u, c.ecx);  // 0006F837 mov [ebx+0x04], ecx
+    W32(c.ebx + 0x8u, c.esi);  // 0006F83A mov [ebx+0x08], esi
+    W32(c.ebx + 0xCu, c.edi);  // 0006F83D mov [ebx+0x0C], edi
+    c.edi = Pop(c);  // 0006F840 pop edi
+    c.esi = Pop(c);  // 0006F841 pop esi
+    W32(0x902E44u, c.edx);  // 0006F842 mov [0x00902E44], edx
+    c.eax = c.edx;  // 0006F848 mov eax, edx
+    c.ebx = Pop(c);  // 0006F84A pop ebx
+    return Ret(c);  // 0006F84B ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0006F7C0) { decomp::exact::nglCreateLightSet(ctx); }
 
 // nglLightVectorWorld (out, light, position; cdecl): for a point light ecx its data's last word, edx out + 0x10, xmm0
 // the constant at 0x007bed10 and xmm1 the scaled direction
-DECOMP_FUNC(0006F850) {
-    using decomp::at;
-    const uint32_t out = decomp::Arg(ctx, 0), light = decomp::Arg(ctx, 1);
-    const uint32_t type = at<uint32_t>(light, 0x28);
-    ctx.ecx = light;
-    ctx.eax = decomp::nglLightVectorWorld(out, light, decomp::Arg(ctx, 2));
-    if (type == 1) {
-        const uint32_t data = at<uint32_t>(light, 0x2C);
-        for (uint32_t i = 0; i < 4; i++) ctx.xmm[1].f[i] = at<float>(data, i * 4) * decomp::g(0x007BED14);
-        ctx.xmm[0].u[0] = decomp::title_global<uint32_t>(0x007BED10), ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
-        ctx.ecx = at<uint32_t>(data, 0x1C);
-        ctx.edx = out + 0x10;
+namespace decomp::exact {
+// a light's vector at a world position: a directional light (type 0, +0x28) is its own data (+0x2c, returned, out
+// untouched); a point light (type 1) gives out the position minus its data's direction times the constant at
+// 0x007bed14, +0x10 the data's next 16 bytes and +0x20, +0x24 the constant at 0x007bed10 (returns out); any other
+// type 0
+static void nglLightVectorWorld(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ebp);  // 0006F850 push ebp
+    c.ebp = c.esp;  // 0006F851 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 0006F853 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0xCu;  // 0006F856 sub esp, 0x0C
+    c.ecx = R32(c.ebp + 0xCu);  // 0006F859 mov ecx, [ebp+0x0C]
+    c.eax = R32(c.ecx + 0x28u);  // 0006F85C mov eax, [ecx+0x28]
+    ua = c.eax; ub = 0x0u;
+    c.eax = c.eax - 0x0u;  // 0006F85F sub eax, 0x00
+    Push(c, c.esi);  // 0006F862 push esi
+    if (ua != ub) {  // 0006F863 jz 0x0006F8C6
+        c.eax = c.eax - 1u;  // 0006F865 dec eax
+        if (c.eax != 0) {  // 0006F866 jz 0x0006F86F
+            c.eax = 0u;  // 0006F868 xor eax, eax
+            c.esi = Pop(c);  // 0006F86A pop esi
+            c.esp = c.ebp;  // 0006F86B mov esp, ebp
+            c.ebp = Pop(c);  // 0006F86D pop ebp
+            return Ret(c);  // 0006F86E ret
+        }
+        c.ecx = R32(c.ecx + 0x2Cu);  // 0006F86F mov ecx, [ecx+0x2C]
+        { uint32_t ea = (uint32_t)(c.ecx); c.xmm[1] = kernel::G<X86Xmm>(ea); }  // 0006F872 movaps xmm1, [ecx]
+        LoadSS(c, 0, R32(0x7BED14u));  // 0006F875 movss xmm0, dword ptr [0x007BED14]
+        c.eax = R32(c.ebp + 0x10u);  // 0006F87D mov eax, [ebp+0x10]
+        { X86Xmm a = c.xmm[0], b = c.xmm[0]; c.xmm[0].u[0] = a.u[0]; c.xmm[0].u[1] = a.u[0]; c.xmm[0].u[2] = b.u[0]; c.xmm[0].u[3] = b.u[0]; }  // 0006F880 shufps xmm0, xmm0, 0x00
+        { X86Xmm v = c.xmm[0]; for (int i = 0; i < 4; i++) { float a = c.xmm[1].f[i], b = v.f[i]; (void)a; c.xmm[1].f[i] = a * b; } }  // 0006F884 mulps xmm1, xmm0
+        { uint32_t ea = (uint32_t)(c.eax); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 0006F887 movaps xmm0, [eax]
+        c.eax = R32(c.ebp + 0x8u);  // 0006F88A mov eax, [ebp+0x08]
+        { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a - b; } }  // 0006F88D subps xmm0, xmm1
+        { uint32_t ea = (uint32_t)(c.eax); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 0006F890 movups [eax], xmm0
+        LoadSS(c, 0, R32(0x7BED10u));  // 0006F893 movss xmm0, dword ptr [0x007BED10]
+        c.ecx = c.ecx + 0x10u;  // 0006F89B add ecx, 0x10
+        W32(c.eax + 0x24u, c.xmm[0].u[0]);  // 0006F89E movss [eax+0x24], xmm0
+        W32(c.eax + 0x20u, c.xmm[0].u[0]);  // 0006F8A3 movss [eax+0x20], xmm0
+        c.esi = R32(c.ecx);  // 0006F8A8 mov esi, [ecx]
+        c.edx = c.eax + 0x10u;  // 0006F8AA lea edx, [eax+0x10]
+        W32(c.edx, c.esi);  // 0006F8AD mov [edx], esi
+        c.esi = R32(c.ecx + 0x4u);  // 0006F8AF mov esi, [ecx+0x04]
+        W32(c.edx + 0x4u, c.esi);  // 0006F8B2 mov [edx+0x04], esi
+        c.esi = R32(c.ecx + 0x8u);  // 0006F8B5 mov esi, [ecx+0x08]
+        W32(c.edx + 0x8u, c.esi);  // 0006F8B8 mov [edx+0x08], esi
+        c.ecx = R32(c.ecx + 0xCu);  // 0006F8BB mov ecx, [ecx+0x0C]
+        W32(c.edx + 0xCu, c.ecx);  // 0006F8BE mov [edx+0x0C], ecx
+        c.esi = Pop(c);  // 0006F8C1 pop esi
+        c.esp = c.ebp;  // 0006F8C2 mov esp, ebp
+        c.ebp = Pop(c);  // 0006F8C4 pop ebp
+        return Ret(c);  // 0006F8C5 ret
     }
-    decomp::ReturnCdecl(ctx);
+    c.eax = R32(c.ecx + 0x2Cu);  // 0006F8C6 mov eax, [ecx+0x2C]
+    c.esi = Pop(c);  // 0006F8C9 pop esi
+    c.esp = c.ebp;  // 0006F8CA mov esp, ebp
+    c.ebp = Pop(c);  // 0006F8CC pop ebp
+    return Ret(c);  // 0006F8CD ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0006F850) { decomp::exact::nglLightVectorWorld(ctx); }
 
 // nglAddPointLight (set, position, range, radius, color; cdecl): eax as the game's code leaves it
 namespace decomp::exact {
@@ -5330,22 +5662,6 @@ uint32_t nglFindMesh(uint32_t name) {
     return CallRegs(at<uint32_t>(vtable, 8), {{&X86Context::ecx, manager}, {&X86Context::eax, vtable}, {&X86Context::edx, name}}, {name});
 }
 
-// a render target texture (one of type 0x10 stands for the texture at its +0x4c) pushed on the current scene's list
-// (+0, nodes of {texture, next} from the scene arena 0x009025a8), when its flags (+4) have bit 0x400. Returns the
-// node, 0 when there is none
-uint32_t nglSceneAddRenderTarget(uint32_t texture) {
-    const uint32_t flags = at<uint32_t>(texture, 4);
-    if (!(flags & 0x400)) return 0;
-    if ((flags & 0xFF) == 0x10) texture = at<uint32_t>(texture, 0x4C);
-    const uint32_t node = (title_global<uint32_t>(0x009025A8) + 0xF) & ~0xFu;
-    title_global<uint32_t>(0x009025A8) = node + 8;
-    if (!node) return 0;
-    at<uint32_t>(node, 0) = texture;
-    at<uint32_t>(node, 4) = at<uint32_t>(title_global<uint32_t>(kScene), 0);
-    at<uint32_t>(title_global<uint32_t>(kScene), 0) = node;
-    return node;
-}
-
 // the vblank mode (0 .. 4): the interval (0x008a2cb0: 0, 1, 2, 1, 2) and whether to wait for it (0x00902878: 0, 0,
 // 0, 1, 1); any other mode is ignored
 void nglSetVBlankMode(uint32_t mode) {
@@ -5406,11 +5722,6 @@ uint32_t nglRelocateMeshSection(uint32_t new_base, uint32_t old_base, uint32_t s
     return delta;
 }
 
-// a material's two texture pointers (+0x18, +0x20) moved by a delta, each when not 0
-void nglMaterial_Relocate2(uint32_t material, uint32_t delta) {
-    if (at<uint32_t>(material, 0x18)) at<uint32_t>(material, 0x18) += delta;
-    if (at<uint32_t>(material, 0x20)) at<uint32_t>(material, 0x20) += delta;
-}
 }  // namespace
 
 // nglFindMesh (name; cdecl): eax the mesh
@@ -5421,20 +5732,36 @@ DECOMP_FUNC(00067450) {
 
 // nglSceneAddRenderTarget (texture; cdecl): eax the flags when the texture is no render target, else the node; ecx
 // the texture, or the scene when one was added; edx 8 when the arena gave 0, the old head when one was added
-DECOMP_FUNC(0005E3F0) {
-    const uint32_t arg = decomp::Arg(ctx, 0), flags = decomp::at<uint32_t>(arg, 4);
-    const uint32_t texture = (flags & 0xFF) == 0x10 ? decomp::at<uint32_t>(arg, 0x4C) : arg;
-    const uint32_t head = decomp::at<uint32_t>(decomp::title_global<uint32_t>(0x0090259C), 0);
-    const uint32_t node = decomp::nglSceneAddRenderTarget(arg);
-    if (!(flags & 0x400)) {
-        ctx.eax = flags, ctx.ecx = arg;
-    } else if (!node) {
-        ctx.eax = 0, ctx.ecx = texture, ctx.edx = 8;
-    } else {
-        ctx.eax = node, ctx.ecx = decomp::title_global<uint32_t>(0x0090259C), ctx.edx = head;
+namespace decomp::exact {
+// a render target texture (one of type 0x10 stands for the texture at its +0x4c) pushed on the current scene's list
+// (+0, nodes of {texture, next} from the scene arena 0x009025a8), when its flags (+4) have bit 0x400. Returns the
+// node, 0 when there is none
+static void nglSceneAddRenderTarget(X86Context& c) {
+    uint32_t ua = 0;
+    c.ecx = R32(c.esp + 0x4u);  // 0005E3F0 mov ecx, [esp+0x04]
+    c.eax = R32(c.ecx + 0x4u);  // 0005E3F4 mov eax, [ecx+0x04]
+    if ((((c.eax >> 8) & 0xFF) & 0x4u) == 0) goto loc_0005E42E;  // 0005E3FA jz 0x0005E42E
+    if ((c.eax & 0xFF) == 0x10u) {  // 0005E3FE jnz 0x0005E403
+        c.ecx = R32(c.ecx + 0x4Cu);  // 0005E400 mov ecx, [ecx+0x4C]
     }
-    decomp::ReturnCdecl(ctx);
+    c.eax = R32(0x9025A8u);  // 0005E403 mov eax, [0x009025A8]
+    c.eax = c.eax + 0xFu;  // 0005E408 add eax, 0x0F
+    c.eax = c.eax & 0xFFFFFFF0u;  // 0005E40B and eax, 0xFFFFFFF0
+    ua = c.eax;
+    c.edx = c.eax + 0x8u;  // 0005E40E lea edx, [eax+0x08]
+    W32(0x9025A8u, c.edx);  // 0005E411 mov [0x009025A8], edx
+    if (ua == 0) goto loc_0005E42E;  // 0005E417 jz 0x0005E42E
+    W32(c.eax, c.ecx);  // 0005E419 mov [eax], ecx
+    c.ecx = R32(0x90259Cu);  // 0005E41B mov ecx, [0x0090259C]
+    c.edx = R32(c.ecx);  // 0005E421 mov edx, [ecx]
+    W32(c.eax + 0x4u, c.edx);  // 0005E423 mov [eax+0x04], edx
+    c.ecx = R32(0x90259Cu);  // 0005E426 mov ecx, [0x0090259C]
+    W32(c.ecx, c.eax);  // 0005E42C mov [ecx], eax
+loc_0005E42E:
+    return Ret(c);  // 0005E42E ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0005E3F0) { decomp::exact::nglSceneAddRenderTarget(ctx); }
 
 // nglSetVBlankMode (mode; cdecl): eax the mode, 1 for mode 3
 DECOMP_FUNC(000645C0) {
@@ -5480,12 +5807,27 @@ DECOMP_FUNC(0007A450) {
 }
 
 // nglMaterial_Relocate2 (material, delta; ret 8): eax the material, ecx its +0x20, edx the delta
-DECOMP_FUNC(0004D0B0) {
-    const uint32_t material = decomp::Arg(ctx, 0), delta = decomp::Arg(ctx, 1);
-    decomp::nglMaterial_Relocate2(material, delta);
-    ctx.eax = material, ctx.ecx = decomp::at<uint32_t>(material, 0x20), ctx.edx = delta;
-    ctx.esp += 4 + 8;
+namespace decomp::exact {
+// a material's two texture pointers (+0x18, +0x20) moved by a delta, each when not 0
+static void nglMaterial_Relocate2(X86Context& c) {
+    uint32_t ua = 0;
+    c.eax = R32(c.esp + 0x4u);  // 0004D0B0 mov eax, [esp+0x04]
+    c.ecx = R32(c.eax + 0x18u);  // 0004D0B4 mov ecx, [eax+0x18]
+    ua = c.ecx;
+    c.edx = R32(c.esp + 0x8u);  // 0004D0B9 mov edx, [esp+0x08]
+    if (ua != 0) {  // 0004D0BD jz 0x0004D0C4
+        c.ecx = c.ecx + c.edx;  // 0004D0BF add ecx, edx
+        W32(c.eax + 0x18u, c.ecx);  // 0004D0C1 mov [eax+0x18], ecx
+    }
+    c.ecx = R32(c.eax + 0x20u);  // 0004D0C4 mov ecx, [eax+0x20]
+    if (c.ecx != 0) {  // 0004D0C9 jz 0x0004D0D0
+        c.ecx = c.ecx + c.edx;  // 0004D0CB add ecx, edx
+        W32(c.eax + 0x20u, c.ecx);  // 0004D0CD mov [eax+0x20], ecx
+    }
+    return Ret(c, 0x8);  // 0004D0D0 ret 0x08
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0004D0B0) { decomp::exact::nglMaterial_Relocate2(ctx); }
 namespace decomp {
 namespace {
 
@@ -7475,23 +7817,6 @@ void nglInitShaderConstantTable() {
     for (uint32_t a : {0x00903CECu, 0x00903CF4u, 0x00903CFCu, 0x00903D04u}) title_global<uint32_t>(a) = 0;
 }
 
-// a render target's sample scale (four floats): a multisampled one's (+0x28 bit 4) the one at 0x00903c70, any other
-// the default (0x00902ef0, set once (guard bit 1 of 0x00902f00) to {1, 1, 0x007bf1c0, 0}). Returns true when the
-// default was set up now
-bool nglGetTargetSampleScale(uint32_t out, uint32_t target) {
-    bool init = false;
-    if (!(title_global<uint8_t>(0x00902F00) & 1)) {
-        title_global<uint32_t>(0x00902F00) |= 1;
-        title_global<float>(0x00902EF0) = g(0x0083EB20);
-        title_global<float>(0x00902EF4) = g(0x0083EB20);
-        title_global<float>(0x00902EF8) = g(0x007BF1C0);
-        title_global<float>(0x00902EFC) = 0.0f;
-        init = true;
-    }
-    const uint32_t from = (at<uint8_t>(target, 0x28) & 4) ? 0x00903C70 : 0x00902EF0;
-    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(out, i) = title_global<uint32_t>(from + i);
-    return init;
-}
 }  // namespace
 
 // nglInitShaderConstantTable: eax, ecx, edx the last three words read
@@ -7505,14 +7830,64 @@ DECOMP_FUNC(00076360) {
 
 // nglGetTargetSampleScale (out, target; cdecl): eax and ecx out, edx the last word copied, xmm0 the default when it
 // was set up now
-DECOMP_FUNC(00073C20) {
-    const uint32_t out = decomp::Arg(ctx, 0);
-    if (decomp::nglGetTargetSampleScale(out, decomp::Arg(ctx, 1))) {
-        for (uint32_t i = 0; i < 4; i++) ctx.xmm[0].u[i] = decomp::title_global<uint32_t>(0x00902EF0 + i * 4);
+namespace decomp::exact {
+// a render target's sample scale (four floats): a multisampled one's (+0x28 bit 4) the one at 0x00903c70, any other
+// the default (0x00902ef0, set once (guard bit 1 of 0x00902f00) to {1, 1, 0x007bf1c0, 0}). Returns true when the
+// default was set up now
+static void nglGetTargetSampleScale(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ebp);  // 00073C20 push ebp
+    c.ebp = c.esp;  // 00073C21 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 00073C23 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0x10u;  // 00073C26 sub esp, 0x10
+    SetLow8(c.ecx, uint32_t(R8(0x902F00u)));  // 00073C29 mov cl, byte ptr [0x00902F00]
+    c.eax = 0x1u;  // 00073C2F mov eax, 0x01
+    if (((c.eax & 0xFF) & (c.ecx & 0xFF)) == 0) {  // 00073C36 jnz 0x00073C7B
+        c.xmm[0] = X86Xmm{};  // 00073C38 xorps xmm0, xmm0
+        c.ecx = R32(0x902F00u);  // 00073C3B mov ecx, [0x00902F00]
+        W32(c.esp + 0xCu, c.xmm[0].u[0]);  // 00073C41 movss [esp+0x0C], xmm0
+        LoadSS(c, 0, R32(0x7BF1C0u));  // 00073C47 movss xmm0, dword ptr [0x007BF1C0]
+        W32(c.esp + 0x8u, c.xmm[0].u[0]);  // 00073C4F movss [esp+0x08], xmm0
+        LoadSS(c, 0, R32(0x83EB20u));  // 00073C55 movss xmm0, dword ptr [0x0083EB20]
+        W32(c.esp + 0x4u, c.xmm[0].u[0]);  // 00073C5D movss [esp+0x04], xmm0
+        W32(c.esp, c.xmm[0].u[0]);  // 00073C63 movss [esp], xmm0
+        { uint32_t ea = (uint32_t)(c.esp); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 00073C68 movaps xmm0, [esp]
+        c.ecx = c.ecx | c.eax;  // 00073C6C or ecx, eax
+        W32(0x902F00u, c.ecx);  // 00073C6E mov [0x00902F00], ecx
+        { uint32_t ea = (uint32_t)(0x902EF0u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 00073C74 movaps [0x00902EF0], xmm0
     }
-    ctx.eax = ctx.ecx = out, ctx.edx = decomp::at<uint32_t>(out, 0xC);
-    decomp::ReturnCdecl(ctx);
+    c.eax = R32(c.ebp + 0xCu);  // 00073C7B mov eax, [ebp+0x0C]
+    SetLow8(c.ecx, uint32_t(R8(c.eax + 0x28u)));  // 00073C7E mov cl, byte ptr [eax+0x28]
+    c.eax = R32(c.ebp + 0x8u);  // 00073C81 mov eax, [ebp+0x08]
+    ua = (c.ecx & 0xFF); ub = 0x4u;
+    c.ecx = c.eax;  // 00073C87 mov ecx, eax
+    if ((ua & ub) != 0) {  // 00073C89 jz 0x00073CB2
+        c.edx = R32(0x903C70u);  // 00073C8B mov edx, [0x00903C70]
+        W32(c.ecx, c.edx);  // 00073C91 mov [ecx], edx
+        c.edx = R32(0x903C74u);  // 00073C93 mov edx, [0x00903C74]
+        W32(c.ecx + 0x4u, c.edx);  // 00073C99 mov [ecx+0x04], edx
+        c.edx = R32(0x903C78u);  // 00073C9C mov edx, [0x00903C78]
+        W32(c.ecx + 0x8u, c.edx);  // 00073CA2 mov [ecx+0x08], edx
+        c.edx = R32(0x903C7Cu);  // 00073CA5 mov edx, [0x00903C7C]
+        W32(c.ecx + 0xCu, c.edx);  // 00073CAB mov [ecx+0x0C], edx
+        c.esp = c.ebp;  // 00073CAE mov esp, ebp
+        c.ebp = Pop(c);  // 00073CB0 pop ebp
+        return Ret(c);  // 00073CB1 ret
+    }
+    c.edx = R32(0x902EF0u);  // 00073CB2 mov edx, [0x00902EF0]
+    W32(c.ecx, c.edx);  // 00073CB8 mov [ecx], edx
+    c.edx = R32(0x902EF4u);  // 00073CBA mov edx, [0x00902EF4]
+    W32(c.ecx + 0x4u, c.edx);  // 00073CC0 mov [ecx+0x04], edx
+    c.edx = R32(0x902EF8u);  // 00073CC3 mov edx, [0x00902EF8]
+    W32(c.ecx + 0x8u, c.edx);  // 00073CC9 mov [ecx+0x08], edx
+    c.edx = R32(0x902EFCu);  // 00073CCC mov edx, [0x00902EFC]
+    W32(c.ecx + 0xCu, c.edx);  // 00073CD2 mov [ecx+0x0C], edx
+    c.esp = c.ebp;  // 00073CD5 mov esp, ebp
+    c.ebp = Pop(c);  // 00073CD7 pop ebp
+    return Ret(c);  // 00073CD8 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00073C20) { decomp::exact::nglGetTargetSampleScale(ctx); }
 
 // ---- from ngl_debug.cpp ----
 // The renderer's debug drawing: a debug triangle's corners filled in, the debug line and triangle queues (growing
@@ -7576,25 +7951,6 @@ constexpr uint32_t kLightSet = 0x00902E44;    // the current light set
 constexpr uint32_t kFrameMemory = 0x009025A8;  // the frame memory's next free byte
 }  // namespace
 
-// nglLightSetAddProjector: a projector (0x30 bytes of frame memory, 16-aligned: +0x24 its flags, +0x28 and +0x2c
-// the two values given) put at the head of the current set's projector list of each group whose bit (24 + group) is
-// set in its flags. eax the projector (0 when frame memory ran out at address 0)
-uint32_t nglLightSetAddProjector(uint32_t a, uint32_t b, uint32_t flags) {
-    const uint32_t p = (title_global<uint32_t>(kFrameMemory) + 0xF) & ~0xFu;
-    title_global<uint32_t>(kFrameMemory) = p + 0x30;
-    if (!p) return 0;
-    at<uint32_t>(p, 0x2C) = b;
-    at<uint32_t>(p, 0x28) = a;
-    at<uint32_t>(p, 0x24) = flags;
-    for (uint32_t k = 0; k < 8; k++) {
-        if (!(flags & (0x1000000u << k))) continue;
-        const uint32_t set = title_global<uint32_t>(kLightSet);
-        at<uint32_t>(p, k * 4) = at<uint32_t>(set, 0x30 + k * 4);
-        at<uint32_t>(title_global<uint32_t>(kLightSet), 0x30 + k * 4) = p;
-    }
-    return p;
-}
-
 namespace {
 
 // the game's packed SSE lanes (four floats)
@@ -7607,10 +7963,86 @@ struct Lanes {
 }  // namespace
 
 // nglLightSetAddProjector (a, b, flags; cdecl): eax the projector
-DECOMP_FUNC(0006F6A0) {
-    ctx.eax = decomp::nglLightSetAddProjector(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// nglLightSetAddProjector: a projector (0x30 bytes of frame memory, 16-aligned: +0x24 its flags, +0x28 and +0x2c
+// the two values given) put at the head of the current set's projector list of each group whose bit (24 + group) is
+// set in its flags. eax the projector (0 when frame memory ran out at address 0)
+static void nglLightSetAddProjector(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.eax = R32(0x9025A8u);  // 0006F6A0 mov eax, [0x009025A8]
+    c.eax = c.eax + 0xFu;  // 0006F6A5 add eax, 0x0F
+    c.eax = c.eax & 0xFFFFFFF0u;  // 0006F6A8 and eax, 0xFFFFFFF0
+    ua = c.eax;
+    c.ecx = c.eax + 0x30u;  // 0006F6AB lea ecx, [eax+0x30]
+    W32(0x9025A8u, c.ecx);  // 0006F6AE mov [0x009025A8], ecx
+    if (ua == 0) goto loc_0006F7B2;  // 0006F6B4 jz 0x0006F7B2
+    c.ecx = R32(c.esp + 0x8u);  // 0006F6BA mov ecx, [esp+0x08]
+    c.edx = R32(c.esp + 0x4u);  // 0006F6BE mov edx, [esp+0x04]
+    W32(c.eax + 0x2Cu, c.ecx);  // 0006F6C2 mov [eax+0x2C], ecx
+    c.ecx = R32(c.esp + 0xCu);  // 0006F6C5 mov ecx, [esp+0x0C]
+    ua = c.ecx; ub = 0x1000000u;
+    W32(c.eax + 0x28u, c.edx);  // 0006F6CF mov [eax+0x28], edx
+    W32(c.eax + 0x24u, c.ecx);  // 0006F6D2 mov [eax+0x24], ecx
+    if ((ua & ub) != 0) {  // 0006F6D5 jz 0x0006F6EB
+        c.edx = R32(0x902E44u);  // 0006F6D7 mov edx, [0x00902E44]
+        c.edx = R32(c.edx + 0x30u);  // 0006F6DD mov edx, [edx+0x30]
+        W32(c.eax, c.edx);  // 0006F6E0 mov [eax], edx
+        c.edx = R32(0x902E44u);  // 0006F6E2 mov edx, [0x00902E44]
+        W32(c.edx + 0x30u, c.eax);  // 0006F6E8 mov [edx+0x30], eax
+    }
+    if ((c.ecx & 0x2000000u) != 0) {  // 0006F6F1 jz 0x0006F708
+        c.edx = R32(0x902E44u);  // 0006F6F3 mov edx, [0x00902E44]
+        c.edx = R32(c.edx + 0x34u);  // 0006F6F9 mov edx, [edx+0x34]
+        W32(c.eax + 0x4u, c.edx);  // 0006F6FC mov [eax+0x04], edx
+        c.edx = R32(0x902E44u);  // 0006F6FF mov edx, [0x00902E44]
+        W32(c.edx + 0x34u, c.eax);  // 0006F705 mov [edx+0x34], eax
+    }
+    if ((c.ecx & 0x4000000u) != 0) {  // 0006F70E jz 0x0006F725
+        c.edx = R32(0x902E44u);  // 0006F710 mov edx, [0x00902E44]
+        c.edx = R32(c.edx + 0x38u);  // 0006F716 mov edx, [edx+0x38]
+        W32(c.eax + 0x8u, c.edx);  // 0006F719 mov [eax+0x08], edx
+        c.edx = R32(0x902E44u);  // 0006F71C mov edx, [0x00902E44]
+        W32(c.edx + 0x38u, c.eax);  // 0006F722 mov [edx+0x38], eax
+    }
+    if ((c.ecx & 0x8000000u) != 0) {  // 0006F72B jz 0x0006F742
+        c.edx = R32(0x902E44u);  // 0006F72D mov edx, [0x00902E44]
+        c.edx = R32(c.edx + 0x3Cu);  // 0006F733 mov edx, [edx+0x3C]
+        W32(c.eax + 0xCu, c.edx);  // 0006F736 mov [eax+0x0C], edx
+        c.edx = R32(0x902E44u);  // 0006F739 mov edx, [0x00902E44]
+        W32(c.edx + 0x3Cu, c.eax);  // 0006F73F mov [edx+0x3C], eax
+    }
+    if ((c.ecx & 0x10000000u) != 0) {  // 0006F748 jz 0x0006F75F
+        c.edx = R32(0x902E44u);  // 0006F74A mov edx, [0x00902E44]
+        c.edx = R32(c.edx + 0x40u);  // 0006F750 mov edx, [edx+0x40]
+        W32(c.eax + 0x10u, c.edx);  // 0006F753 mov [eax+0x10], edx
+        c.edx = R32(0x902E44u);  // 0006F756 mov edx, [0x00902E44]
+        W32(c.edx + 0x40u, c.eax);  // 0006F75C mov [edx+0x40], eax
+    }
+    if ((c.ecx & 0x20000000u) != 0) {  // 0006F765 jz 0x0006F77C
+        c.edx = R32(0x902E44u);  // 0006F767 mov edx, [0x00902E44]
+        c.edx = R32(c.edx + 0x44u);  // 0006F76D mov edx, [edx+0x44]
+        W32(c.eax + 0x14u, c.edx);  // 0006F770 mov [eax+0x14], edx
+        c.edx = R32(0x902E44u);  // 0006F773 mov edx, [0x00902E44]
+        W32(c.edx + 0x44u, c.eax);  // 0006F779 mov [edx+0x44], eax
+    }
+    if ((c.ecx & 0x40000000u) != 0) {  // 0006F782 jz 0x0006F799
+        c.edx = R32(0x902E44u);  // 0006F784 mov edx, [0x00902E44]
+        c.edx = R32(c.edx + 0x48u);  // 0006F78A mov edx, [edx+0x48]
+        W32(c.eax + 0x18u, c.edx);  // 0006F78D mov [eax+0x18], edx
+        c.edx = R32(0x902E44u);  // 0006F790 mov edx, [0x00902E44]
+        W32(c.edx + 0x48u, c.eax);  // 0006F796 mov [edx+0x48], eax
+    }
+    if (int32_t(c.ecx) >= 0) goto loc_0006F7B2;  // 0006F79B jns 0x0006F7B2
+    c.ecx = R32(0x902E44u);  // 0006F79D mov ecx, [0x00902E44]
+    c.edx = R32(c.ecx + 0x4Cu);  // 0006F7A3 mov edx, [ecx+0x4C]
+    W32(c.eax + 0x1Cu, c.edx);  // 0006F7A6 mov [eax+0x1C], edx
+    c.ecx = R32(0x902E44u);  // 0006F7A9 mov ecx, [0x00902E44]
+    W32(c.ecx + 0x4Cu, c.eax);  // 0006F7AF mov [ecx+0x4C], eax
+loc_0006F7B2:
+    return Ret(c);  // 0006F7B2 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0006F6A0) { decomp::exact::nglLightSetAddProjector(ctx); }
 
 // nglSelectMeshLightSet (node; cdecl)
 namespace decomp::exact {
@@ -8660,13 +9092,6 @@ static void nglMatrixViewport(X86Context& c) {
 }  // namespace decomp::exact
 DECOMP_FUNC(0005F1B0) { decomp::exact::nglMatrixViewport(ctx); }
 namespace decomp::exact {
-// st(i) of the x87 stack
-[[maybe_unused]] static inline double& ST(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
-// fstp dword [a]: st0 stored as a float and popped
-[[maybe_unused]] static inline void FstpF(X86Context& c, uint32_t a) {
-    kernel::G<float>(a) = float(ST(c, 0));
-    x87_pop(c);
-}
 // nglMatrixScreenToClip: screen pixels to clip space for the current scene's target: half its size (the back buffer's
 // fixed half size at 0x0083ec64 and 0x0083eed4), the offset at 0x0083eb34 (-1)
 static void nglMatrixScreenToClip(X86Context& c) {
@@ -17818,65 +18243,6 @@ void nglSkipList3_DeletingDtor(X86Context& c) {
     return Ret(c, 0x4);  // 0006A0EC ret 0x04
 }
 
-// nglSetTextureStageState (0006A2B0): sets a texture stage state through the device's fast path by its index
-void nglSetTextureStageState(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    ua = c.eax; ub = 0xCu;
-    Push(c, c.esi);  // 0006A2B3 push esi
-    Push(c, c.edi);  // 0006A2B4 push edi
-    if (int32_t(ua) >= int32_t(ub)) goto loc_0006A2DB;  // 0006A2B5 jnl 0x0006A2DB
-    c.esi = 0x1u;  // 0006A2B7 mov esi, 0x01
-    c.esi = c.esi << (c.ecx & 31);  // 0006A2BC shl esi, cl
-loc_0006A2BE:
-    c.edi = R32(0x3F8320u);  // 0006A2BE mov edi, [0x003F8320]
-    c.edi = c.edi | c.esi;  // 0006A2C4 or edi, esi
-    c.ecx = c.ecx << 5u;  // 0006A2C6 shl ecx, 0x05
-    W32(0x3F8320u, c.edi);  // 0006A2C9 mov [0x003F8320], edi
-    c.ecx = c.ecx + c.eax;  // 0006A2CF add ecx, eax
-    c.edi = Pop(c);  // 0006A2D1 pop edi
-    W32(c.ecx * 4 + 0x3F5C68u, c.edx);  // 0006A2D2 mov [ecx*4+0x3F5C68], edx
-    c.esi = Pop(c);  // 0006A2D9 pop esi
-    return Ret(c);  // 0006A2DA ret
-loc_0006A2DB:
-    if (int32_t(c.eax) < int32_t(0x16u)) {  // 0006A2DE jnl 0x0006A2E9
-        c.esi = R32(c.eax * 4 + 0x8314F8u);  // 0006A2E0 mov esi, [eax*4+0x8314F8]
-        goto loc_0006A2BE;  // 0006A2E7 jmp 0x0006A2BE
-    }
-    if (c.eax == 0x1Cu) {  // 0006A2EC jnz 0x0006A2F8
-        Push(c, c.edx);  // 0006A2EE push edx
-        Push(c, c.ecx);  // 0006A2EF push ecx
-        CallAt(c, 0x003E8A20, 0x0006A2F5);  // 0006A2F0 call 0x003E8A20
-        c.edi = Pop(c);  // 0006A2F5 pop edi
-        c.esi = Pop(c);  // 0006A2F6 pop esi
-        return Ret(c);  // 0006A2F7 ret
-    }
-    if (c.eax == 0x1Du) {  // 0006A2FB jnz 0x0006A307
-        Push(c, c.edx);  // 0006A2FD push edx
-        Push(c, c.ecx);  // 0006A2FE push ecx
-        CallAt(c, 0x003E8BA0, 0x0006A304);  // 0006A2FF call 0x003E8BA0
-        c.edi = Pop(c);  // 0006A304 pop edi
-        c.esi = Pop(c);  // 0006A305 pop esi
-        return Ret(c);  // 0006A306 ret
-    }
-    if (c.eax == 0x1Eu) {  // 0006A30A jnz 0x0006A316
-        Push(c, c.edx);  // 0006A30C push edx
-        Push(c, c.ecx);  // 0006A30D push ecx
-        CallAt(c, 0x003E8BF0, 0x0006A313);  // 0006A30E call 0x003E8BF0
-        c.edi = Pop(c);  // 0006A313 pop edi
-        c.esi = Pop(c);  // 0006A314 pop esi
-        return Ret(c);  // 0006A315 ret
-    }
-    if (int32_t(c.eax) <= int32_t(0x1Bu)) {  // 0006A319 jnle 0x0006A323
-        Push(c, c.edx);  // 0006A31B push edx
-        Push(c, c.eax);  // 0006A31C push eax
-        Push(c, c.ecx);  // 0006A31D push ecx
-        CallAt(c, 0x003E8B30, 0x0006A323);  // 0006A31E call 0x003E8B30
-    }
-    c.edi = Pop(c);  // 0006A323 pop edi
-    c.esi = Pop(c);  // 0006A324 pop esi
-    return Ret(c);  // 0006A325 ret
-}
-
 // nglEmptyStub2 (0006A330): does nothing
 void nglEmptyStub2(X86Context& c) {
     return Ret(c);  // 0006A330 ret
@@ -18907,23 +19273,6 @@ void nglDebugAddLineDepth(X86Context& c) {
     return Ret(c);  // 0006C2AE ret
 }
 
-// nglHashedString_DeletingDtor (0006E900): hashed string destructor, freeing it when asked
-void nglHashedString_DeletingDtor(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    ua = uint32_t(R8(c.esp + 0x4u)); ub = 0x1u;
-    Push(c, c.esi);  // 0006E905 push esi
-    c.esi = c.ecx;  // 0006E906 mov esi, ecx
-    W32(c.esi, 0x832668u);  // 0006E908 mov dword ptr [esi], 0x832668
-    if ((ua & ub) != 0) {  // 0006E90E jz 0x0006E919
-        Push(c, c.esi);  // 0006E910 push esi
-        CallAt(c, 0x00011050, 0x0006E916);  // 0006E911 call 0x00011050
-        c.esp = c.esp + 0x4u;  // 0006E916 add esp, 0x04
-    }
-    c.eax = c.esi;  // 0006E919 mov eax, esi
-    c.esi = Pop(c);  // 0006E91B pop esi
-    return Ret(c, 0x4);  // 0006E91C ret 0x04
-}
-
 // nglSetCurrentScene (0006F570): sets the current scene 0x902E44 and returns the old one
 void nglSetCurrentScene(X86Context& c) {
     c.ecx = R32(c.esp + 0x4u);  // 0006F570 mov ecx, [esp+0x04]
@@ -19287,7 +19636,67 @@ DECOMP_FUNC(0006A060) { decomp::nglSkipList2_DeletingDtor(ctx); }
 DECOMP_FUNC(0006A080) { decomp::nglSkipList2_InsertThunk(ctx); }
 DECOMP_FUNC(0006A090) { decomp::nglSkipList3_NewIterator(ctx); }
 DECOMP_FUNC(0006A0D0) { decomp::nglSkipList3_DeletingDtor(ctx); }
-DECOMP_FUNC(0006A2B0) { decomp::nglSetTextureStageState(ctx); }
+namespace decomp::exact {
+// nglSetTextureStageState (0006A2B0): sets a texture stage state through the device's fast path by its index
+static void nglSetTextureStageState(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    ua = c.eax; ub = 0xCu;
+    Push(c, c.esi);  // 0006A2B3 push esi
+    Push(c, c.edi);  // 0006A2B4 push edi
+    if (int32_t(ua) >= int32_t(ub)) goto loc_0006A2DB;  // 0006A2B5 jnl 0x0006A2DB
+    c.esi = 0x1u;  // 0006A2B7 mov esi, 0x01
+    c.esi = c.esi << (c.ecx & 31);  // 0006A2BC shl esi, cl
+loc_0006A2BE:
+    c.edi = R32(0x3F8320u);  // 0006A2BE mov edi, [0x003F8320]
+    c.edi = c.edi | c.esi;  // 0006A2C4 or edi, esi
+    c.ecx = c.ecx << 5u;  // 0006A2C6 shl ecx, 0x05
+    W32(0x3F8320u, c.edi);  // 0006A2C9 mov [0x003F8320], edi
+    c.ecx = c.ecx + c.eax;  // 0006A2CF add ecx, eax
+    c.edi = Pop(c);  // 0006A2D1 pop edi
+    W32(c.ecx * 4 + 0x3F5C68u, c.edx);  // 0006A2D2 mov [ecx*4+0x3F5C68], edx
+    c.esi = Pop(c);  // 0006A2D9 pop esi
+    return Ret(c);  // 0006A2DA ret
+loc_0006A2DB:
+    if (int32_t(c.eax) < int32_t(0x16u)) {  // 0006A2DE jnl 0x0006A2E9
+        c.esi = R32(c.eax * 4 + 0x8314F8u);  // 0006A2E0 mov esi, [eax*4+0x8314F8]
+        goto loc_0006A2BE;  // 0006A2E7 jmp 0x0006A2BE
+    }
+    if (c.eax == 0x1Cu) {  // 0006A2EC jnz 0x0006A2F8
+        Push(c, c.edx);  // 0006A2EE push edx
+        Push(c, c.ecx);  // 0006A2EF push ecx
+        CallAt(c, 0x003E8A20, 0x0006A2F5);  // 0006A2F0 call 0x003E8A20
+        c.edi = Pop(c);  // 0006A2F5 pop edi
+        c.esi = Pop(c);  // 0006A2F6 pop esi
+        return Ret(c);  // 0006A2F7 ret
+    }
+    if (c.eax == 0x1Du) {  // 0006A2FB jnz 0x0006A307
+        Push(c, c.edx);  // 0006A2FD push edx
+        Push(c, c.ecx);  // 0006A2FE push ecx
+        CallAt(c, 0x003E8BA0, 0x0006A304);  // 0006A2FF call 0x003E8BA0
+        c.edi = Pop(c);  // 0006A304 pop edi
+        c.esi = Pop(c);  // 0006A305 pop esi
+        return Ret(c);  // 0006A306 ret
+    }
+    if (c.eax == 0x1Eu) {  // 0006A30A jnz 0x0006A316
+        Push(c, c.edx);  // 0006A30C push edx
+        Push(c, c.ecx);  // 0006A30D push ecx
+        CallAt(c, 0x003E8BF0, 0x0006A313);  // 0006A30E call 0x003E8BF0
+        c.edi = Pop(c);  // 0006A313 pop edi
+        c.esi = Pop(c);  // 0006A314 pop esi
+        return Ret(c);  // 0006A315 ret
+    }
+    if (int32_t(c.eax) <= int32_t(0x1Bu)) {  // 0006A319 jnle 0x0006A323
+        Push(c, c.edx);  // 0006A31B push edx
+        Push(c, c.eax);  // 0006A31C push eax
+        Push(c, c.ecx);  // 0006A31D push ecx
+        CallAt(c, 0x003E8B30, 0x0006A323);  // 0006A31E call 0x003E8B30
+    }
+    c.edi = Pop(c);  // 0006A323 pop edi
+    c.esi = Pop(c);  // 0006A324 pop esi
+    return Ret(c);  // 0006A325 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0006A2B0) { decomp::exact::nglSetTextureStageState(ctx); }
 DECOMP_FUNC(0006A330) { decomp::nglEmptyStub2(ctx); }
 DECOMP_FUNC(0006A4A0) { decomp::nglTexture_InitHeader(ctx); }
 DECOMP_FUNC(0006A760) { decomp::nglSetTexture(ctx); }
@@ -19309,7 +19718,25 @@ DECOMP_FUNC(0006C050) { decomp::nglDebugLine_SetVertexColor(ctx); }
 DECOMP_FUNC(0006C080) { decomp::nglDebugAddLine(ctx); }
 DECOMP_FUNC(0006C270) { decomp::nglDebugAddLineNoDepth(ctx); }
 DECOMP_FUNC(0006C290) { decomp::nglDebugAddLineDepth(ctx); }
-DECOMP_FUNC(0006E900) { decomp::nglHashedString_DeletingDtor(ctx); }
+namespace decomp::exact {
+// nglHashedString_DeletingDtor (0006E900): hashed string destructor, freeing it when asked
+static void nglHashedString_DeletingDtor(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    ua = uint32_t(R8(c.esp + 0x4u)); ub = 0x1u;
+    Push(c, c.esi);  // 0006E905 push esi
+    c.esi = c.ecx;  // 0006E906 mov esi, ecx
+    W32(c.esi, 0x832668u);  // 0006E908 mov dword ptr [esi], 0x832668
+    if ((ua & ub) != 0) {  // 0006E90E jz 0x0006E919
+        Push(c, c.esi);  // 0006E910 push esi
+        CallAt(c, 0x00011050, 0x0006E916);  // 0006E911 call 0x00011050
+        c.esp = c.esp + 0x4u;  // 0006E916 add esp, 0x04
+    }
+    c.eax = c.esi;  // 0006E919 mov eax, esi
+    c.esi = Pop(c);  // 0006E91B pop esi
+    return Ret(c, 0x4);  // 0006E91C ret 0x04
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0006E900) { decomp::exact::nglHashedString_DeletingDtor(ctx); }
 DECOMP_FUNC(0006F570) { decomp::nglSetCurrentScene(ctx); }
 DECOMP_FUNC(0006FAB0) { decomp::nglSceneSetDefaultLight(ctx); }
 DECOMP_FUNC(0006FB30) { decomp::nglSelectMeshProjectors(ctx); }

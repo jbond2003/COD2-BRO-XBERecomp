@@ -1667,24 +1667,6 @@ void AnimList2_NewIterator(X86Context& c) {
     return Ret(c);  // 00083F3C ret
 }
 
-// AnimList2Iterator_DeletingDtor (00083F40): (flags), this in ecx: the vtable set to 0x7c2d20, the iterator freed
-// (0x939b0) when bit 0 of flags is set; returns this (ret 4)
-void AnimList2Iterator_DeletingDtor(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    ua = uint32_t(R8(c.esp + 0x4u)); ub = 0x1u;
-    Push(c, c.esi);  // 00083F45 push esi
-    c.esi = c.ecx;  // 00083F46 mov esi, ecx
-    W32(c.esi, 0x7C2D20u);  // 00083F48 mov dword ptr [esi], 0x7C2D20
-    if ((ua & ub) != 0) {  // 00083F4E jz 0x00083F59
-        Push(c, c.esi);  // 00083F50 push esi
-        CallAt(c, 0x000939B0, 0x00083F56);  // 00083F51 call 0x000939B0
-        c.esp = c.esp + 0x4u;  // 00083F56 add esp, 0x04
-    }
-    c.eax = c.esi;  // 00083F59 mov eax, esi
-    c.esi = Pop(c);  // 00083F5B pop esi
-    return Ret(c, 0x4);  // 00083F5C ret 0x04
-}
-
 // AnimList3_NewIterator (00084030): this in ecx: an iterator allocated (12 bytes, 0x93950): vtable 0x7c2d58, +4
 // this+4, +8 the first node's value (+4 of this's +0xc), or 0; returns it, or 0
 void AnimList3_NewIterator(X86Context& c) {
@@ -1807,7 +1789,28 @@ DECOMP_FUNC(00082B60) { decomp::NAL_Block32_CopyStrided(ctx); }
 DECOMP_FUNC(00082CC0) { decomp::NAL_Block32_DecodeChannels(ctx); }
 DECOMP_FUNC(00082DC0) { decomp::NAL_Block32_CopyStaticChannels(ctx); }
 DECOMP_FUNC(00083F00) { decomp::AnimList2_NewIterator(ctx); }
-DECOMP_FUNC(00083F40) { decomp::AnimList2Iterator_DeletingDtor(ctx); }
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// AnimList2Iterator_DeletingDtor (00083F40): (flags), this in ecx: the vtable set to 0x7c2d20, the iterator freed
+// (0x939b0) when bit 0 of flags is set; returns this (ret 4)
+static void AnimList2Iterator_DeletingDtor(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    ua = uint32_t(R8(c.esp + 0x4u)); ub = 0x1u;
+    Push(c, c.esi);  // 00083F45 push esi
+    c.esi = c.ecx;  // 00083F46 mov esi, ecx
+    W32(c.esi, 0x7C2D20u);  // 00083F48 mov dword ptr [esi], 0x7C2D20
+    if ((ua & ub) != 0) {  // 00083F4E jz 0x00083F59
+        Push(c, c.esi);  // 00083F50 push esi
+        CallAt(c, 0x000939B0, 0x00083F56);  // 00083F51 call 0x000939B0
+        c.esp = c.esp + 0x4u;  // 00083F56 add esp, 0x04
+    }
+    c.eax = c.esi;  // 00083F59 mov eax, esi
+    c.esi = Pop(c);  // 00083F5B pop esi
+    return Ret(c, 0x4);  // 00083F5C ret 0x04
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00083F40) { decomp::exact::AnimList2Iterator_DeletingDtor(ctx); }
 DECOMP_FUNC(00084030) { decomp::AnimList3_NewIterator(ctx); }
 DECOMP_FUNC(00084070) { decomp::AnimList3Iterator_DeletingDtor(ctx); }
 DECOMP_FUNC(00084150) { decomp::AnimList4_NewIterator(ctx); }

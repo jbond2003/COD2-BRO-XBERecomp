@@ -92,10 +92,33 @@ DECOMP_FUNC(00296D80) {
 }
 
 // the placement in eax
-DECOMP_FUNC(00023A70) {
-    decomp::FXCmd_InitPlacement(ctx.eax);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+static void FXCmd_InitPlacement(X86Context& c) {
+    c.edx = R32(0x82E290u);  // 00023A70 mov edx, [0x0082E290]
+    c.ecx = c.eax;  // 00023A76 mov ecx, eax
+    W32(c.ecx, c.edx);  // 00023A78 mov [ecx], edx
+    c.edx = R32(0x82E294u);  // 00023A7A mov edx, [0x0082E294]
+    W32(c.ecx + 0x4u, c.edx);  // 00023A80 mov [ecx+0x04], edx
+    c.edx = R32(0x82E298u);  // 00023A83 mov edx, [0x0082E298]
+    W32(c.ecx + 0x8u, c.edx);  // 00023A89 mov [ecx+0x08], edx
+    c.edx = R32(0x82E29Cu);  // 00023A8C mov edx, [0x0082E29C]
+    W32(c.ecx + 0xCu, c.edx);  // 00023A92 mov [ecx+0x0C], edx
+    c.edx = R32(0x82E290u);  // 00023A95 mov edx, [0x0082E290]
+    c.ecx = c.eax + 0x10u;  // 00023A9B lea ecx, [eax+0x10]
+    W32(c.ecx, c.edx);  // 00023A9E mov [ecx], edx
+    c.edx = R32(0x82E294u);  // 00023AA0 mov edx, [0x0082E294]
+    W32(c.ecx + 0x4u, c.edx);  // 00023AA6 mov [ecx+0x04], edx
+    c.edx = R32(0x82E298u);  // 00023AA9 mov edx, [0x0082E298]
+    W32(c.ecx + 0x8u, c.edx);  // 00023AAF mov [ecx+0x08], edx
+    c.edx = R32(0x82E29Cu);  // 00023AB2 mov edx, [0x0082E29C]
+    W32(c.ecx + 0xCu, c.edx);  // 00023AB8 mov [ecx+0x0C], edx
+    W32(c.eax + 0x20u, 0xFFFFFFFFu);  // 00023ABB mov dword ptr [eax+0x20], 0xFFFFFFFF
+    return Ret(c);  // 00023AC2 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00023A70) { decomp::exact::FXCmd_InitPlacement(ctx); }
 
 // the record in ecx; the record in eax
 DECOMP_FUNC(00023CF0) {

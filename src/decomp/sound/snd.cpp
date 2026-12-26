@@ -218,20 +218,6 @@ DECOMP_FUNC(002B6D10) { decomp::SoundParams_Init(ctx); }
 // code is rebuilt from the game's own code.
 namespace decomp {
 
-// a sound handle (at eax: index in the low 12 bits, serial above) resolved in the sound table (0x962860, 0x200
-// entries of the sound and its serial); 0 when stale
-uint32_t SoundHandle_Resolve(uint32_t at_handle) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t handle = at<uint32_t>(at_handle, 0);
-    const uint32_t index = handle & 0xFFF;
-    ctx.ecx = index;
-    ctx.edx = handle;
-    if (int32_t(index) >= 0x200) return 0;
-    ctx.edx = handle >> 12;
-    if (handle >> 12 != title_global<uint32_t>(0x00962864 + index * 8)) return 0;
-    return title_global<uint32_t>(0x00962860 + index * 8);
-}
-
 // an effect command of type 2 at an origin (eax: the command, its 16 bytes at +0x20): a local of the origin and the
 // default vector (0x82e290) and the argument (the entity) in an aligned ebp frame, given to 0x2a6ab0. eax and xmm0
 // as that leaves them; stdcall
@@ -256,10 +242,30 @@ uint32_t FXCmd_Type2AtOrigin(uint32_t cmd, uint32_t arg) {
 }  // namespace
 
 // the handle's address in eax; the sound in eax
-DECOMP_FUNC(00013890) {
-    ctx.eax = decomp::SoundHandle_Resolve(ctx.eax);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// a sound handle (at eax: index in the low 12 bits, serial above) resolved in the sound table (0x962860, 0x200
+// entries of the sound and its serial); 0 when stale
+static void SoundHandle_Resolve(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.edx = R32(c.eax);  // 00013890 mov edx, [eax]
+    c.ecx = c.edx;  // 00013892 mov ecx, edx
+    c.ecx = c.ecx & 0xFFFu;  // 00013894 and ecx, 0xFFF
+    c.eax = 0u;  // 0001389A xor eax, eax
+    if (int32_t(c.ecx) >= int32_t(0x200u)) goto loc_000138BB;  // 000138A2 jnl 0x000138BB
+    Push(c, c.esi);  // 000138A4 push esi
+    c.esi = R32(c.ecx * 8 + 0x962864u);  // 000138A5 mov esi, [ecx*8+0x962864]
+    c.edx = c.edx >> 12u;  // 000138AC shr edx, 0x0C
+    ua = c.edx; ub = c.esi;
+    c.esi = Pop(c);  // 000138B1 pop esi
+    if (ua != ub) goto loc_000138BB;  // 000138B2 jnz 0x000138BB
+    c.eax = R32(c.ecx * 8 + 0x962860u);  // 000138B4 mov eax, [ecx*8+0x962860]
+loc_000138BB:
+    return Ret(c);  // 000138BB ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00013890) { decomp::exact::SoundHandle_Resolve(ctx); }
 
 // the command in eax, the entity (ret 4)
 DECOMP_FUNC(002EC280) {
@@ -485,20 +491,6 @@ uint32_t S_SetMasterVolume(uint32_t volume_bits) {
     return Call(0x000C3500, {mode});
 }
 
-// a hardware slot released: its sound (+0xc8) to -1, and its state (+0xc0) 1 back to 0, or any other nonzero state
-// flagged 8 in +0xc1. eax the slot (the index when out of range), cl the state
-uint32_t SndHw_ReleaseSlot(uint32_t index) {
-    if (index >= title_global<uint32_t>(0x008BED00)) return index;
-    const uint32_t s = index * 0xE0 + 0x00911548;
-    const uint8_t state = at<uint8_t>(s, 0xC0);
-    t_ctx->ecx = (t_ctx->ecx & 0xFFFFFF00u) | state;
-    at<uint32_t>(s, 0xC8) = 0xFFFFFFFFu;
-    if (state == 0) return s;
-    if (state == 1) at<uint8_t>(s, 0xC0) = 0;
-    else at<uint8_t>(s, 0xC1) |= 8;
-    return s;
-}
-
 // the channels (eax) that are not paused stopped (S_StopChannel with the channel in edi); eax as the code leaves it
 uint32_t S_StopUnpausedChannels(uint32_t channels) {
     StackDepth pushes(8);  // esi, edi
@@ -589,25 +581,6 @@ uint32_t FX_FindEffectById(uint32_t list, uint32_t id) {
     return 0;
 }
 
-// a sound handle (slot in the low 12 bits, generation above) given back to its manager (esi): when the slot is below
-// 0x200 and its generation (+0x44 + slot*8) matches, its free bit set (+0 bitmap), the generation raised and its
-// entry (+0x40) cleared. eax as the code leaves it
-uint32_t SoundHandle_Free(uint32_t manager, uint32_t handle) {
-    X86Context& ctx = *t_ctx;
-    if (handle == 0) return 0;
-    const uint32_t slot = handle & 0xFFF;
-    ctx.edx = slot;
-    if (int32_t(slot) >= 0x200) return handle;
-    ctx.ecx = at<uint32_t>(manager + slot * 8, 0x44);
-    if (ctx.ecx != handle >> 12) return handle >> 12;
-    ctx.ecx = slot & 0x1F;
-    const uint32_t word = uint32_t(int32_t(slot) >> 5);
-    at<uint32_t>(manager + word * 4, 0) |= 1u << (slot & 0x1F);
-    at<uint32_t>(manager + slot * 8, 0x44) += 1;
-    at<uint32_t>(manager + slot * 8, 0x40) = 0;
-    return word;
-}
-
 // a bank load request's state by handle (its slot (handle >> 16) % 12 of 0x8bd770, 0x20 bytes each): 1 while its
 // state (+4) is not 3, 0 once it is, -1 for a stale handle
 uint32_t SndBank_IsLoading(uint32_t handle) {
@@ -637,23 +610,6 @@ uint32_t SoundMenu_Construct(uint32_t menu, uint32_t owner) {
     at<uint32_t>(menu, 0x40) = 0x32;
     at<uint32_t>(menu, 0x3C) = 0;
     return menu;
-}
-
-// a load request set up: its file (+4, flag 2 when it has a slot), offsets (+0x10, +0x14), no handles (+8, +0xc), the
-// shared 4 KB buffer (0x91f780, +0x18, filled with 0xbf) and its slot (+0x20); its state (+0) 0. eax the fill word
-uint32_t Snd_InitRequest(uint32_t req, uint32_t file, uint32_t a, uint32_t b, uint32_t slot) {
-    at<uint32_t>(req, 0x14) = b;
-    at<uint32_t>(req, 0x10) = a;
-    at<uint32_t>(req, 8) = 0xFFFFFFFFu;
-    at<uint32_t>(req, 0xC) = 0xFFFFFFFFu;
-    at<uint32_t>(req, 0x18) = 0x0091F780;
-    at<uint32_t>(req, 4) = file;
-    at<uint32_t>(req, 0x20) = slot;
-    if (slot != 0xFFFFFFFFu) at<uint32_t>(req, 4) = file | 2;
-    for (uint32_t i = 0; i < 0x400; i++) title_global<uint32_t>(0x0091F780 + i * 4) = 0xBFBFBFBFu;
-    t_ctx->ecx = 0;
-    at<uint32_t>(req, 0) = 0;
-    return 0xBFBFBFBFu;
 }
 
 // a sound format's (eax) channel count: the bits set in its channel mask (+6), 1 for no mask, 0 for no format
@@ -1203,75 +1159,6 @@ uint32_t S_StopCrossfadeChannels(uint32_t pair) {
     StackDepth pushes(8);  // esi, edi
     StopHandleIfLive(at<uint32_t>(pair, 0), 0, pair);
     return StopHandleIfLive(at<uint32_t>(pair, 4), 1, pair);
-}
-
-// an angle from x (xmm0) and y (xmm1) by the ratio of the smaller to the larger, in eighths of a turn scaled by
-// 0x83eea0 (0 for the origin); xmm0 the angle, ah the flags of the last zero test (lahf)
-void Snd_ApproxAngle2D() {
-    X86Context& ctx = *t_ctx;
-    const float x = ctx.xmm[0].f[0];
-    const float y = ctx.xmm[1].f[0];
-    const float k = g(0x0083EEA0);
-    // lahf after ucomiss against 0: ah = ZF << 6 | PF << 2 | 2 | CF
-    auto lahf = [&](float a) {
-        const uint32_t ah = a != a ? 0x47 : a < 0.0f ? 0x03 : a == 0.0f ? 0x42 : 0x02;
-        ctx.eax = (ctx.eax & 0xFFFF00FFu) | ah << 8;
-    };
-    auto set = [&](float v) { ctx.xmm[0].f[0] = v; };
-    auto setz = [&](float v) {
-        ctx.xmm[0].f[0] = v;
-        ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
-    };
-    auto zero = [&]() {
-        float v = 0.0f * k;
-        setz(v);
-    };
-    auto ydivx_from = [&](uint32_t c) {  // (c - y / x) * k
-        float t = y / x;
-        float v = g(c) - t;
-        v = v * k;
-        setz(v);
-    };
-    auto xdivy = [&]() {  // (x / y) * k
-        float v = x / y;
-        v = v * k;
-        set(v);
-    };
-    auto xdivy_plus = [&](float sign) {  // (x / y +- 0x7bd0c8) * k
-        float v = x / y;
-        v = sign > 0 ? v + g(0x007BD0C8) : v - g(0x007BD0C8);
-        v = v * k;
-        set(v);
-    };
-    lahf(y);
-    if (y == 0.0f) {
-        lahf(x);
-        if (x == 0.0f) return zero();
-    }
-    if (x > 0.0f) {
-        if (y > 0.0f) {
-            if (y > x) return xdivy();
-            return ydivx_from(0x0083EBA8);
-        }
-        const float t = 0.0f - y;
-        if (x > t) return ydivx_from(0x0083EBA8);
-        return xdivy_plus(1);
-    }
-    if (0.0f > y) {
-        const float t3 = 0.0f - y;
-        const float t2 = 0.0f - x;
-        if (t3 > t2) return xdivy_plus(-1);
-        return ydivx_from(0x0083EC5C);
-    }
-    const float t3 = 0.0f - x;
-    if (t3 > y) {
-        lahf(x);
-        if (!(x == 0.0f)) return ydivx_from(0x0083EC5C);
-        return zero();
-    }
-    lahf(y);
-    if (y == 0.0f) return zero();
-    return xdivy();
 }
 
 // a free channel (its voice +0 -1) of the 0x200 at `channels` (ecx) given a new sound handle (+0x24, from the pool at
@@ -2186,16 +2073,24 @@ DECOMP_FUNC(000C8310) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(000C8450) {
-    ctx.eax = decomp::SndVoice_GetCount();
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void SndVoice_GetCount(X86Context& c) {
+    c.eax = R32(0x8BED00u);  // 000C8450 mov eax, [0x008BED00]
+    return Ret(c);  // 000C8455 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000C8450) { decomp::exact::SndVoice_GetCount(ctx); }
 
 // cdecl: the index
-DECOMP_FUNC(000C8470) {
-    ctx.eax = decomp::SndVoice_Get(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void SndVoice_Get(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 000C8470 mov eax, [esp+0x04]
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0xE0u));  // 000C8474 imul eax, eax, 0xE0
+    c.eax = c.eax + 0x911548u;  // 000C847A add eax, 0x911548
+    return Ret(c);  // 000C847F ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000C8470) { decomp::exact::SndVoice_Get(ctx); }
 
 DECOMP_FUNC(000C34F0) {
     ctx.eax = decomp::Snd_GetSpeakerMode();
@@ -2377,10 +2272,29 @@ DECOMP_FUNC(000C6490) {
 }
 
 // cdecl: the slot index
-DECOMP_FUNC(000C8580) {
-    ctx.eax = decomp::SndHw_ReleaseSlot(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// a hardware slot released: its sound (+0xc8) to -1, and its state (+0xc0) 1 back to 0, or any other nonzero state
+// flagged 8 in +0xc1. eax the slot (the index when out of range), cl the state
+static void SndHw_ReleaseSlot(X86Context& c) {
+    uint32_t ua = 0;
+    c.eax = R32(c.esp + 0x4u);  // 000C8580 mov eax, [esp+0x04]
+    if (c.eax >= R32(0x8BED00u)) goto loc_000C85BF;  // 000C858A jnb 0x000C85BF
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0xE0u));  // 000C858C imul eax, eax, 0xE0
+    c.eax = c.eax + 0x911548u;  // 000C8592 add eax, 0x911548
+    SetLow8(c.ecx, uint32_t(R8(c.eax + 0xC0u)));  // 000C8597 mov cl, byte ptr [eax+0xC0]
+    ua = (c.ecx & 0xFF);
+    W32(c.eax + 0xC8u, 0xFFFFFFFFu);  // 000C859F mov dword ptr [eax+0xC8], 0xFFFFFFFF
+    if (ua == 0) goto loc_000C85BF;  // 000C85A9 jz 0x000C85BF
+    if ((c.ecx & 0xFF) == 0x1u) {  // 000C85AE jnz 0x000C85B8
+        W8(c.eax + 0xC0u, uint8_t(0x0u));  // 000C85B0 mov byte ptr [eax+0xC0], 0x00
+        return Ret(c);  // 000C85B7 ret
+    }
+    W8(c.eax + 0xC1u, uint8_t(uint32_t(R8(c.eax + 0xC1u)) | 0x8u));  // 000C85B8 or byte ptr [eax+0xC1], 0x08
+loc_000C85BF:
+    return Ret(c);  // 000C85BF ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000C8580) { decomp::exact::SndHw_ReleaseSlot(ctx); }
 
 // the channels in eax
 DECOMP_FUNC(002C8D30) {
@@ -2425,10 +2339,35 @@ DECOMP_FUNC(00296A80) {
 }
 
 // the manager in esi, the handle on the stack (ret 4)
-DECOMP_FUNC(0001EEE0) {
-    ctx.eax = decomp::SoundHandle_Free(ctx.esi, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+// a sound handle (slot in the low 12 bits, generation above) given back to its manager (esi): when the slot is below
+// 0x200 and its generation (+0x44 + slot*8) matches, its free bit set (+0 bitmap), the generation raised and its
+// entry (+0x40) cleared. eax as the code leaves it
+static void SoundHandle_Free(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 0001EEE0 mov eax, [esp+0x04]
+    if (c.eax == 0) goto loc_0001EF25;  // 0001EEE6 jz 0x0001EF25
+    c.edx = c.eax;  // 0001EEE8 mov edx, eax
+    c.edx = c.edx & 0xFFFu;  // 0001EEEA and edx, 0xFFF
+    if (int32_t(c.edx) >= int32_t(0x200u)) goto loc_0001EF25;  // 0001EEF6 jnl 0x0001EF25
+    c.ecx = R32(c.esi + c.edx * 8 + 0x44u);  // 0001EEF8 mov ecx, [esi+edx*8+0x44]
+    c.eax = c.eax >> 12u;  // 0001EEFC shr eax, 0x0C
+    if (c.ecx != c.eax) goto loc_0001EF25;  // 0001EF01 jnz 0x0001EF25
+    Push(c, c.edi);  // 0001EF03 push edi
+    c.ecx = c.edx;  // 0001EF04 mov ecx, edx
+    c.ecx = c.ecx & 0x1Fu;  // 0001EF06 and ecx, 0x1F
+    c.edi = 0x1u;  // 0001EF09 mov edi, 0x01
+    c.edi = c.edi << (c.ecx & 31);  // 0001EF0E shl edi, cl
+    c.eax = c.edx;  // 0001EF10 mov eax, edx
+    c.eax = uint32_t(int32_t(c.eax) >> 5u);  // 0001EF12 sar eax, 0x05
+    W32(c.esi + c.eax * 4, R32(c.esi + c.eax * 4) | c.edi);  // 0001EF15 or [esi+eax*4], edi
+    W32(c.esi + c.edx * 8 + 0x44u, R32(c.esi + c.edx * 8 + 0x44u) + 1u);  // 0001EF18 inc [esi+edx*8+0x44]
+    W32(c.esi + c.edx * 8 + 0x40u, 0x0u);  // 0001EF1C mov dword ptr [esi+edx*8+0x40], 0x00
+    c.edi = Pop(c);  // 0001EF24 pop edi
+loc_0001EF25:
+    return Ret(c, 0x4);  // 0001EF25 ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0001EEE0) { decomp::exact::SoundHandle_Free(ctx); }
 
 // cdecl: the request handle
 DECOMP_FUNC(000C5C20) {
@@ -2443,11 +2382,39 @@ DECOMP_FUNC(00330F80) {
 }
 
 // cdecl: the request, its file, two offsets, its slot
-DECOMP_FUNC(000C8D80) {
-    ctx.eax = decomp::Snd_InitRequest(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3),
-                                      decomp::Arg(ctx, 4));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// a load request set up: its file (+4, flag 2 when it has a slot), offsets (+0x10, +0x14), no handles (+8, +0xc), the
+// shared 4 KB buffer (0x91f780, +0x18, filled with 0xbf) and its slot (+0x20); its state (+0) 0. eax the fill word
+static void Snd_InitRequest(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.edx = R32(c.esp + 0x4u);  // 000C8D80 mov edx, [esp+0x04]
+    c.ecx = R32(c.esp + 0x10u);  // 000C8D84 mov ecx, [esp+0x10]
+    c.eax = R32(c.esp + 0xCu);  // 000C8D88 mov eax, [esp+0x0C]
+    W32(c.edx + 0x14u, c.ecx);  // 000C8D8C mov [edx+0x14], ecx
+    c.ecx = R32(c.esp + 0x14u);  // 000C8D8F mov ecx, [esp+0x14]
+    ua = c.ecx; ub = 0xFFFFFFFFu;
+    Push(c, c.edi);  // 000C8D96 push edi
+    W32(c.edx + 0x10u, c.eax);  // 000C8D97 mov [edx+0x10], eax
+    c.eax = R32(c.esp + 0xCu);  // 000C8D9A mov eax, [esp+0x0C]
+    c.edi = 0x91F780u;  // 000C8D9E mov edi, 0x91F780
+    W32(c.edx + 0x8u, 0xFFFFFFFFu);  // 000C8DA3 mov dword ptr [edx+0x08], 0xFFFFFFFF
+    W32(c.edx + 0xCu, 0xFFFFFFFFu);  // 000C8DAA mov dword ptr [edx+0x0C], 0xFFFFFFFF
+    W32(c.edx + 0x18u, c.edi);  // 000C8DB1 mov [edx+0x18], edi
+    W32(c.edx + 0x4u, c.eax);  // 000C8DB4 mov [edx+0x04], eax
+    W32(c.edx + 0x20u, c.ecx);  // 000C8DB7 mov [edx+0x20], ecx
+    if (ua != ub) {  // 000C8DBA jz 0x000C8DC2
+        c.eax = c.eax | 0x2u;  // 000C8DBC or eax, 0x02
+        W32(c.edx + 0x4u, c.eax);  // 000C8DBF mov [edx+0x04], eax
+    }
+    c.ecx = 0x400u;  // 000C8DC2 mov ecx, 0x400
+    c.eax = 0xBFBFBFBFu;  // 000C8DC7 mov eax, 0xBFBFBFBF
+    x86_rep_stos(c, kernel::g_base, 4);  // 000C8DCC rep stosd
+    W32(c.edx, 0x0u);  // 000C8DCE mov dword ptr [edx], 0x00
+    c.edi = Pop(c);  // 000C8DD4 pop edi
+    return Ret(c);  // 000C8DD5 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000C8D80) { decomp::exact::Snd_InitRequest(ctx); }
 
 // the format in eax
 DECOMP_FUNC(000C6710) {
@@ -2529,10 +2496,39 @@ DECOMP_FUNC(00012A10) {
 }
 
 // the alignment in ecx; cdecl: the size
-DECOMP_FUNC(000C3550) {
-    ctx.eax = decomp::SndArena_Alloc(ctx.ecx, decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void SndArena_Alloc(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.esi);  // 000C3550 push esi
+    c.esi = R32(0x90A894u);  // 000C3551 mov esi, [0x0090A894]
+    Push(c, c.edi);  // 000C3557 push edi
+    c.edi = R32(0x90A890u);  // 000C3558 mov edi, [0x0090A890]
+    c.edx = 0u;  // 000C355E xor edx, edx
+    c.eax = c.esi + c.edi * 1;  // 000C3560 lea eax, [esi+edi*1]
+    c.eax = c.eax + c.ecx * 1 - 0x1u;  // 000C3563 lea eax, [eax+ecx*1-0x01]
+    { uint64_t n = ((uint64_t)c.edx << 32) | c.eax; uint32_t d = (uint32_t)c.ecx; if (!d) x86_trap(c, 0xC3567, "divide error"); uint64_t q = n / d; if (q > 0xFFFFFFFFull) x86_trap(c, 0xC3567, "divide error"); c.eax = (uint32_t)q; c.edx = (uint32_t)(n % d); }  // 000C3567 div ecx
+    c.edx = R32(c.esp + 0xCu);  // 000C3569 mov edx, [esp+0x0C]
+    c.edx = c.edx + c.ecx;  // 000C356D add edx, ecx
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(c.ecx));  // 000C356F imul eax, ecx
+    ua = c.edi;
+    c.ecx = c.esi + c.edx * 1 - 0x1u;  // 000C3574 lea ecx, [esi+edx*1-0x01]
+    W32(0x90A894u, c.ecx);  // 000C3578 mov [0x0090A894], ecx
+    if (ua != 0) {  // 000C357E jz 0x000C3591
+        c.ecx = (R32(0x90A898u) < c.ecx) ? 0xFFFFFFFFu : 0u;  // 000C3586 sbb ecx, ecx
+        c.ecx = ~c.ecx;  // 000C3588 not ecx
+        c.ecx = c.ecx & c.eax;  // 000C358A and ecx, eax
+        c.edi = Pop(c);  // 000C358C pop edi
+        c.eax = c.ecx;  // 000C358D mov eax, ecx
+        c.esi = Pop(c);  // 000C358F pop esi
+        return Ret(c);  // 000C3590 ret
+    }
+    c.edi = Pop(c);  // 000C3591 pop edi
+    c.eax = 0x1u;  // 000C3592 mov eax, 0x01
+    c.esi = Pop(c);  // 000C3597 pop esi
+    return Ret(c);  // 000C3598 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000C3550) { decomp::exact::SndArena_Alloc(ctx); }
 
 // cdecl: the voice handle
 namespace decomp::exact {
@@ -2942,10 +2938,83 @@ DECOMP_FUNC(002CE6A0) {
 }
 
 // x in xmm0, y in xmm1; the angle in xmm0
-DECOMP_FUNC(000C8090) {
-    decomp::Snd_ApproxAngle2D();
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// lahf after ucomiss a, b (or fucomip with st0 a, st(i) b): ah from the compare's flags (zf 0x40, pf 4, cf 1;
+// bit 1 is always set, sf and af clear)
+[[maybe_unused]] static inline uint32_t LahfOf(double a, double b) {
+    const bool un = a != a || b != b;
+    return ((un || a == b) ? 0x40u : 0u) | (un ? 0x4u : 0u) | 0x2u | ((un || a < b) ? 0x1u : 0u);
 }
+// the parity flag: set when the low byte of a result has an even number of bits set
+[[maybe_unused]] static inline bool EvenParity(uint32_t v) {
+    v &= 0xFF;
+    v ^= v >> 4;
+    v ^= v >> 2;
+    v ^= v >> 1;
+    return !(v & 1);
+}
+// an angle from x (xmm0) and y (xmm1) by the ratio of the smaller to the larger, in eighths of a turn scaled by
+// 0x83eea0 (0 for the origin); xmm0 the angle, ah the flags of the last zero test (lahf)
+static void Snd_ApproxAngle2D(X86Context& c) {
+    float fa = 0, fb = 0;
+    c.xmm[2] = X86Xmm{};  // 000C8090 xorps xmm2, xmm2
+    SetHigh8(c.eax, LahfOf(c.xmm[1].f[0], c.xmm[2].f[0]));  // 000C8096 lahf
+    if (!EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) {  // 000C809A jp 0x000C80A9
+        SetHigh8(c.eax, LahfOf(c.xmm[0].f[0], c.xmm[2].f[0]));  // 000C809F lahf
+        if (!EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_000C8148;  // 000C80A3 jnp 0x000C8148
+    }
+    if (!(c.xmm[0].f[0] > c.xmm[2].f[0])) goto loc_000C80F3;  // 000C80AC jbe 0x000C80F3
+    if (!(c.xmm[1].f[0] > c.xmm[2].f[0])) goto loc_000C80D5;  // 000C80B1 jbe 0x000C80D5
+    if (c.xmm[1].f[0] > c.xmm[0].f[0]) goto loc_000C815D;  // 000C80B6 jnbe 0x000C815D
+loc_000C80BC:
+    c.xmm[1].f[0] = c.xmm[1].f[0] / c.xmm[0].f[0];  // 000C80BC divss xmm1, xmm0
+    LoadSS(c, 0, R32(0x83EBA8u));  // 000C80C0 movss xmm0, dword ptr [0x0083EBA8]
+    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[1].f[0];  // 000C80C8 subss xmm0, xmm1
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EEA0u);  // 000C80CC mulss xmm0, [0x0083EEA0]
+    return Ret(c);  // 000C80D4 ret
+loc_000C80D5:
+    c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[1].f[0];  // 000C80D5 subss xmm2, xmm1
+    if (c.xmm[0].f[0] > c.xmm[2].f[0]) goto loc_000C80BC;  // 000C80DC jnbe 0x000C80BC
+    c.xmm[0].f[0] = c.xmm[0].f[0] / c.xmm[1].f[0];  // 000C80DE divss xmm0, xmm1
+    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x7BD0C8u);  // 000C80E2 addss xmm0, [0x007BD0C8]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EEA0u);  // 000C80EA mulss xmm0, [0x0083EEA0]
+    return Ret(c);  // 000C80F2 ret
+loc_000C80F3:
+    fa = c.xmm[2].f[0]; fb = c.xmm[1].f[0];
+    c.xmm[3] = c.xmm[2];  // 000C80F6 movaps xmm3, xmm2
+    if (!(fa > fb)) goto loc_000C8136;  // 000C80F9 jbe 0x000C8136
+    c.xmm[3].f[0] = c.xmm[3].f[0] - c.xmm[1].f[0];  // 000C80FB subss xmm3, xmm1
+    c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[0].f[0];  // 000C80FF subss xmm2, xmm0
+    if (!(c.xmm[3].f[0] > c.xmm[2].f[0])) goto loc_000C811D;  // 000C8106 jbe 0x000C811D
+    c.xmm[0].f[0] = c.xmm[0].f[0] / c.xmm[1].f[0];  // 000C8108 divss xmm0, xmm1
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(0x7BD0C8u);  // 000C810C subss xmm0, [0x007BD0C8]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EEA0u);  // 000C8114 mulss xmm0, [0x0083EEA0]
+    return Ret(c);  // 000C811C ret
+loc_000C811D:
+    c.xmm[1].f[0] = c.xmm[1].f[0] / c.xmm[0].f[0];  // 000C811D divss xmm1, xmm0
+    LoadSS(c, 0, R32(0x83EC5Cu));  // 000C8121 movss xmm0, dword ptr [0x0083EC5C]
+    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[1].f[0];  // 000C8129 subss xmm0, xmm1
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EEA0u);  // 000C812D mulss xmm0, [0x0083EEA0]
+    return Ret(c);  // 000C8135 ret
+loc_000C8136:
+    c.xmm[3].f[0] = c.xmm[3].f[0] - c.xmm[0].f[0];  // 000C8136 subss xmm3, xmm0
+    if (!(c.xmm[3].f[0] > c.xmm[1].f[0])) goto loc_000C8154;  // 000C813D jbe 0x000C8154
+    SetHigh8(c.eax, LahfOf(c.xmm[0].f[0], c.xmm[2].f[0]));  // 000C8142 lahf
+    if (EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_000C811D;  // 000C8146 jp 0x000C811D
+loc_000C8148:
+    c.xmm[0] = c.xmm[2];  // 000C8148 movaps xmm0, xmm2
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EEA0u);  // 000C814B mulss xmm0, [0x0083EEA0]
+    return Ret(c);  // 000C8153 ret
+loc_000C8154:
+    SetHigh8(c.eax, LahfOf(c.xmm[1].f[0], c.xmm[2].f[0]));  // 000C8157 lahf
+    if (!EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_000C8148;  // 000C815B jnp 0x000C8148
+loc_000C815D:
+    c.xmm[0].f[0] = c.xmm[0].f[0] / c.xmm[1].f[0];  // 000C815D divss xmm0, xmm1
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EEA0u);  // 000C8161 mulss xmm0, [0x0083EEA0]
+    return Ret(c);  // 000C8169 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(000C8090) { decomp::exact::Snd_ApproxAngle2D(ctx); }
 
 // the channels in ecx
 DECOMP_FUNC(002BD3B0) {
@@ -3930,10 +3999,12 @@ DECOMP_FUNC(0031E3B0) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(000C7010) {
-    decomp::SndArena_EmptyStub();
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void SndArena_EmptyStub(X86Context& c) {
+    return Ret(c);  // 000C7010 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000C7010) { decomp::exact::SndArena_EmptyStub(ctx); }
 
 DECOMP_FUNC(000C72F0) {
     decomp::SndSys_EmptyStub();

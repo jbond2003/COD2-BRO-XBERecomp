@@ -95,111 +95,89 @@ DECOMP_FUNC(0001DB80) {
 namespace decomp {
 namespace {
 
-uint32_t Raw(uint32_t fn, std::initializer_list<uint32_t> args, uint32_t ret) {
-    X86Context& c = *t_ctx;
-    const uint32_t esp = c.esp;
-    for (const uint32_t* p = args.end(); p != args.begin();) {
-        c.esp -= 4;
-        kernel::W32(c.esp, *--p);
-    }
-    c.esp -= 4;
-    kernel::W32(c.esp, ret);
-    {
-        X86GuestFp guest_fp(c);
-        x86_icall(c, kernel::g_base, fn);
-    }
-    c.esp = esp;
-    return c.eax;
-}
-
-uint32_t R32_core_regs(uint32_t a) { return kernel::R32(a); }
-void W32_core_regs(uint32_t a, uint32_t v) { kernel::W32(a, v); }
-uint32_t Sar(uint32_t v, int n) { return uint32_t(int32_t(v) >> n); }
-
+}  // namespace
+}  // namespace
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
 // NAL_CodNote_SkipBlock (decoder, _, _, _, channel table; ret 0x14): as the decode, a channel's index read through the
 // table entry test the game makes (both ways give the same index)
-void NAL_CodNote_SkipBlock(X86Context& c) {
-    const uint32_t esp0 = c.esp;
-    W32_core_regs(esp0 - 4, c.ebx);
-    W32_core_regs(esp0 - 8, c.esi);
-    c.esi = R32_core_regs(esp0 + 4);
-    c.ebx = R32_core_regs(c.esi + 0x0C);
-    c.eax = R32_core_regs(c.ebx);
-    c.eax += 3;
-    c.eax &= 0xFFFFFFFCu;
-    W32_core_regs(c.ebx, c.eax);
-    c.eax = R32_core_regs(c.esi + 4);
-    c.ecx = R32_core_regs(c.eax + 0x28);
-    W32_core_regs(esp0 - 0x0C, c.edi);
-    c.edi = 0;
-    if (int32_t(c.ecx) > 0) {
-        W32_core_regs(esp0 - 0x10, c.ebp);
-        do {
-            c.ecx = R32_core_regs(c.eax + 0x24);
-            c.edx = R32_core_regs(esp0 + 0x14);
-            c.ecx += c.edi;
-            const bool neg = int32_t(R32_core_regs(c.edx + c.ecx * 4)) < 0;
-            c.ebp = 1;
-            if (!neg) {
-                c.eax = R32_core_regs(c.esi + 4);
-                c.ecx = R32_core_regs(c.eax + 0x24);
-                c.ecx += c.edi;
-            }
-            c.eax = c.ecx;
-            c.edx = int32_t(c.eax) < 0 ? 0xFFFFFFFFu : 0;
-            c.edx &= 0x1F;
-            c.eax += c.edx;
-            c.edx = R32_core_regs(c.esi);
-            c.edx = R32_core_regs(c.edx + 0x54);
-            c.ecx &= 0x1F;
-            c.ebp <<= c.ecx;
-            c.eax = Sar(c.eax, 5);
-            if (R32_core_regs(c.edx + c.eax * 4) & c.ebp) {
-                c.eax = R32_core_regs(c.ebx);
-                c.ecx = R32_core_regs(c.eax);
-                c.ecx += c.eax;
-                W32_core_regs(c.ebx, c.ecx);
-            }
-            c.eax = R32_core_regs(c.esi + 4);
-            c.ecx = R32_core_regs(c.eax + 0x28);
-            c.edi++;
-        } while (int32_t(c.edi) < int32_t(c.ecx));
-        c.ebp = R32_core_regs(esp0 - 0x10);
+static void NAL_CodNote_SkipBlock(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ebx);  // 00022B20 push ebx
+    Push(c, c.esi);  // 00022B21 push esi
+    c.esi = R32(c.esp + 0xCu);  // 00022B22 mov esi, [esp+0x0C]
+    c.ebx = R32(c.esi + 0xCu);  // 00022B26 mov ebx, [esi+0x0C]
+    c.eax = R32(c.ebx);  // 00022B29 mov eax, [ebx]
+    c.eax = c.eax + 0x3u;  // 00022B2B add eax, 0x03
+    c.eax = c.eax & 0xFFFFFFFCu;  // 00022B2E and eax, 0xFFFFFFFC
+    W32(c.ebx, c.eax);  // 00022B31 mov [ebx], eax
+    c.eax = R32(c.esi + 0x4u);  // 00022B33 mov eax, [esi+0x04]
+    c.ecx = R32(c.eax + 0x28u);  // 00022B36 mov ecx, [eax+0x28]
+    Push(c, c.edi);  // 00022B39 push edi
+    c.edi = 0u;  // 00022B3A xor edi, edi
+    if (int32_t(c.ecx) <= 0) goto loc_00022B8B;  // 00022B3E jle 0x00022B8B
+    Push(c, c.ebp);  // 00022B40 push ebp
+loc_00022B41:
+    c.ecx = R32(c.eax + 0x24u);  // 00022B41 mov ecx, [eax+0x24]
+    c.edx = R32(c.esp + 0x24u);  // 00022B44 mov edx, [esp+0x24]
+    c.ecx = c.ecx + c.edi;  // 00022B48 add ecx, edi
+    ua = R32(c.edx + c.ecx * 4); ub = 0x0u;
+    c.ebp = 0x1u;  // 00022B4E mov ebp, 0x01
+    if (int32_t(ua) >= int32_t(ub)) {  // 00022B53 jl 0x00022B5D
+        c.eax = R32(c.esi + 0x4u);  // 00022B55 mov eax, [esi+0x04]
+        c.ecx = R32(c.eax + 0x24u);  // 00022B58 mov ecx, [eax+0x24]
+        c.ecx = c.ecx + c.edi;  // 00022B5B add ecx, edi
     }
-    c.edi = R32_core_regs(esp0 - 0x0C);
-    c.esi = R32_core_regs(esp0 - 8);
-    c.ebx = R32_core_regs(esp0 - 4);
-    c.esp = esp0;
+    c.eax = c.ecx;  // 00022B5D mov eax, ecx
+    c.edx = int32_t(c.eax) < 0 ? 0xFFFFFFFFu : 0u;  // 00022B5F cdq
+    c.edx = c.edx & 0x1Fu;  // 00022B60 and edx, 0x1F
+    c.eax = c.eax + c.edx;  // 00022B63 add eax, edx
+    c.edx = R32(c.esi);  // 00022B65 mov edx, [esi]
+    c.edx = R32(c.edx + 0x54u);  // 00022B67 mov edx, [edx+0x54]
+    c.ecx = c.ecx & 0x1Fu;  // 00022B6A and ecx, 0x1F
+    c.ebp = c.ebp << (c.ecx & 31);  // 00022B6D shl ebp, cl
+    c.eax = uint32_t(int32_t(c.eax) >> 5u);  // 00022B6F sar eax, 0x05
+    if ((R32(c.edx + c.eax * 4) & c.ebp) != 0) {  // 00022B75 jz 0x00022B7F
+        c.eax = R32(c.ebx);  // 00022B77 mov eax, [ebx]
+        c.ecx = R32(c.eax);  // 00022B79 mov ecx, [eax]
+        c.ecx = c.ecx + c.eax;  // 00022B7B add ecx, eax
+        W32(c.ebx, c.ecx);  // 00022B7D mov [ebx], ecx
+    }
+    c.eax = R32(c.esi + 0x4u);  // 00022B7F mov eax, [esi+0x04]
+    c.ecx = R32(c.eax + 0x28u);  // 00022B82 mov ecx, [eax+0x28]
+    c.edi = c.edi + 1u;  // 00022B85 inc edi
+    if (int32_t(c.edi) < int32_t(c.ecx)) goto loc_00022B41;  // 00022B88 jl 0x00022B41
+    c.ebp = Pop(c);  // 00022B8A pop ebp
+loc_00022B8B:
+    c.edi = Pop(c);  // 00022B8B pop edi
+    c.esi = Pop(c);  // 00022B8C pop esi
+    c.ebx = Pop(c);  // 00022B8D pop ebx
+    return Ret(c, 0x14);  // 00022B8E ret 0x14
 }
-
+}  // namespace decomp::exact
+DECOMP_FUNC(00022B20) { decomp::exact::NAL_CodNote_SkipBlock(ctx); }
+namespace decomp::exact {
 // SlotTable_Release (ecx the table, the slot; ret 4): the object in the slot (+4 on) released through its own
 // virtual (+8) and the slot cleared
-void SlotTable_Release(X86Context& c) {
-    const uint32_t esp0 = c.esp;
-    const uint32_t esi0 = c.esi, edi0 = c.edi;
-    W32_core_regs(esp0 - 4, c.esi);
-    W32_core_regs(esp0 - 8, c.edi);
-    c.esp = esp0 - 8;
-    c.edi = R32_core_regs(esp0 + 4);
-    c.esi = c.ecx;
-    c.eax = R32_core_regs(c.esi + c.edi * 4 + 4);
-    if (c.eax != 0) {
-        c.edx = R32_core_regs(c.esi);
-        Raw(R32_core_regs(c.edx + 8), {c.eax}, 0x00025216);
-        W32_core_regs(c.esi + c.edi * 4 + 4, 0);
+static void SlotTable_Release(X86Context& c) {
+    Push(c, c.esi);  // 00025200 push esi
+    Push(c, c.edi);  // 00025201 push edi
+    c.edi = R32(c.esp + 0xCu);  // 00025202 mov edi, [esp+0x0C]
+    c.esi = c.ecx;  // 00025206 mov esi, ecx
+    c.eax = R32(c.esi + c.edi * 4 + 0x4u);  // 00025208 mov eax, [esi+edi*4+0x04]
+    if (c.eax != 0) {  // 0002520E jz 0x0002521E
+        c.edx = R32(c.esi);  // 00025210 mov edx, [esi]
+        Push(c, c.eax);  // 00025212 push eax
+        CallAt(c, R32(c.edx + 0x8u), 0x00025216);  // 00025213 call [edx+0x08]
+        W32(c.esi + c.edi * 4 + 0x4u, 0x0u);  // 00025216 mov dword ptr [esi+edi*4+0x04], 0x00
     }
-    c.edi = edi0, c.esi = esi0;
-    c.esp = esp0 + 8;
+    c.edi = Pop(c);  // 0002521E pop edi
+    c.esi = Pop(c);  // 0002521F pop esi
+    return Ret(c, 0x4);  // 00025220 ret 0x04
 }
-}  // namespace
-}  // namespace
-DECOMP_FUNC(00022B20) {
-    decomp::NAL_CodNote_SkipBlock(ctx);
-    ctx.esp += 4 + 0x14;
-}
-DECOMP_FUNC(00025200) {
-    decomp::SlotTable_Release(ctx);
-}
+}  // namespace decomp::exact
+DECOMP_FUNC(00025200) { decomp::exact::SlotTable_Release(ctx); }
 
 // ---- from eng_small5.cpp ----
 // Small engine helpers (messages, parsing, keys, client, script, animation and text) in 0x2A0000-0x2F3FFF,

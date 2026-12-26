@@ -3657,10 +3657,22 @@ DECOMP_FUNC(001FE040) {
 }
 
 // the team on the stack; the enemy team in eax
-DECOMP_FUNC(000123D0) {
-    ctx.eax = decomp::Sentient_EnemyTeam(Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void Sentient_EnemyTeam(X86Context& c) {
+    c.esp = c.esp - 0x14u;  // 000123D0 sub esp, 0x14
+    c.eax = 0u;  // 000123D3 xor eax, eax
+    W32(c.esp, c.eax);  // 000123D5 mov [esp], eax
+    W32(c.esp + 0xCu, c.eax);  // 000123D8 mov [esp+0x0C], eax
+    W32(c.esp + 0x10u, c.eax);  // 000123DC mov [esp+0x10], eax
+    c.eax = R32(c.esp + 0x18u);  // 000123E0 mov eax, [esp+0x18]
+    W32(c.esp + 0x4u, 0x2u);  // 000123E4 mov dword ptr [esp+0x04], 0x02
+    W32(c.esp + 0x8u, 0x1u);  // 000123EC mov dword ptr [esp+0x08], 0x01
+    c.eax = R32(c.esp + c.eax * 4);  // 000123F4 mov eax, [esp+eax*4]
+    c.esp = c.esp + 0x14u;  // 000123F7 add esp, 0x14
+    return Ret(c);  // 000123FA ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000123D0) { decomp::exact::Sentient_EnemyTeam(ctx); }
 
 // the actor in eax, the sentient on the stack (the function pops it)
 DECOMP_FUNC(00202B60) {
