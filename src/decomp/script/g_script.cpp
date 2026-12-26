@@ -2223,137 +2223,6 @@ namespace {
 
 using namespace decomp::regs;
 
-// SaveRegisteredItems (00250010): the registered items written to their config string
-void SaveRegisteredItems(X86Context& c) {
-    uint32_t ua = 0;
-    c.esp = c.esp - 0x104u;
-    Push(c, c.esi);
-    c.edx = 0u;
-    c.eax = 0u;
-    Push(c, c.edi);
-    W32(0x986004u, 0x0u);
-    c.ecx = 0u;
-    c.esi = 0x950230u;
-    c.ecx = c.ecx;
-loc_00250030:
-    if (R32(c.esi) != 0x0u) {
-        c.edi = 0x1u;
-        c.edi = c.edi << (c.ecx & 31);
-        c.eax = c.eax + c.edi;
-    }
-    c.ecx = c.ecx + 1u;
-    if (c.ecx == 0x4u) {
-        SetLow8(c.ecx, (int32_t(c.eax) >= int32_t(0xAu)) ? 1u : 0u);
-        SetLow8(c.ecx, (c.ecx & 0xFF) - 1u);
-        SetLow8(c.ecx, (c.ecx & 0xFF) & 0xD9u);
-        SetLow8(c.ecx, (c.ecx & 0xFF) + 0x57u);
-        SetLow8(c.ecx, (c.ecx & 0xFF) + (c.eax & 0xFF));
-        W8(c.esp + c.edx * 1 + 0x8u, uint8_t((c.ecx & 0xFF)));
-        c.edx = c.edx + 1u;
-        c.eax = 0u;
-        c.ecx = 0u;
-    }
-    c.esi = c.esi + 0x4u;
-    if (int32_t(c.esi) < int32_t(0x950450u)) goto loc_00250030;
-    ua = c.ecx;
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    if (ua != 0) {
-        SetLow8(c.ecx, (int32_t(c.eax) >= int32_t(0xAu)) ? 1u : 0u);
-        SetLow8(c.ecx, (c.ecx & 0xFF) - 1u);
-        SetLow8(c.ecx, (c.ecx & 0xFF) & 0xD9u);
-        SetLow8(c.ecx, (c.ecx & 0xFF) + 0x57u);
-        SetLow8(c.ecx, (c.ecx & 0xFF) + (c.eax & 0xFF));
-        W8(c.esp + c.edx * 1, uint8_t((c.ecx & 0xFF)));
-        c.edx = c.edx + 1u;
-    }
-    W8(c.esp + c.edx * 1, uint8_t(0x0u));
-    c.edx = c.esp;
-    Push(c, c.edx);
-    Push(c, 0x8u);
-    CallAt(c, 0x002BFD80, 0x00250091);
-    c.esp = c.esp + 0x10Cu;
-    return Ret(c);
-}
-
-// ClientImpacts (00250BF0): the entities the client ran into touched and notified (in: ECX)
-void ClientImpacts(X86Context& c) {
-    uint32_t ua = 0;
-    Push(c, c.ecx);
-    c.eax = R32(c.esp + 0xCu);
-    Push(c, c.ebx);
-    c.ebx = 0u;
-    ua = c.eax;
-    Push(c, c.ebp);
-    c.ebp = R32(c.esp + 0x10u);
-    if (int32_t(ua) <= 0) goto loc_00250CC7;
-    Push(c, c.esi);
-    Push(c, c.edi);
-loc_00250C07:
-    c.edx = R32(c.esp + 0x20u);
-    c.eax = 0u;
-    if (int32_t(c.ebx) <= 0) goto loc_00250C1E;
-    c.ecx = R32(c.edx + c.ebx * 4);
-loc_00250C14:
-    if (R32(c.edx + c.eax * 4) == c.ecx) goto loc_00250C1E;
-    c.eax = c.eax + 1u;
-    if (int32_t(c.eax) < int32_t(c.ebx)) goto loc_00250C14;
-loc_00250C1E:
-    if (c.eax != c.ebx) goto loc_00250CB8;
-    c.ecx = R32(c.edx + c.ebx * 4);
-    c.eax = c.ecx;
-    c.eax = c.eax & 0xFFFu;
-    c.esi = 0u;
-    if (int32_t(c.eax) >= int32_t(0x540u)) goto loc_00250C4E;
-    c.edx = R32(c.eax * 8 + 0x97A96Cu);
-    c.ecx = c.ecx >> 12u;
-    if (c.ecx != c.edx) goto loc_00250C4E;
-    c.esi = R32(c.eax * 8 + 0x97A968u);
-loc_00250C4E:
-    c.edx = R32(0x97A814u);
-    c.eax = R32(c.esi + 0x224u);
-    c.ecx = c.esp + 0x10u;
-    Push(c, c.ecx);
-    Push(c, c.edx);
-    c.edi = c.ebp;
-    W32(c.esp + 0x18u, c.eax);
-    CallAt(c, 0x000265A0, 0x00250C6B);
-    c.edx = R32(0x97A814u);
-    c.eax = R32(c.ebp + 0x224u);
-    c.ecx = c.esp + 0x10u;
-    Push(c, c.ecx);
-    Push(c, c.edx);
-    c.edi = c.esi;
-    W32(c.esp + 0x18u, c.eax);
-    CallAt(c, 0x000265A0, 0x00250C88);
-    c.eax = R32(c.ebp + 0x338u);
-    if (c.eax != 0) {
-        Push(c, 0x1u);
-        Push(c, c.esi);
-        Push(c, c.ebp);
-        CallAt(c, R32(c.eax * 4 + 0x8DA814u), 0x00250C9D);
-        c.esp = c.esp + 0xCu;
-    }
-    c.eax = R32(c.esi + 0x338u);
-    if (c.eax == 0) goto loc_00250CB8;
-    Push(c, 0x1u);
-    Push(c, c.ebp);
-    Push(c, c.esi);
-    CallAt(c, R32(c.eax * 4 + 0x8DA814u), 0x00250CB5);
-    c.esp = c.esp + 0xCu;
-loc_00250CB8:
-    c.eax = R32(c.esp + 0x1Cu);
-    c.ebx = c.ebx + 1u;
-    if (int32_t(c.ebx) < int32_t(c.eax)) goto loc_00250C07;
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-loc_00250CC7:
-    c.ebp = Pop(c);
-    c.ebx = Pop(c);
-    c.ecx = Pop(c);
-    return Ret(c);
-}
-
 // GScr_SetEntFlag4000000 (002CEAD0): the entity flag 0x4000000 set and its anim tree nodes cleared
 void GScr_SetEntFlag4000000(X86Context& c) {
     uint32_t ua = 0;
@@ -2399,8 +2268,141 @@ loc_002CEB4B:
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(00250010) { decomp::SaveRegisteredItems(ctx); }
-DECOMP_FUNC(00250BF0) { decomp::ClientImpacts(ctx); }
+namespace decomp::exact {
+// SaveRegisteredItems (00250010): the registered items written to their config string
+static void SaveRegisteredItems(X86Context& c) {
+    uint32_t ua = 0;
+    c.esp = c.esp - 0x104u;  // 00250010 sub esp, 0x104
+    Push(c, c.esi);  // 00250016 push esi
+    c.edx = 0u;  // 00250017 xor edx, edx
+    c.eax = 0u;  // 00250019 xor eax, eax
+    Push(c, c.edi);  // 0025001B push edi
+    W32(0x986004u, 0x0u);  // 0025001C mov dword ptr [0x00986004], 0x00
+    c.ecx = 0u;  // 00250026 xor ecx, ecx
+    c.esi = 0x950230u;  // 00250028 mov esi, 0x950230
+    c.ecx = c.ecx;  // 0025002D lea ecx, [ecx]
+loc_00250030:
+    if (R32(c.esi) != 0x0u) {  // 00250033 jz 0x0025003E
+        c.edi = 0x1u;  // 00250035 mov edi, 0x01
+        c.edi = c.edi << (c.ecx & 31);  // 0025003A shl edi, cl
+        c.eax = c.eax + c.edi;  // 0025003C add eax, edi
+    }
+    c.ecx = c.ecx + 1u;  // 0025003E inc ecx
+    if (c.ecx == 0x4u) {  // 00250042 jnz 0x0025005D
+        SetLow8(c.ecx, (int32_t(c.eax) >= int32_t(0xAu)) ? 1u : 0u);  // 00250047 setnl cl
+        SetLow8(c.ecx, (c.ecx & 0xFF) - 1u);  // 0025004A dec cl
+        SetLow8(c.ecx, (c.ecx & 0xFF) & 0xD9u);  // 0025004C and cl, 0xD9
+        SetLow8(c.ecx, (c.ecx & 0xFF) + 0x57u);  // 0025004F add cl, 0x57
+        SetLow8(c.ecx, (c.ecx & 0xFF) + (c.eax & 0xFF));  // 00250052 add cl, al
+        W8(c.esp + c.edx * 1 + 0x8u, uint8_t((c.ecx & 0xFF)));  // 00250054 mov byte ptr [esp+edx*1+0x08], cl
+        c.edx = c.edx + 1u;  // 00250058 inc edx
+        c.eax = 0u;  // 00250059 xor eax, eax
+        c.ecx = 0u;  // 0025005B xor ecx, ecx
+    }
+    c.esi = c.esi + 0x4u;  // 0025005D add esi, 0x04
+    if (int32_t(c.esi) < int32_t(0x950450u)) goto loc_00250030;  // 00250066 jl 0x00250030
+    ua = c.ecx;
+    c.edi = Pop(c);  // 0025006A pop edi
+    c.esi = Pop(c);  // 0025006B pop esi
+    if (ua != 0) {  // 0025006C jz 0x00250082
+        SetLow8(c.ecx, (int32_t(c.eax) >= int32_t(0xAu)) ? 1u : 0u);  // 00250071 setnl cl
+        SetLow8(c.ecx, (c.ecx & 0xFF) - 1u);  // 00250074 dec cl
+        SetLow8(c.ecx, (c.ecx & 0xFF) & 0xD9u);  // 00250076 and cl, 0xD9
+        SetLow8(c.ecx, (c.ecx & 0xFF) + 0x57u);  // 00250079 add cl, 0x57
+        SetLow8(c.ecx, (c.ecx & 0xFF) + (c.eax & 0xFF));  // 0025007C add cl, al
+        W8(c.esp + c.edx * 1, uint8_t((c.ecx & 0xFF)));  // 0025007E mov byte ptr [esp+edx*1], cl
+        c.edx = c.edx + 1u;  // 00250081 inc edx
+    }
+    W8(c.esp + c.edx * 1, uint8_t(0x0u));  // 00250082 mov byte ptr [esp+edx*1], 0x00
+    c.edx = c.esp;  // 00250086 lea edx, [esp]
+    Push(c, c.edx);  // 00250089 push edx
+    Push(c, 0x8u);  // 0025008A push 0x08
+    CallAt(c, 0x002BFD80, 0x00250091);  // 0025008C call 0x002BFD80
+    c.esp = c.esp + 0x10Cu;  // 00250091 add esp, 0x10C
+    return Ret(c);  // 00250097 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00250010) { decomp::exact::SaveRegisteredItems(ctx); }
+namespace decomp::exact {
+// ClientImpacts (00250BF0): the entities the client ran into touched and notified (in: ECX)
+static void ClientImpacts(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ecx);  // 00250BF0 push ecx
+    c.eax = R32(c.esp + 0xCu);  // 00250BF1 mov eax, [esp+0x0C]
+    Push(c, c.ebx);  // 00250BF5 push ebx
+    c.ebx = 0u;  // 00250BF6 xor ebx, ebx
+    ua = c.eax;
+    Push(c, c.ebp);  // 00250BFA push ebp
+    c.ebp = R32(c.esp + 0x10u);  // 00250BFB mov ebp, [esp+0x10]
+    if (int32_t(ua) <= 0) goto loc_00250CC7;  // 00250BFF jle 0x00250CC7
+    Push(c, c.esi);  // 00250C05 push esi
+    Push(c, c.edi);  // 00250C06 push edi
+loc_00250C07:
+    c.edx = R32(c.esp + 0x20u);  // 00250C07 mov edx, [esp+0x20]
+    c.eax = 0u;  // 00250C0B xor eax, eax
+    if (int32_t(c.ebx) <= 0) goto loc_00250C1E;  // 00250C0F jle 0x00250C1E
+    c.ecx = R32(c.edx + c.ebx * 4);  // 00250C11 mov ecx, [edx+ebx*4]
+loc_00250C14:
+    if (R32(c.edx + c.eax * 4) == c.ecx) goto loc_00250C1E;  // 00250C17 jz 0x00250C1E
+    c.eax = c.eax + 1u;  // 00250C19 inc eax
+    if (int32_t(c.eax) < int32_t(c.ebx)) goto loc_00250C14;  // 00250C1C jl 0x00250C14
+loc_00250C1E:
+    if (c.eax != c.ebx) goto loc_00250CB8;  // 00250C20 jnz 0x00250CB8
+    c.ecx = R32(c.edx + c.ebx * 4);  // 00250C26 mov ecx, [edx+ebx*4]
+    c.eax = c.ecx;  // 00250C29 mov eax, ecx
+    c.eax = c.eax & 0xFFFu;  // 00250C2B and eax, 0xFFF
+    c.esi = 0u;  // 00250C30 xor esi, esi
+    if (int32_t(c.eax) >= int32_t(0x540u)) goto loc_00250C4E;  // 00250C37 jnl 0x00250C4E
+    c.edx = R32(c.eax * 8 + 0x97A96Cu);  // 00250C39 mov edx, [eax*8+0x97A96C]
+    c.ecx = c.ecx >> 12u;  // 00250C40 shr ecx, 0x0C
+    if (c.ecx != c.edx) goto loc_00250C4E;  // 00250C45 jnz 0x00250C4E
+    c.esi = R32(c.eax * 8 + 0x97A968u);  // 00250C47 mov esi, [eax*8+0x97A968]
+loc_00250C4E:
+    c.edx = R32(0x97A814u);  // 00250C4E mov edx, [0x0097A814]
+    c.eax = R32(c.esi + 0x224u);  // 00250C54 mov eax, [esi+0x224]
+    c.ecx = c.esp + 0x10u;  // 00250C5A lea ecx, [esp+0x10]
+    Push(c, c.ecx);  // 00250C5E push ecx
+    Push(c, c.edx);  // 00250C5F push edx
+    c.edi = c.ebp;  // 00250C60 mov edi, ebp
+    W32(c.esp + 0x18u, c.eax);  // 00250C62 mov [esp+0x18], eax
+    CallAt(c, 0x000265A0, 0x00250C6B);  // 00250C66 call 0x000265A0
+    c.edx = R32(0x97A814u);  // 00250C6B mov edx, [0x0097A814]
+    c.eax = R32(c.ebp + 0x224u);  // 00250C71 mov eax, [ebp+0x224]
+    c.ecx = c.esp + 0x10u;  // 00250C77 lea ecx, [esp+0x10]
+    Push(c, c.ecx);  // 00250C7B push ecx
+    Push(c, c.edx);  // 00250C7C push edx
+    c.edi = c.esi;  // 00250C7D mov edi, esi
+    W32(c.esp + 0x18u, c.eax);  // 00250C7F mov [esp+0x18], eax
+    CallAt(c, 0x000265A0, 0x00250C88);  // 00250C83 call 0x000265A0
+    c.eax = R32(c.ebp + 0x338u);  // 00250C88 mov eax, [ebp+0x338]
+    if (c.eax != 0) {  // 00250C90 jz 0x00250CA0
+        Push(c, 0x1u);  // 00250C92 push 0x01
+        Push(c, c.esi);  // 00250C94 push esi
+        Push(c, c.ebp);  // 00250C95 push ebp
+        CallAt(c, R32(c.eax * 4 + 0x8DA814u), 0x00250C9D);  // 00250C96 call [eax*4+0x8DA814]
+        c.esp = c.esp + 0xCu;  // 00250C9D add esp, 0x0C
+    }
+    c.eax = R32(c.esi + 0x338u);  // 00250CA0 mov eax, [esi+0x338]
+    if (c.eax == 0) goto loc_00250CB8;  // 00250CA8 jz 0x00250CB8
+    Push(c, 0x1u);  // 00250CAA push 0x01
+    Push(c, c.ebp);  // 00250CAC push ebp
+    Push(c, c.esi);  // 00250CAD push esi
+    CallAt(c, R32(c.eax * 4 + 0x8DA814u), 0x00250CB5);  // 00250CAE call [eax*4+0x8DA814]
+    c.esp = c.esp + 0xCu;  // 00250CB5 add esp, 0x0C
+loc_00250CB8:
+    c.eax = R32(c.esp + 0x1Cu);  // 00250CB8 mov eax, [esp+0x1C]
+    c.ebx = c.ebx + 1u;  // 00250CBC inc ebx
+    if (int32_t(c.ebx) < int32_t(c.eax)) goto loc_00250C07;  // 00250CBF jl 0x00250C07
+    c.edi = Pop(c);  // 00250CC5 pop edi
+    c.esi = Pop(c);  // 00250CC6 pop esi
+loc_00250CC7:
+    c.ebp = Pop(c);  // 00250CC7 pop ebp
+    c.ebx = Pop(c);  // 00250CC8 pop ebx
+    c.ecx = Pop(c);  // 00250CC9 pop ecx
+    return Ret(c);  // 00250CCA ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00250BF0) { decomp::exact::ClientImpacts(ctx); }
 DECOMP_FUNC(002CEAD0) { decomp::GScr_SetEntFlag4000000(ctx); }
 
 // ---- from g_script.cpp ----

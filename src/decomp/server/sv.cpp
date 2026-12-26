@@ -680,18 +680,22 @@ namespace {
 
 using namespace decomp::regs;
 
+}  // namespace
+}  // namespace
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
 // SV_ClipToEntity_g_small5 (00241280): 0x2D03C0 with ecx, eax and 0
-void SV_ClipToEntity_g_small5(X86Context& c) {
-    Push(c, 0x0u);
-    Push(c, c.eax);
-    Push(c, c.ecx);
-    CallAt(c, 0x002D03C0, 0x00241289);
-    c.esp = c.esp + 0xCu;
-    return Ret(c);
+static void SV_ClipToEntity_g_small5(X86Context& c) {
+    Push(c, 0x0u);  // 00241280 push 0x00
+    Push(c, c.eax);  // 00241282 push eax
+    Push(c, c.ecx);  // 00241283 push ecx
+    CallAt(c, 0x002D03C0, 0x00241289);  // 00241284 call 0x002D03C0
+    c.esp = c.esp + 0xCu;  // 00241289 add esp, 0x0C
+    return Ret(c);  // 0024128C ret
 }
-}  // namespace
-}  // namespace
-DECOMP_FUNC(00241280) { decomp::SV_ClipToEntity_g_small5(ctx); }
+}  // namespace decomp::exact
+DECOMP_FUNC(00241280) { decomp::exact::SV_ClipToEntity_g_small5(ctx); }
 
 // ---- from game_small.cpp ----
 // Small game functions: server set-up, entity script methods (look targets, turning, sounds, spawning), HUD

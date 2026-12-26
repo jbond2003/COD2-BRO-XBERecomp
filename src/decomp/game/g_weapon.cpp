@@ -20,49 +20,53 @@ namespace {
 
 using namespace decomp::regs;
 
+}  // namespace
+}  // namespace
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
 // Bullet_Fire (0026F670): (fire in EAX, attacker in EBX; cdecl target, spread, damage, flags): dead.
-void Bullet_Fire(X86Context& c) {
-    c.esp = c.esp - 0xCu;
-    Push(c, c.esi);
-    Push(c, c.edi);
-    c.edi = c.eax;
-    c.eax = R32(c.esp + 0x1Cu);
-    Push(c, c.eax);
-    c.esi = c.esp + 0xCu;
-    CallAt(c, 0x00253CB0, 0x0026F685);
-    c.esp = c.esp + 0x4u;
-    if (c.ebx == 0) {
-        c.ecx = R32(0x95F534u);
-        c.edx = R32(c.ecx + 0x8u);
-        c.eax = R32(c.edx + 0x224u);
-        goto loc_0026F6A3;
+static void Bullet_Fire(X86Context& c) {
+    c.esp = c.esp - 0xCu;  // 0026F670 sub esp, 0x0C
+    Push(c, c.esi);  // 0026F673 push esi
+    Push(c, c.edi);  // 0026F674 push edi
+    c.edi = c.eax;  // 0026F675 mov edi, eax
+    c.eax = R32(c.esp + 0x1Cu);  // 0026F677 mov eax, [esp+0x1C]
+    Push(c, c.eax);  // 0026F67B push eax
+    c.esi = c.esp + 0xCu;  // 0026F67C lea esi, [esp+0x0C]
+    CallAt(c, 0x00253CB0, 0x0026F685);  // 0026F680 call 0x00253CB0
+    c.esp = c.esp + 0x4u;  // 0026F685 add esp, 0x04
+    if (c.ebx == 0) {  // 0026F68A jnz 0x0026F69D
+        c.ecx = R32(0x95F534u);  // 0026F68C mov ecx, [0x0095F534]
+        c.edx = R32(c.ecx + 0x8u);  // 0026F692 mov edx, [ecx+0x08]
+        c.eax = R32(c.edx + 0x224u);  // 0026F695 mov eax, [edx+0x224]
+        goto loc_0026F6A3;  // 0026F69B jmp 0x0026F6A3
     }
-    c.eax = R32(c.ebx + 0x224u);
+    c.eax = R32(c.ebx + 0x224u);  // 0026F69D mov eax, [ebx+0x224]
 loc_0026F6A3:
-    c.ecx = R32(c.esp + 0x24u);
-    c.edx = R32(c.esp + 0x20u);
-    Push(c, c.ecx);
-    Push(c, c.eax);
-    Push(c, c.edi);
-    Push(c, 0x0u);
-    Push(c, c.edx);
-    c.edx = R32(c.esp + 0x2Cu);
-    c.ecx = c.esp + 0x1Cu;
-    Push(c, c.ecx);
-    c.edi = c.edi + 0x24u;
-    Push(c, c.edi);
-    Push(c, c.edx);
-    Push(c, c.eax);
-    CallAt(c, 0x0026F0A0, 0x0026F6C5);
-    c.esp = c.esp + 0x24u;
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.esp = c.esp + 0xCu;
-    return Ret(c);
+    c.ecx = R32(c.esp + 0x24u);  // 0026F6A3 mov ecx, [esp+0x24]
+    c.edx = R32(c.esp + 0x20u);  // 0026F6A7 mov edx, [esp+0x20]
+    Push(c, c.ecx);  // 0026F6AB push ecx
+    Push(c, c.eax);  // 0026F6AC push eax
+    Push(c, c.edi);  // 0026F6AD push edi
+    Push(c, 0x0u);  // 0026F6AE push 0x00
+    Push(c, c.edx);  // 0026F6B0 push edx
+    c.edx = R32(c.esp + 0x2Cu);  // 0026F6B1 mov edx, [esp+0x2C]
+    c.ecx = c.esp + 0x1Cu;  // 0026F6B5 lea ecx, [esp+0x1C]
+    Push(c, c.ecx);  // 0026F6B9 push ecx
+    c.edi = c.edi + 0x24u;  // 0026F6BA add edi, 0x24
+    Push(c, c.edi);  // 0026F6BD push edi
+    Push(c, c.edx);  // 0026F6BE push edx
+    Push(c, c.eax);  // 0026F6BF push eax
+    CallAt(c, 0x0026F0A0, 0x0026F6C5);  // 0026F6C0 call 0x0026F0A0
+    c.esp = c.esp + 0x24u;  // 0026F6C5 add esp, 0x24
+    c.edi = Pop(c);  // 0026F6C8 pop edi
+    c.esi = Pop(c);  // 0026F6C9 pop esi
+    c.esp = c.esp + 0xCu;  // 0026F6CA add esp, 0x0C
+    return Ret(c);  // 0026F6CD ret
 }
-}  // namespace
-}  // namespace
-DECOMP_FUNC(0026F670) { decomp::Bullet_Fire(ctx); }
+}  // namespace decomp::exact
+DECOMP_FUNC(0026F670) { decomp::exact::Bullet_Fire(ctx); }
 
 // ---- from bg_misc.cpp ----
 // Shared player code of the game module: weapon lookups and ammo, the player's inventory slots, the pmove helpers
@@ -183,64 +187,66 @@ namespace {
 
 using namespace decomp::regs;
 
-// Weapon_FireBullet (002704C0): one bullet: its random spread applied to the aim and the bullet trace run (in: EAX)
-void Weapon_FireBullet(X86Context& c) {
-    c.esp = c.esp - 0xCu;
-    Push(c, c.ebx);
-    c.ebx = R32(c.esp + 0x1Cu);
-    Push(c, c.ebp);
-    c.ebp = R32(c.esp + 0x18u);
-    Push(c, c.esi);
-    Push(c, c.edi);
-    c.edi = c.eax;
-    c.eax = R32(c.esp + 0x24u);
-    Push(c, c.eax);
-    c.esi = c.esp + 0x14u;
-    CallAt(c, 0x00253CB0, 0x002704DF);
-    c.eax = R32(c.ebp + 0x240u);
-    c.esp = c.esp + 0x4u;
-    if (c.eax == 0) goto loc_00270510;
-    c.eax = R32(c.edi + 0x3Cu);
-    LoadSS(c, 0, R32(c.eax + 0x808u));
-    if (!(c.xmm[0].f[0] > F(0x83EAFCu))) goto loc_00270510;
-    c.xmm[0].f[0] = float(int32_t(c.ebx));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.eax + 0x808u);
-    c.ebx = uint32_t(sse_cvtt(c.xmm[0].f[0]));
-loc_00270510:
-    c.eax = R32(c.esp + 0x2Cu);
-    if (c.eax == 0) {
-        c.ecx = R32(0x95F534u);
-        c.edx = R32(c.ecx + 0x8u);
-        c.eax = R32(c.edx + 0x224u);
-        goto loc_0027052F;
-    }
-    c.eax = R32(c.eax + 0x224u);
-loc_0027052F:
-    c.ecx = R32(c.esp + 0x30u);
-    Push(c, c.ecx);
-    Push(c, c.eax);
-    Push(c, c.edi);
-    Push(c, 0x0u);
-    Push(c, c.ebx);
-    c.edx = c.esp + 0x24u;
-    Push(c, c.edx);
-    c.edi = c.edi + 0x24u;
-    Push(c, c.edi);
-    Push(c, c.ebp);
-    Push(c, c.eax);
-    CallAt(c, 0x0026FCB0, 0x00270549);
-    c.esp = c.esp + 0x24u;
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebp = Pop(c);
-    c.ebx = Pop(c);
-    c.esp = c.esp + 0xCu;
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 
-DECOMP_FUNC(002704C0) { decomp::Weapon_FireBullet(ctx); }
+namespace decomp::exact {
+// Weapon_FireBullet (002704C0): one bullet: its random spread applied to the aim and the bullet trace run (in: EAX)
+static void Weapon_FireBullet(X86Context& c) {
+    c.esp = c.esp - 0xCu;  // 002704C0 sub esp, 0x0C
+    Push(c, c.ebx);  // 002704C3 push ebx
+    c.ebx = R32(c.esp + 0x1Cu);  // 002704C4 mov ebx, [esp+0x1C]
+    Push(c, c.ebp);  // 002704C8 push ebp
+    c.ebp = R32(c.esp + 0x18u);  // 002704C9 mov ebp, [esp+0x18]
+    Push(c, c.esi);  // 002704CD push esi
+    Push(c, c.edi);  // 002704CE push edi
+    c.edi = c.eax;  // 002704CF mov edi, eax
+    c.eax = R32(c.esp + 0x24u);  // 002704D1 mov eax, [esp+0x24]
+    Push(c, c.eax);  // 002704D5 push eax
+    c.esi = c.esp + 0x14u;  // 002704D6 lea esi, [esp+0x14]
+    CallAt(c, 0x00253CB0, 0x002704DF);  // 002704DA call 0x00253CB0
+    c.eax = R32(c.ebp + 0x240u);  // 002704DF mov eax, [ebp+0x240]
+    c.esp = c.esp + 0x4u;  // 002704E5 add esp, 0x04
+    if (c.eax == 0) goto loc_00270510;  // 002704EA jz 0x00270510
+    c.eax = R32(c.edi + 0x3Cu);  // 002704EC mov eax, [edi+0x3C]
+    LoadSS(c, 0, R32(c.eax + 0x808u));  // 002704EF movss xmm0, dword ptr [eax+0x808]
+    if (!(c.xmm[0].f[0] > F(0x83EAFCu))) goto loc_00270510;  // 002704FE jbe 0x00270510
+    c.xmm[0].f[0] = float(int32_t(c.ebx));  // 00270500 cvtsi2ss xmm0, ebx
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.eax + 0x808u);  // 00270504 mulss xmm0, [eax+0x808]
+    c.ebx = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 0027050C cvttss2si ebx, xmm0
+loc_00270510:
+    c.eax = R32(c.esp + 0x2Cu);  // 00270510 mov eax, [esp+0x2C]
+    if (c.eax == 0) {  // 00270516 jnz 0x00270529
+        c.ecx = R32(0x95F534u);  // 00270518 mov ecx, [0x0095F534]
+        c.edx = R32(c.ecx + 0x8u);  // 0027051E mov edx, [ecx+0x08]
+        c.eax = R32(c.edx + 0x224u);  // 00270521 mov eax, [edx+0x224]
+        goto loc_0027052F;  // 00270527 jmp 0x0027052F
+    }
+    c.eax = R32(c.eax + 0x224u);  // 00270529 mov eax, [eax+0x224]
+loc_0027052F:
+    c.ecx = R32(c.esp + 0x30u);  // 0027052F mov ecx, [esp+0x30]
+    Push(c, c.ecx);  // 00270533 push ecx
+    Push(c, c.eax);  // 00270534 push eax
+    Push(c, c.edi);  // 00270535 push edi
+    Push(c, 0x0u);  // 00270536 push 0x00
+    Push(c, c.ebx);  // 00270538 push ebx
+    c.edx = c.esp + 0x24u;  // 00270539 lea edx, [esp+0x24]
+    Push(c, c.edx);  // 0027053D push edx
+    c.edi = c.edi + 0x24u;  // 0027053E add edi, 0x24
+    Push(c, c.edi);  // 00270541 push edi
+    Push(c, c.ebp);  // 00270542 push ebp
+    Push(c, c.eax);  // 00270543 push eax
+    CallAt(c, 0x0026FCB0, 0x00270549);  // 00270544 call 0x0026FCB0
+    c.esp = c.esp + 0x24u;  // 00270549 add esp, 0x24
+    c.edi = Pop(c);  // 0027054C pop edi
+    c.esi = Pop(c);  // 0027054D pop esi
+    c.ebp = Pop(c);  // 0027054E pop ebp
+    c.ebx = Pop(c);  // 0027054F pop ebx
+    c.esp = c.esp + 0xCu;  // 00270550 add esp, 0x0C
+    return Ret(c);  // 00270553 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(002704C0) { decomp::exact::Weapon_FireBullet(ctx); }
 
 // ---- from g_bullet.cpp ----
 // A bullet's path through the world, with its impacts and tracers (Bullet_Trace_r): a point trace from start to end,

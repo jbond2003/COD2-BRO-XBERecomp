@@ -2352,7 +2352,8 @@ DECOMP_FUNC(002887F0) {
 
 // the weapon in eax, the player's own in ecx, the cent in esi
 namespace decomp::exact {
-// a weapon's fire sound (kind 1 for the player's own, else 2) and the FX command type 9 kind 2, on the cent
+}  // namespace decomp::exact
+namespace decomp::exact {
 static void CG_PlayWeaponFireSound(X86Context& c) {
     uint32_t ua = 0;
     ua = c.ecx;

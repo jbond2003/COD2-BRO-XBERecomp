@@ -22,33 +22,6 @@ namespace {
 
 using namespace decomp::regs;
 
-// ZoneGraph_SetViewPosition (0028BBD0): (position in EAX, graph in ECX): the 16 bytes at +0x1a0 (Stream_ParseZbb's
-// copy, not inlined).
-void ZoneGraph_SetViewPosition(X86Context& c) {
-    c.edx = R32(c.eax);
-    c.ecx = c.ecx + 0x1A0u;
-    W32(c.ecx, c.edx);
-    c.edx = R32(c.eax + 0x4u);
-    W32(c.ecx + 0x4u, c.edx);
-    c.edx = R32(c.eax + 0x8u);
-    W32(c.ecx + 0x8u, c.edx);
-    c.eax = R32(c.eax + 0xCu);
-    W32(c.ecx + 0xCu, c.eax);
-    return Ret(c);
-}
-
-// ZoneManagers_OnZoneRemoved (0028BE10): (ZoneManagers vtable slot 1): the current entry +0x58 cleared when its
-// zone (+8) is `zone`.
-void ZoneManagers_OnZoneRemoved(X86Context& c) {
-    c.eax = R32(c.ecx + 0x58u);
-    if (c.eax == 0) goto loc_0028BE27;
-    c.eax = R32(c.eax + 0x8u);
-    if (c.eax != R32(c.esp + 0x4u)) goto loc_0028BE27;
-    W32(c.ecx + 0x58u, 0x0u);
-loc_0028BE27:
-    return Ret(c, 0x4);
-}
-
 // Stream_AddClipSetToZone (0028E6E0)
 void Stream_AddClipSetToZone(X86Context& c) {
     Push(c, 0x0u);
@@ -320,8 +293,39 @@ loc_00292C17:
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(0028BBD0) { decomp::ZoneGraph_SetViewPosition(ctx); }
-DECOMP_FUNC(0028BE10) { decomp::ZoneManagers_OnZoneRemoved(ctx); }
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// ZoneGraph_SetViewPosition (0028BBD0): (position in EAX, graph in ECX): the 16 bytes at +0x1a0 (Stream_ParseZbb's
+// copy, not inlined).
+static void ZoneGraph_SetViewPosition(X86Context& c) {
+    c.edx = R32(c.eax);  // 0028BBD0 mov edx, [eax]
+    c.ecx = c.ecx + 0x1A0u;  // 0028BBD2 add ecx, 0x1A0
+    W32(c.ecx, c.edx);  // 0028BBD8 mov [ecx], edx
+    c.edx = R32(c.eax + 0x4u);  // 0028BBDA mov edx, [eax+0x04]
+    W32(c.ecx + 0x4u, c.edx);  // 0028BBDD mov [ecx+0x04], edx
+    c.edx = R32(c.eax + 0x8u);  // 0028BBE0 mov edx, [eax+0x08]
+    W32(c.ecx + 0x8u, c.edx);  // 0028BBE3 mov [ecx+0x08], edx
+    c.eax = R32(c.eax + 0xCu);  // 0028BBE6 mov eax, [eax+0x0C]
+    W32(c.ecx + 0xCu, c.eax);  // 0028BBE9 mov [ecx+0x0C], eax
+    return Ret(c);  // 0028BBEC ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0028BBD0) { decomp::exact::ZoneGraph_SetViewPosition(ctx); }
+namespace decomp::exact {
+// ZoneManagers_OnZoneRemoved (0028BE10): (ZoneManagers vtable slot 1): the current entry +0x58 cleared when its
+// zone (+8) is `zone`.
+static void ZoneManagers_OnZoneRemoved(X86Context& c) {
+    c.eax = R32(c.ecx + 0x58u);  // 0028BE10 mov eax, [ecx+0x58]
+    if (c.eax == 0) goto loc_0028BE27;  // 0028BE15 jz 0x0028BE27
+    c.eax = R32(c.eax + 0x8u);  // 0028BE17 mov eax, [eax+0x08]
+    if (c.eax != R32(c.esp + 0x4u)) goto loc_0028BE27;  // 0028BE1E jnz 0x0028BE27
+    W32(c.ecx + 0x58u, 0x0u);  // 0028BE20 mov dword ptr [ecx+0x58], 0x00
+loc_0028BE27:
+    return Ret(c, 0x4);  // 0028BE27 ret 0x04
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0028BE10) { decomp::exact::ZoneManagers_OnZoneRemoved(ctx); }
 DECOMP_FUNC(0028E6E0) { decomp::Stream_AddClipSetToZone(ctx); }
 DECOMP_FUNC(002901F0) { decomp::Stream_FindSkel(ctx); }
 DECOMP_FUNC(002902A0) { decomp::Stream_FindAnim(ctx); }
@@ -349,36 +353,39 @@ namespace {
 
 using namespace decomp::regs;
 
+}  // namespace
+}  // namespace
+namespace decomp::exact {
 // Stream_IsLoadedRequest (0028BCB0): 1 when the request's id (+0x20) is edx and its state (+0x10) 1, else 0 (in:
 // EAX, EDX)
-void Stream_IsLoadedRequest(X86Context& c) {
-    c.ecx = R32(c.eax + 0x20u);
-    if (c.ecx != c.edx) goto loc_0028BCC3;
-    if (R32(c.eax + 0x10u) != 0x1u) goto loc_0028BCC3;
-    c.eax = 0x1u;
-    return Ret(c);
+static void Stream_IsLoadedRequest(X86Context& c) {
+    c.ecx = R32(c.eax + 0x20u);  // 0028BCB0 mov ecx, [eax+0x20]
+    if (c.ecx != c.edx) goto loc_0028BCC3;  // 0028BCB5 jnz 0x0028BCC3
+    if (R32(c.eax + 0x10u) != 0x1u) goto loc_0028BCC3;  // 0028BCBB jnz 0x0028BCC3
+    c.eax = 0x1u;  // 0028BCBD mov eax, 0x01
+    return Ret(c);  // 0028BCC2 ret
 loc_0028BCC3:
-    c.eax = 0u;
-    return Ret(c);
+    c.eax = 0u;  // 0028BCC3 xor eax, eax
+    return Ret(c);  // 0028BCC5 ret
 }
-
+}  // namespace decomp::exact
+DECOMP_FUNC(0028BCB0) { decomp::exact::Stream_IsLoadedRequest(ctx); }
+namespace decomp::exact {
 // Stream_IsIdleRequest (0028BCD0): 1 when the request's id (+0x20) is edx and its state (+0x10) 0, else 0 (in: EAX,
 // EDX)
-void Stream_IsIdleRequest(X86Context& c) {
-    c.ecx = R32(c.eax + 0x20u);
-    if (c.ecx != c.edx) goto loc_0028BCE4;
-    c.ecx = R32(c.eax + 0x10u);
-    if (c.ecx != 0) goto loc_0028BCE4;
-    c.eax = 0x1u;
-    return Ret(c);
+static void Stream_IsIdleRequest(X86Context& c) {
+    c.ecx = R32(c.eax + 0x20u);  // 0028BCD0 mov ecx, [eax+0x20]
+    if (c.ecx != c.edx) goto loc_0028BCE4;  // 0028BCD5 jnz 0x0028BCE4
+    c.ecx = R32(c.eax + 0x10u);  // 0028BCD7 mov ecx, [eax+0x10]
+    if (c.ecx != 0) goto loc_0028BCE4;  // 0028BCDC jnz 0x0028BCE4
+    c.eax = 0x1u;  // 0028BCDE mov eax, 0x01
+    return Ret(c);  // 0028BCE3 ret
 loc_0028BCE4:
-    c.eax = 0u;
-    return Ret(c);
+    c.eax = 0u;  // 0028BCE4 xor eax, eax
+    return Ret(c);  // 0028BCE6 ret
 }
-}  // namespace
-}  // namespace
-DECOMP_FUNC(0028BCB0) { decomp::Stream_IsLoadedRequest(ctx); }
-DECOMP_FUNC(0028BCD0) { decomp::Stream_IsIdleRequest(ctx); }
+}  // namespace decomp::exact
+DECOMP_FUNC(0028BCD0) { decomp::exact::Stream_IsIdleRequest(ctx); }
 
 // ---- from eng_small4.cpp ----
 // Small stream, zone, FX/sound component, network, path node, entity and client helpers in 0x270000-0x2F3FFF, decompiled from drafts of tools/decomp/draft.py.
@@ -394,48 +401,6 @@ namespace decomp {
 namespace {
 
 using namespace decomp::regs;
-
-// Stream_SkeletonDirName (0028BE30): returns the name "cdSkeletonDirectory"
-void Stream_SkeletonDirName(X86Context& c) {
-    c.eax = 0x8383ACu;
-    return Ret(c);
-}
-
-// Stream_AnimFileDirName (0028BE40): returns the name "cdAnimFileDirectory"
-void Stream_AnimFileDirName(X86Context& c) {
-    c.eax = 0x8383C0u;
-    return Ret(c);
-}
-
-// Stream_SceneAnimDirName (0028BE50): returns the name "cdSceneAnimDirectory"
-void Stream_SceneAnimDirName(X86Context& c) {
-    c.eax = 0x8383D4u;
-    return Ret(c);
-}
-
-// Stream_AnimDirName (0028BE60): returns the name "cdAnimDirectory"
-void Stream_AnimDirName(X86Context& c) {
-    c.eax = 0x8383ECu;
-    return Ret(c);
-}
-
-// Stream_MeshDirName (0028BE70): returns the name "cdMeshDirectory"
-void Stream_MeshDirName(X86Context& c) {
-    c.eax = 0x8383FCu;
-    return Ret(c);
-}
-
-// Stream_MeshFileDirName (0028BE80): returns the name "cdMeshFileDirectory"
-void Stream_MeshFileDirName(X86Context& c) {
-    c.eax = 0x83840Cu;
-    return Ret(c);
-}
-
-// Stream_TextureDirName (0028BE90): returns the name "cdTextureDirectory"
-void Stream_TextureDirName(X86Context& c) {
-    c.eax = 0x838420u;
-    return Ret(c);
-}
 
 // Stream_LoadStb (0028EE00): a string table (.stb) loaded from the stream
 void Stream_LoadStb(X86Context& c) {
@@ -582,13 +547,62 @@ void SP_worldspawn(X86Context& c) {
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(0028BE30) { decomp::Stream_SkeletonDirName(ctx); }
-DECOMP_FUNC(0028BE40) { decomp::Stream_AnimFileDirName(ctx); }
-DECOMP_FUNC(0028BE50) { decomp::Stream_SceneAnimDirName(ctx); }
-DECOMP_FUNC(0028BE60) { decomp::Stream_AnimDirName(ctx); }
-DECOMP_FUNC(0028BE70) { decomp::Stream_MeshDirName(ctx); }
-DECOMP_FUNC(0028BE80) { decomp::Stream_MeshFileDirName(ctx); }
-DECOMP_FUNC(0028BE90) { decomp::Stream_TextureDirName(ctx); }
+namespace decomp::exact {
+// Stream_SkeletonDirName (0028BE30): returns the name "cdSkeletonDirectory"
+static void Stream_SkeletonDirName(X86Context& c) {
+    c.eax = 0x8383ACu;  // 0028BE30 mov eax, 0x8383AC
+    return Ret(c);  // 0028BE35 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0028BE30) { decomp::exact::Stream_SkeletonDirName(ctx); }
+namespace decomp::exact {
+// Stream_AnimFileDirName (0028BE40): returns the name "cdAnimFileDirectory"
+static void Stream_AnimFileDirName(X86Context& c) {
+    c.eax = 0x8383C0u;  // 0028BE40 mov eax, 0x8383C0
+    return Ret(c);  // 0028BE45 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0028BE40) { decomp::exact::Stream_AnimFileDirName(ctx); }
+namespace decomp::exact {
+// Stream_SceneAnimDirName (0028BE50): returns the name "cdSceneAnimDirectory"
+static void Stream_SceneAnimDirName(X86Context& c) {
+    c.eax = 0x8383D4u;  // 0028BE50 mov eax, 0x8383D4
+    return Ret(c);  // 0028BE55 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0028BE50) { decomp::exact::Stream_SceneAnimDirName(ctx); }
+namespace decomp::exact {
+// Stream_AnimDirName (0028BE60): returns the name "cdAnimDirectory"
+static void Stream_AnimDirName(X86Context& c) {
+    c.eax = 0x8383ECu;  // 0028BE60 mov eax, 0x8383EC
+    return Ret(c);  // 0028BE65 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0028BE60) { decomp::exact::Stream_AnimDirName(ctx); }
+namespace decomp::exact {
+// Stream_MeshDirName (0028BE70): returns the name "cdMeshDirectory"
+static void Stream_MeshDirName(X86Context& c) {
+    c.eax = 0x8383FCu;  // 0028BE70 mov eax, 0x8383FC
+    return Ret(c);  // 0028BE75 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0028BE70) { decomp::exact::Stream_MeshDirName(ctx); }
+namespace decomp::exact {
+// Stream_MeshFileDirName (0028BE80): returns the name "cdMeshFileDirectory"
+static void Stream_MeshFileDirName(X86Context& c) {
+    c.eax = 0x83840Cu;  // 0028BE80 mov eax, 0x83840C
+    return Ret(c);  // 0028BE85 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0028BE80) { decomp::exact::Stream_MeshFileDirName(ctx); }
+namespace decomp::exact {
+// Stream_TextureDirName (0028BE90): returns the name "cdTextureDirectory"
+static void Stream_TextureDirName(X86Context& c) {
+    c.eax = 0x838420u;  // 0028BE90 mov eax, 0x838420
+    return Ret(c);  // 0028BE95 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0028BE90) { decomp::exact::Stream_TextureDirName(ctx); }
 DECOMP_FUNC(0028EE00) { decomp::Stream_LoadStb(ctx); }
 DECOMP_FUNC(00298490) { decomp::Zone_FindAssetByName(ctx); }
 DECOMP_FUNC(0029AD80) { decomp::Zone_FindAssetByHash(ctx); }
@@ -610,27 +624,31 @@ namespace {
 
 using namespace decomp::regs;
 
+}  // namespace
+}  // namespace
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
 // Stream_LoadXmbInto (eax file, esi slot, table; ret 4): the file's +0x18 made absolute, 0x55b00 and 0x23cfb0 on
 // it, then the file put in the table's slot
-void Stream_LoadXmbInto(X86Context& c) {
-    Push(c, c.ebx);
-    c.ebx = c.eax;
-    c.edx = R32(c.ebx + 0x18);
-    c.edx += c.ebx;
-    Push(c, c.ebx);
-    c.ecx = c.edx;
-    W32(c.ebx + 0x18, c.edx);
-    CallAt(c, 0x00055B00, 0x0023D053);
-    Push(c, c.esi);
-    CallAt(c, 0x0023CFB0, 0x0023D059);
-    c.eax = R32(c.esp + 8);
-    W32(c.eax + c.esi * 4 + 4, c.ebx);
-    c.ebx = Pop(c);
-    Ret(c, 4);
+static void Stream_LoadXmbInto(X86Context& c) {
+    Push(c, c.ebx);  // 0023D040 push ebx
+    c.ebx = c.eax;  // 0023D041 mov ebx, eax
+    c.edx = R32(c.ebx + 0x18u);  // 0023D043 mov edx, [ebx+0x18]
+    c.edx = c.edx + c.ebx;  // 0023D046 add edx, ebx
+    Push(c, c.ebx);  // 0023D048 push ebx
+    c.ecx = c.edx;  // 0023D049 mov ecx, edx
+    W32(c.ebx + 0x18u, c.edx);  // 0023D04B mov [ebx+0x18], edx
+    CallAt(c, 0x00055B00, 0x0023D053);  // 0023D04E call 0x00055B00
+    Push(c, c.esi);  // 0023D053 push esi
+    CallAt(c, 0x0023CFB0, 0x0023D059);  // 0023D054 call 0x0023CFB0
+    c.eax = R32(c.esp + 0x8u);  // 0023D059 mov eax, [esp+0x08]
+    W32(c.eax + c.esi * 4 + 0x4u, c.ebx);  // 0023D05D mov [eax+esi*4+0x04], ebx
+    c.ebx = Pop(c);  // 0023D061 pop ebx
+    return Ret(c, 0x4);  // 0023D062 ret 0x04
 }
-}  // namespace
-}  // namespace
-DECOMP_FUNC(0023D040) { decomp::Stream_LoadXmbInto(ctx); }
+}  // namespace decomp::exact
+DECOMP_FUNC(0023D040) { decomp::exact::Stream_LoadXmbInto(ctx); }
 
 // ---- from g_small5.cpp ----
 // Small actor, physics, vehicle, renderer, effects and game entity helpers in 0x200000-0x26FFFF,
@@ -648,25 +666,27 @@ namespace {
 
 using namespace decomp::regs;
 
+}  // namespace
+}  // namespace
+namespace decomp::exact {
 // Stream_RelocateSkeletonPack (00241F10): the pack's table offset (+0x18) made a pointer and relocated, its
 // skeletons resolved, and the pack stored in slot edi of the argument (ret 4) (in: ESI, EDI)
-void Stream_RelocateSkeletonPack(X86Context& c) {
-    c.eax = R32(c.esi + 0x18u);
-    c.eax = c.eax + c.esi;
-    Push(c, c.esi);
-    c.ecx = c.eax;
-    W32(c.esi + 0x18u, c.eax);
-    CallAt(c, 0x00055B00, 0x00241F20);
-    Push(c, c.edi);
-    Push(c, c.esi);
-    CallAt(c, 0x00241D00, 0x00241F27);
-    c.eax = R32(c.esp + 0x4u);
-    W32(c.eax + c.edi * 4 + 0x4u, c.esi);
-    return Ret(c, 0x4);
+static void Stream_RelocateSkeletonPack(X86Context& c) {
+    c.eax = R32(c.esi + 0x18u);  // 00241F10 mov eax, [esi+0x18]
+    c.eax = c.eax + c.esi;  // 00241F13 add eax, esi
+    Push(c, c.esi);  // 00241F15 push esi
+    c.ecx = c.eax;  // 00241F16 mov ecx, eax
+    W32(c.esi + 0x18u, c.eax);  // 00241F18 mov [esi+0x18], eax
+    CallAt(c, 0x00055B00, 0x00241F20);  // 00241F1B call 0x00055B00
+    Push(c, c.edi);  // 00241F20 push edi
+    Push(c, c.esi);  // 00241F21 push esi
+    CallAt(c, 0x00241D00, 0x00241F27);  // 00241F22 call 0x00241D00
+    c.eax = R32(c.esp + 0x4u);  // 00241F27 mov eax, [esp+0x04]
+    W32(c.eax + c.edi * 4 + 0x4u, c.esi);  // 00241F2B mov [eax+edi*4+0x04], esi
+    return Ret(c, 0x4);  // 00241F2F ret 0x04
 }
-}  // namespace
-}  // namespace
-DECOMP_FUNC(00241F10) { decomp::Stream_RelocateSkeletonPack(ctx); }
+}  // namespace decomp::exact
+DECOMP_FUNC(00241F10) { decomp::exact::Stream_RelocateSkeletonPack(ctx); }
 
 // ---- from managers.cpp ----
 // The resource managers: their creation at start-up (models, xmpb, light grid, anim trees, localized strings, sound
@@ -1782,27 +1802,6 @@ void TransformPoint2(X86Context& c) {
     return Ret(c);
 }
 
-// Zone_FindByName (0029D5C0): the +4 of the zone named eax (hash of the name, Zone_FindByHash on 0x95F5D8), 0 when
-// missing (in: EAX)
-void Zone_FindByName(X86Context& c) {
-    uint32_t ua = 0;
-    ua = c.eax;
-    Push(c, c.esi);
-    c.esi = R32(0x95F5D8u);
-    if (ua == 0) goto loc_0029D5E1;
-    CallAt(c, 0x00024440, 0x0029D5D0);
-    Push(c, c.eax);
-    c.eax = c.esi;
-    CallAt(c, 0x002984F0, 0x0029D5D8);
-    if (c.eax == 0) goto loc_0029D5E1;
-    c.eax = R32(c.eax + 0x4u);
-    c.esi = Pop(c);
-    return Ret(c);
-loc_0029D5E1:
-    c.eax = 0u;
-    c.esi = Pop(c);
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 
@@ -1848,7 +1847,30 @@ DECOMP_FUNC(00296DC0) { decomp::Pack_RelocateIntoSlot2(ctx); }
 DECOMP_FUNC(00296E30) { decomp::Pack_RelocateIntoSlot3(ctx); }
 DECOMP_FUNC(00298440) { decomp::Zone_LookupValue(ctx); }
 DECOMP_FUNC(0029A1A0) { decomp::TransformPoint2(ctx); }
-DECOMP_FUNC(0029D5C0) { decomp::Zone_FindByName(ctx); }
+namespace decomp::exact {
+// Zone_FindByName (0029D5C0): the +4 of the zone named eax (hash of the name, Zone_FindByHash on 0x95F5D8), 0 when
+// missing (in: EAX)
+static void Zone_FindByName(X86Context& c) {
+    uint32_t ua = 0;
+    ua = c.eax;
+    Push(c, c.esi);  // 0029D5C2 push esi
+    c.esi = R32(0x95F5D8u);  // 0029D5C3 mov esi, [0x0095F5D8]
+    if (ua == 0) goto loc_0029D5E1;  // 0029D5C9 jz 0x0029D5E1
+    CallAt(c, 0x00024440, 0x0029D5D0);  // 0029D5CB call 0x00024440
+    Push(c, c.eax);  // 0029D5D0 push eax
+    c.eax = c.esi;  // 0029D5D1 mov eax, esi
+    CallAt(c, 0x002984F0, 0x0029D5D8);  // 0029D5D3 call 0x002984F0
+    if (c.eax == 0) goto loc_0029D5E1;  // 0029D5DA jz 0x0029D5E1
+    c.eax = R32(c.eax + 0x4u);  // 0029D5DC mov eax, [eax+0x04]
+    c.esi = Pop(c);  // 0029D5DF pop esi
+    return Ret(c);  // 0029D5E0 ret
+loc_0029D5E1:
+    c.eax = 0u;  // 0029D5E1 xor eax, eax
+    c.esi = Pop(c);  // 0029D5E3 pop esi
+    return Ret(c);  // 0029D5E4 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0029D5C0) { decomp::exact::Zone_FindByName(ctx); }
 
 // ---- from qcommon_glue.cpp ----
 // Small engine-core functions that hand their work on: three of the stream's zone loaders (anim trees, dcg, the
@@ -5570,27 +5592,6 @@ namespace {
 
 using namespace decomp::regs;
 
-// Stream_EmptyUnused_28BC40 (0028BC40): an empty function (ret only); nothing in the game's code or data refers to
-// it (no caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void Stream_EmptyUnused_28BC40(X86Context& c) {
-    return Ret(c);
-}
-
-// Stream_EmptyUnused_28BD90 (0028BD90): an empty function (ret only); nothing in the game's code or data refers to
-// it (no caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void Stream_EmptyUnused_28BD90(X86Context& c) {
-    return Ret(c);
-}
-
-// Stream_EmptyUnused_28BE00 (0028BE00): an empty function (ret only); nothing in the game's code or data refers to
-// it (no caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void Stream_EmptyUnused_28BE00(X86Context& c) {
-    return Ret(c);
-}
-
 // Stream_EmptyUnused_28C230 (0028C230): an empty function (ret only); nothing in the game's code or data refers to
 // it (no caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
 // address
@@ -5606,9 +5607,33 @@ void Stream_EmptyUnused_28D040(X86Context& c) {
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(0028BC40) { decomp::Stream_EmptyUnused_28BC40(ctx); }
-DECOMP_FUNC(0028BD90) { decomp::Stream_EmptyUnused_28BD90(ctx); }
-DECOMP_FUNC(0028BE00) { decomp::Stream_EmptyUnused_28BE00(ctx); }
+namespace decomp::exact {
+// Stream_EmptyUnused_28BC40 (0028BC40): an empty function (ret only); nothing in the game's code or data refers to
+// it (no caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+static void Stream_EmptyUnused_28BC40(X86Context& c) {
+    return Ret(c);  // 0028BC40 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0028BC40) { decomp::exact::Stream_EmptyUnused_28BC40(ctx); }
+namespace decomp::exact {
+// Stream_EmptyUnused_28BD90 (0028BD90): an empty function (ret only); nothing in the game's code or data refers to
+// it (no caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+static void Stream_EmptyUnused_28BD90(X86Context& c) {
+    return Ret(c);  // 0028BD90 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0028BD90) { decomp::exact::Stream_EmptyUnused_28BD90(ctx); }
+namespace decomp::exact {
+// Stream_EmptyUnused_28BE00 (0028BE00): an empty function (ret only); nothing in the game's code or data refers to
+// it (no caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+static void Stream_EmptyUnused_28BE00(X86Context& c) {
+    return Ret(c);  // 0028BE00 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0028BE00) { decomp::exact::Stream_EmptyUnused_28BE00(ctx); }
 DECOMP_FUNC(0028C230) { decomp::Stream_EmptyUnused_28C230(ctx); }
 DECOMP_FUNC(0028D040) { decomp::Stream_EmptyUnused_28D040(ctx); }
 
@@ -6550,34 +6575,39 @@ namespace {
 
 using namespace decomp::regs;
 
+}  // namespace
+}  // namespace
+namespace decomp::exact {
 // Stream_SetField1C0 (0028BBF0): ecx stored at eax+0x1C0 (in: EAX, ECX)
-void Stream_SetField1C0(X86Context& c) {
-    W32(c.eax + 0x1C0u, c.ecx);
-    return Ret(c);
+static void Stream_SetField1C0(X86Context& c) {
+    W32(c.eax + 0x1C0u, c.ecx);  // 0028BBF0 mov [eax+0x1C0], ecx
+    return Ret(c);  // 0028BBF6 ret
 }
-
+}  // namespace decomp::exact
+DECOMP_FUNC(0028BBF0) { decomp::exact::Stream_SetField1C0(ctx); }
+namespace decomp::exact {
 // Stream_Thunk_CA690 (0028BC00): a jump to 0xCA690
-void Stream_Thunk_CA690(X86Context& c) {
-    return Jump(c, 0x000CA690);
+static void Stream_Thunk_CA690(X86Context& c) {
+    return Jump(c, 0x000CA690);  // 0028BC00 jmp 0x000CA690
 }
-
+}  // namespace decomp::exact
+DECOMP_FUNC(0028BC00) { decomp::exact::Stream_Thunk_CA690(ctx); }
+namespace decomp::exact {
 // Stream_ClearField18 (0028BDA0): the word at eax+0x18 cleared (in: EAX)
-void Stream_ClearField18(X86Context& c) {
-    W32(c.eax + 0x18u, 0x0u);
-    return Ret(c);
+static void Stream_ClearField18(X86Context& c) {
+    W32(c.eax + 0x18u, 0x0u);  // 0028BDA0 mov dword ptr [eax+0x18], 0x00
+    return Ret(c);  // 0028BDA7 ret
 }
-
+}  // namespace decomp::exact
+DECOMP_FUNC(0028BDA0) { decomp::exact::Stream_ClearField18(ctx); }
+namespace decomp::exact {
 // Stream_ClearSlot5C (0028BDF0): the word at eax+0x5C + ecx*4 cleared (in: EAX, ECX)
-void Stream_ClearSlot5C(X86Context& c) {
-    W32(c.eax + c.ecx * 4 + 0x5Cu, 0x0u);
-    return Ret(c);
+static void Stream_ClearSlot5C(X86Context& c) {
+    W32(c.eax + c.ecx * 4 + 0x5Cu, 0x0u);  // 0028BDF0 mov dword ptr [eax+ecx*4+0x5C], 0x00
+    return Ret(c);  // 0028BDF8 ret
 }
-}  // namespace
-}  // namespace
-DECOMP_FUNC(0028BBF0) { decomp::Stream_SetField1C0(ctx); }
-DECOMP_FUNC(0028BC00) { decomp::Stream_Thunk_CA690(ctx); }
-DECOMP_FUNC(0028BDA0) { decomp::Stream_ClearField18(ctx); }
-DECOMP_FUNC(0028BDF0) { decomp::Stream_ClearSlot5C(ctx); }
+}  // namespace decomp::exact
+DECOMP_FUNC(0028BDF0) { decomp::exact::Stream_ClearSlot5C(ctx); }
 
 // ---- from eng_small6.cpp ----
 // Small engine helpers (messages, parsing, keys, client, script, animation and text) in 0x2A0000-0x2F3FFF,

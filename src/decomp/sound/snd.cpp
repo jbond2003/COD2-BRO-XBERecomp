@@ -90,62 +90,66 @@ namespace {
 
 using namespace decomp::regs;
 
+}  // namespace
+}  // namespace
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
 // SoundComponent_IsDone (0029D740): (ECX sound component): whether it has finished: inactive, its entity gone, its
 // delay passed or its sound done (in: ECX, EBX, EAX)
-void SoundComponent_IsDone(X86Context& c) {
+static void SoundComponent_IsDone(X86Context& c) {
     uint32_t ua = 0, ub = 0;
-    Push(c, c.ebx);
-    SetLow16(c.ebx, uint32_t(R16(c.ecx + 0x2Au)));
-    SetLow8(c.eax, (c.ebx & 0xFF));
-    SetLow8(c.eax, (c.eax & 0xFF) >> 1u);
-    if (((c.eax & 0xFF) & 0x1u) == 0) {
-        SetLow8(c.eax, 0u);
-        c.ebx = Pop(c);
-        return Ret(c);
+    Push(c, c.ebx);  // 0029D740 push ebx
+    SetLow16(c.ebx, uint32_t(R16(c.ecx + 0x2Au)));  // 0029D741 mov bx, word ptr [ecx+0x2A]
+    SetLow8(c.eax, (c.ebx & 0xFF));  // 0029D745 mov al, bl
+    SetLow8(c.eax, (c.eax & 0xFF) >> 1u);  // 0029D747 shr al, 0x01
+    if (((c.eax & 0xFF) & 0x1u) == 0) {  // 0029D74B jnz 0x0029D751
+        SetLow8(c.eax, 0u);  // 0029D74D xor al, al
+        c.ebx = Pop(c);  // 0029D74F pop ebx
+        return Ret(c);  // 0029D750 ret
     }
-    c.edx = R32(c.ecx + 0xCu);
-    c.eax = c.edx;
-    c.eax = c.eax & 0xFFFu;
+    c.edx = R32(c.ecx + 0xCu);  // 0029D751 mov edx, [ecx+0x0C]
+    c.eax = c.edx;  // 0029D754 mov eax, edx
+    c.eax = c.eax & 0xFFFu;  // 0029D756 and eax, 0xFFF
     ua = c.eax; ub = 0x540u;
-    Push(c, c.esi);
-    if (int32_t(ua) >= int32_t(ub)) goto loc_0029D77C;
-    c.esi = R32(c.eax * 8 + 0x97A96Cu);
-    c.edx = c.edx >> 12u;
-    if (c.edx != c.esi) goto loc_0029D77C;
-    c.edx = R32(c.eax * 8 + 0x97A968u);
-    if (c.edx != 0) goto loc_0029D782;
+    Push(c, c.esi);  // 0029D760 push esi
+    if (int32_t(ua) >= int32_t(ub)) goto loc_0029D77C;  // 0029D761 jnl 0x0029D77C
+    c.esi = R32(c.eax * 8 + 0x97A96Cu);  // 0029D763 mov esi, [eax*8+0x97A96C]
+    c.edx = c.edx >> 12u;  // 0029D76A shr edx, 0x0C
+    if (c.edx != c.esi) goto loc_0029D77C;  // 0029D76F jnz 0x0029D77C
+    c.edx = R32(c.eax * 8 + 0x97A968u);  // 0029D771 mov edx, [eax*8+0x97A968]
+    if (c.edx != 0) goto loc_0029D782;  // 0029D77A jnz 0x0029D782
 loc_0029D77C:
-    if ((uint32_t(R8(c.ecx + 0x10u)) & 0x1u) == 0) goto loc_0029D7BA;
+    if ((uint32_t(R8(c.ecx + 0x10u)) & 0x1u) == 0) goto loc_0029D7BA;  // 0029D780 jz 0x0029D7BA
 loc_0029D782:
-    if ((uint32_t(R8(c.ecx + 0x2Au)) & 0x1u) != 0) {
-        c.xmm[0] = X86Xmm{};
-        if (c.xmm[0].f[0] >= F(c.ecx + 0x1Cu)) goto loc_0029D7BA;
+    if ((uint32_t(R8(c.ecx + 0x2Au)) & 0x1u) != 0) {  // 0029D786 jz 0x0029D791
+        c.xmm[0] = X86Xmm{};  // 0029D788 xorps xmm0, xmm0
+        if (c.xmm[0].f[0] >= F(c.ecx + 0x1Cu)) goto loc_0029D7BA;  // 0029D78F jnb 0x0029D7BA
     }
-    SetLow8(c.ebx, (c.ebx & 0xFF) >> 5u);
-    if (((c.ebx & 0xFF) & 0x1u) != 0) {
-        c.esi = Pop(c);
-        SetLow8(c.eax, 0u);
-        c.ebx = Pop(c);
-        return Ret(c);
+    SetLow8(c.ebx, (c.ebx & 0xFF) >> 5u);  // 0029D791 shr bl, 0x05
+    if (((c.ebx & 0xFF) & 0x1u) != 0) {  // 0029D797 jz 0x0029D79E
+        c.esi = Pop(c);  // 0029D799 pop esi
+        SetLow8(c.eax, 0u);  // 0029D79A xor al, al
+        c.ebx = Pop(c);  // 0029D79C pop ebx
+        return Ret(c);  // 0029D79D ret
     }
-    c.esi = c.ecx + 0x64u;
-    c.eax = c.esi;
-    CallAt(c, 0x00013890, 0x0029D7A8);
-    if (c.eax == 0) goto loc_0029D7BA;
-    c.eax = c.esi;
-    CallAt(c, 0x00013890, 0x0029D7B3);
-    c.esi = Pop(c);
-    c.ebx = Pop(c);
-    return Jump(c, 0x002B6CD0);
+    c.esi = c.ecx + 0x64u;  // 0029D79E lea esi, [ecx+0x64]
+    c.eax = c.esi;  // 0029D7A1 mov eax, esi
+    CallAt(c, 0x00013890, 0x0029D7A8);  // 0029D7A3 call 0x00013890
+    if (c.eax == 0) goto loc_0029D7BA;  // 0029D7AA jz 0x0029D7BA
+    c.eax = c.esi;  // 0029D7AC mov eax, esi
+    CallAt(c, 0x00013890, 0x0029D7B3);  // 0029D7AE call 0x00013890
+    c.esi = Pop(c);  // 0029D7B3 pop esi
+    c.ebx = Pop(c);  // 0029D7B4 pop ebx
+    return Jump(c, 0x002B6CD0);  // 0029D7B5 jmp 0x002B6CD0
 loc_0029D7BA:
-    c.esi = Pop(c);
-    SetLow8(c.eax, 0x1u);
-    c.ebx = Pop(c);
-    return Ret(c);
+    c.esi = Pop(c);  // 0029D7BA pop esi
+    SetLow8(c.eax, 0x1u);  // 0029D7BB mov al, 0x01
+    c.ebx = Pop(c);  // 0029D7BD pop ebx
+    return Ret(c);  // 0029D7BE ret
 }
-}  // namespace
-}  // namespace
-DECOMP_FUNC(0029D740) { decomp::SoundComponent_IsDone(ctx); }
+}  // namespace decomp::exact
+DECOMP_FUNC(0029D740) { decomp::exact::SoundComponent_IsDone(ctx); }
 
 // ---- from eng_small5.cpp ----
 // Small engine helpers (messages, parsing, keys, client, script, animation and text) in 0x2A0000-0x2F3FFF,

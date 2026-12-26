@@ -519,25 +519,6 @@ loc_00293188:
     return Ret(c);
 }
 
-// Lerp (00293230): xmm1 plus (xmm0 less xmm1) times the argument (in: XMM0, XMM1)
-void Lerp(X86Context& c) {
-    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[1].f[0];
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x4u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    return Ret(c);
-}
-
-// AngleNormalizeShort (00294250): the angle xmm0 through a 16-bit short (times 65536/360, back by 360/65536) (in:
-// XMM0)
-void AngleNormalizeShort(X86Context& c) {
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EBD8u);
-    c.eax = uint32_t(sse_cvtt(c.xmm[0].f[0]));
-    c.eax = c.eax & 0xFFFFu;
-    c.xmm[0].f[0] = float(int32_t(c.eax));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EBD4u);
-    return Ret(c);
-}
-
 // LerpAngle (00294270): from xmm1 to xmm0 by the argument fraction, the shorter way round (in: XMM0, XMM1)
 void LerpAngle(X86Context& c) {
     float fa = 0, fb = 0;
@@ -847,8 +828,30 @@ void VectorNormalizeFast(X86Context& c) {
 }  // namespace
 }  // namespace
 DECOMP_FUNC(00293170) { decomp::Clamp01(ctx); }
-DECOMP_FUNC(00293230) { decomp::Lerp(ctx); }
-DECOMP_FUNC(00294250) { decomp::AngleNormalizeShort(ctx); }
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+static void Lerp(X86Context& c) {
+    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[1].f[0];  // 00293230 subss xmm0, xmm1
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x4u);  // 00293234 mulss xmm0, [esp+0x04]
+    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 0029323A addss xmm0, xmm1
+    return Ret(c);  // 0029323E ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00293230) { decomp::exact::Lerp(ctx); }
+namespace decomp::exact {
+// AngleNormalizeShort (00294250): the angle xmm0 through a 16-bit short (times 65536/360, back by 360/65536) (in:
+// XMM0)
+static void AngleNormalizeShort(X86Context& c) {
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EBD8u);  // 00294250 mulss xmm0, [0x0083EBD8]
+    c.eax = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 00294258 cvttss2si eax, xmm0
+    c.eax = c.eax & 0xFFFFu;  // 0029425C and eax, 0xFFFF
+    c.xmm[0].f[0] = float(int32_t(c.eax));  // 00294261 cvtsi2ss xmm0, eax
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EBD4u);  // 00294265 mulss xmm0, [0x0083EBD4]
+    return Ret(c);  // 0029426D ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00294250) { decomp::exact::AngleNormalizeShort(ctx); }
 DECOMP_FUNC(00294270) { decomp::LerpAngle(ctx); }
 DECOMP_FUNC(00294500) { decomp::MatrixMultiplyVec(ctx); }
 DECOMP_FUNC(00294580) { decomp::MatrixTransposeMultiplyVec(ctx); }

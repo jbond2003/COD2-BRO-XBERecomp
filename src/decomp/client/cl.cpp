@@ -181,45 +181,49 @@ loc_0027AB3A:
     return Ret(c);
 }
 
-// SCR_RedrawFrontBuffer (00293720): the front buffer redrawn as a 640x480 quad (an empty frame first, then one
-// with clear flags 0xf3).
-void SCR_RedrawFrontBuffer(X86Context& c) {
-    c.eax = c.esp - 0x64u;
-    c.esp = c.esp - 0x64u;
-    Push(c, c.eax);
-    CallAt(c, 0x0005DDB0, 0x0029372D);
-    CallAt(c, 0x00064690, 0x00293732);
-    Push(c, 0x0u);
-    CallAt(c, 0x0005E430, 0x00293739);
-    CallAt(c, 0x00064EC0, 0x0029373E);
-    CallAt(c, 0x00064660, 0x00293743);
-    CallAt(c, 0x0006AAB0, 0x00293748);
-    Push(c, c.eax);
-    c.ecx = c.esp + 0xCu;
-    Push(c, c.ecx);
-    CallAt(c, 0x0005DE20, 0x00293753);
-    Push(c, 0x43F00000u);
-    Push(c, 0x44200000u);
-    Push(c, 0x0u);
-    c.edx = c.esp + 0x1Cu;
-    Push(c, 0x0u);
-    Push(c, c.edx);
-    CallAt(c, 0x0005DED0, 0x0029376B);
-    CallAt(c, 0x00064690, 0x00293770);
-    Push(c, 0xF3u);
-    CallAt(c, 0x0005E430, 0x0029377A);
-    c.eax = c.esp + 0x28u;
-    Push(c, c.eax);
-    CallAt(c, 0x0005E270, 0x00293784);
-    CallAt(c, 0x00064EC0, 0x00293789);
-    CallAt(c, 0x00064660, 0x0029378E);
-    c.esp = c.esp + 0x90u;
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(0027AB20) { decomp::CL_GetConfigStringText(ctx); }
-DECOMP_FUNC(00293720) { decomp::SCR_RedrawFrontBuffer(ctx); }
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// SCR_RedrawFrontBuffer (00293720): the front buffer redrawn as a 640x480 quad (an empty frame first, then one
+// with clear flags 0xf3).
+static void SCR_RedrawFrontBuffer(X86Context& c) {
+    c.eax = c.esp - 0x64u;  // 00293720 lea eax, [esp-0x64]
+    c.esp = c.esp - 0x64u;  // 00293724 sub esp, 0x64
+    Push(c, c.eax);  // 00293727 push eax
+    CallAt(c, 0x0005DDB0, 0x0029372D);  // 00293728 call 0x0005DDB0
+    CallAt(c, 0x00064690, 0x00293732);  // 0029372D call 0x00064690
+    Push(c, 0x0u);  // 00293732 push 0x00
+    CallAt(c, 0x0005E430, 0x00293739);  // 00293734 call 0x0005E430
+    CallAt(c, 0x00064EC0, 0x0029373E);  // 00293739 call 0x00064EC0
+    CallAt(c, 0x00064660, 0x00293743);  // 0029373E call 0x00064660
+    CallAt(c, 0x0006AAB0, 0x00293748);  // 00293743 call 0x0006AAB0
+    Push(c, c.eax);  // 00293748 push eax
+    c.ecx = c.esp + 0xCu;  // 00293749 lea ecx, [esp+0x0C]
+    Push(c, c.ecx);  // 0029374D push ecx
+    CallAt(c, 0x0005DE20, 0x00293753);  // 0029374E call 0x0005DE20
+    Push(c, 0x43F00000u);  // 00293753 push 0x43F00000
+    Push(c, 0x44200000u);  // 00293758 push 0x44200000
+    Push(c, 0x0u);  // 0029375D push 0x00
+    c.edx = c.esp + 0x1Cu;  // 0029375F lea edx, [esp+0x1C]
+    Push(c, 0x0u);  // 00293763 push 0x00
+    Push(c, c.edx);  // 00293765 push edx
+    CallAt(c, 0x0005DED0, 0x0029376B);  // 00293766 call 0x0005DED0
+    CallAt(c, 0x00064690, 0x00293770);  // 0029376B call 0x00064690
+    Push(c, 0xF3u);  // 00293770 push 0xF3
+    CallAt(c, 0x0005E430, 0x0029377A);  // 00293775 call 0x0005E430
+    c.eax = c.esp + 0x28u;  // 0029377A lea eax, [esp+0x28]
+    Push(c, c.eax);  // 0029377E push eax
+    CallAt(c, 0x0005E270, 0x00293784);  // 0029377F call 0x0005E270
+    CallAt(c, 0x00064EC0, 0x00293789);  // 00293784 call 0x00064EC0
+    CallAt(c, 0x00064660, 0x0029378E);  // 00293789 call 0x00064660
+    c.esp = c.esp + 0x90u;  // 0029378E add esp, 0x90
+    return Ret(c);  // 00293794 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00293720) { decomp::exact::SCR_RedrawFrontBuffer(ctx); }
 
 // ---- from cl.cpp ----
 // The client's input commands: the key buttons (kbutton_t: two keys holding it down, the down time, the milliseconds
@@ -6137,23 +6141,6 @@ namespace {
 
 using namespace decomp::regs;
 
-// IN_PadConnected (00293680): while the flag at 0x95F538 is clear, whether the argument's pad is connected
-// (IN_PadCreate, IN_PadIsConnected); else false (in: EAX)
-void IN_PadConnected(X86Context& c) {
-    SetLow8(c.eax, uint32_t(R8(0x95F538u)));
-    if ((c.eax & 0xFF) != 0) {
-        SetLow8(c.eax, 0u);
-        return Ret(c);
-    }
-    c.eax = R32(c.esp + 0x4u);
-    Push(c, c.eax);
-    CallAt(c, 0x00055E40, 0x00293696);
-    c.ecx = c.eax;
-    CallAt(c, 0x000560E0, 0x0029369D);
-    SetLow8(c.eax, ((c.eax & 0xFF) != 0) ? 1u : 0u);
-    return Ret(c);
-}
-
 // FXCmd_SetTransform (00298DF0): the command's (edx+0x8D20) flag 4 set and 12 words of ebx copied to its +0x1C0;
 // with the argument set, its flags 8 set and ebx+0x20 kept at +0x1B8 (ret 4) (in: EDX, EBX)
 void FXCmd_SetTransform(X86Context& c) {
@@ -6240,7 +6227,25 @@ void Rumble_SetScaleByRange(X86Context& c) {
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(00293680) { decomp::IN_PadConnected(ctx); }
+namespace decomp::exact {
+// IN_PadConnected (00293680): while the flag at 0x95F538 is clear, whether the argument's pad is connected
+// (IN_PadCreate, IN_PadIsConnected); else false (in: EAX)
+static void IN_PadConnected(X86Context& c) {
+    SetLow8(c.eax, uint32_t(R8(0x95F538u)));  // 00293680 mov al, byte ptr [0x0095F538]
+    if ((c.eax & 0xFF) != 0) {  // 00293687 jz 0x0029368C
+        SetLow8(c.eax, 0u);  // 00293689 xor al, al
+        return Ret(c);  // 0029368B ret
+    }
+    c.eax = R32(c.esp + 0x4u);  // 0029368C mov eax, [esp+0x04]
+    Push(c, c.eax);  // 00293690 push eax
+    CallAt(c, 0x00055E40, 0x00293696);  // 00293691 call 0x00055E40
+    c.ecx = c.eax;  // 00293696 mov ecx, eax
+    CallAt(c, 0x000560E0, 0x0029369D);  // 00293698 call 0x000560E0
+    SetLow8(c.eax, ((c.eax & 0xFF) != 0) ? 1u : 0u);  // 0029369F setnz al
+    return Ret(c);  // 002936A2 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00293680) { decomp::exact::IN_PadConnected(ctx); }
 DECOMP_FUNC(00298DF0) { decomp::FXCmd_SetTransform(ctx); }
 DECOMP_FUNC(0029AF80) { decomp::Rumble_Destruct(ctx); }
 DECOMP_FUNC(0029B190) { decomp::Rumble_SetScaleByRange(ctx); }

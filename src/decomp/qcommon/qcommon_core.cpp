@@ -1985,28 +1985,30 @@ void StringMap_LookupInto(X86Context& c) {
     return Ret(c, 0x8);
 }
 
-// StringMap_LookupInto2 (0023CF90): the string map lookup (0x2BF80) of edx in ecx, with esi the output, which is
-// returned (ret 4) (in: ESI)
-void StringMap_LookupInto2(X86Context& c) {
-    Push(c, c.ecx);
-    Push(c, 0x0u);
-    W8(c.esp + 0x4u, uint8_t(0x0u));
-    c.eax = R32(c.esp + 0x4u);
-    Push(c, c.eax);
-    Push(c, c.ecx);
-    Push(c, c.esi);
-    Push(c, c.edx);
-    c.edx = R32(c.esp + 0x1Cu);
-    CallAt(c, 0x0002BF80, 0x0023CFA9);
-    c.eax = c.esi;
-    c.ecx = Pop(c);
-    return Ret(c, 0x4);
-}
 }  // namespace
 }  // namespace
 
 DECOMP_FUNC(00202990) { decomp::StringMap_LookupInto(ctx); }
-DECOMP_FUNC(0023CF90) { decomp::StringMap_LookupInto2(ctx); }
+namespace decomp::exact {
+// StringMap_LookupInto2 (0023CF90): the string map lookup (0x2BF80) of edx in ecx, with esi the output, which is
+// returned (ret 4) (in: ESI)
+static void StringMap_LookupInto2(X86Context& c) {
+    Push(c, c.ecx);  // 0023CF90 push ecx
+    Push(c, 0x0u);  // 0023CF91 push 0x00
+    W8(c.esp + 0x4u, uint8_t(0x0u));  // 0023CF93 mov byte ptr [esp+0x04], 0x00
+    c.eax = R32(c.esp + 0x4u);  // 0023CF98 mov eax, [esp+0x04]
+    Push(c, c.eax);  // 0023CF9C push eax
+    Push(c, c.ecx);  // 0023CF9D push ecx
+    Push(c, c.esi);  // 0023CF9E push esi
+    Push(c, c.edx);  // 0023CF9F push edx
+    c.edx = R32(c.esp + 0x1Cu);  // 0023CFA0 mov edx, [esp+0x1C]
+    CallAt(c, 0x0002BF80, 0x0023CFA9);  // 0023CFA4 call 0x0002BF80
+    c.eax = c.esi;  // 0023CFA9 mov eax, esi
+    c.ecx = Pop(c);  // 0023CFAB pop ecx
+    return Ret(c, 0x4);  // 0023CFAC ret 0x04
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0023CF90) { decomp::exact::StringMap_LookupInto2(ctx); }
 
 // ---- from managers.cpp ----
 // The resource managers: their creation at start-up (models, xmpb, light grid, anim trees, localized strings, sound

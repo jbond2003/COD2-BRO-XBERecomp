@@ -10212,16 +10212,6 @@ void Scr_SetStringCopy(X86Context& c) {
     return Ret(c, 0x4);
 }
 
-// Scr_CallWithArg_24D5D0 (0024D5D0): 0x28F60 called with ecx and the argument (ret 4)
-void Scr_CallWithArg_24D5D0(X86Context& c) {
-    c.eax = R32(c.esp + 0x4u);
-    Push(c, c.eax);
-    Push(c, c.ecx);
-    CallAt(c, 0x00028F60, 0x0024D5DB);
-    c.esp = c.esp + 0x8u;
-    return Ret(c, 0x4);
-}
-
 // Scr_MakeNamedString (002547D0): the name (esi) hashed (Com_HashKeyNoCase) and, when it is a name, added to the
 // name map (NameMap_Insert); the hash stored at edi, which is returned (in: ESI, EDI)
 void Scr_MakeNamedString(X86Context& c) {
@@ -10248,7 +10238,20 @@ void Scr_MakeNamedString(X86Context& c) {
 }  // namespace
 DECOMP_FUNC(0024B080) { decomp::Scr_FreeStringThunk(ctx); }
 DECOMP_FUNC(0024B090) { decomp::Scr_SetStringCopy(ctx); }
-DECOMP_FUNC(0024D5D0) { decomp::Scr_CallWithArg_24D5D0(ctx); }
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// Scr_CallWithArg_24D5D0 (0024D5D0): 0x28F60 called with ecx and the argument (ret 4)
+static void Scr_CallWithArg_24D5D0(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 0024D5D0 mov eax, [esp+0x04]
+    Push(c, c.eax);  // 0024D5D4 push eax
+    Push(c, c.ecx);  // 0024D5D5 push ecx
+    CallAt(c, 0x00028F60, 0x0024D5DB);  // 0024D5D6 call 0x00028F60
+    c.esp = c.esp + 0x8u;  // 0024D5DB add esp, 0x08
+    return Ret(c, 0x4);  // 0024D5DE ret 0x04
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0024D5D0) { decomp::exact::Scr_CallWithArg_24D5D0(ctx); }
 DECOMP_FUNC(002547D0) { decomp::Scr_MakeNamedString(ctx); }
 
 // ---- from qcom_small6.cpp ----

@@ -6768,59 +6768,6 @@ namespace {
 
 using namespace decomp::regs;
 
-// UI_SetItemWord20E (00293240): the item's (+0x8D20) short +0x20E from the argument (ret 4) (in: EAX, EDX)
-void UI_SetItemWord20E(X86Context& c) {
-    c.ecx = R32(c.eax + 0x8D20u);
-    SetLow16(c.edx, uint32_t(R16(c.esp + 0x4u)));
-    W16(c.ecx + 0x20Eu, uint16_t((c.edx & 0xFFFF)));
-    return Ret(c, 0x4);
-}
-
-// UI_SetItemField208 (00293260): the item's (+0x8D20) +0x208 set to edx (in: EAX, EDX)
-void UI_SetItemField208(X86Context& c) {
-    c.ecx = R32(c.eax + 0x8D20u);
-    W32(c.ecx + 0x208u, c.edx);
-    return Ret(c);
-}
-
-// UI_SetItemField200 (00293270): the item's (+0x8D20) +0x200 set to edx (in: EAX, EDX)
-void UI_SetItemField200(X86Context& c) {
-    c.ecx = R32(c.eax + 0x8D20u);
-    W32(c.ecx + 0x200u, c.edx);
-    return Ret(c);
-}
-
-// UI_SetItemString (00293280): the item's (+0x8D20) script string +0x1FC set from the argument and the argument's
-// string released (ret 4) (in: ECX)
-void UI_SetItemString(X86Context& c) {
-    c.ecx = R32(c.ecx + 0x8D20u);
-    c.eax = c.esp + 0x4u;
-    Push(c, c.eax);
-    c.ecx = c.ecx + 0x1FCu;
-    CallAt(c, 0x0011D600, 0x00293296);
-    c.ecx = c.esp + 0x4u;
-    CallAt(c, 0x0011D640, 0x0029329F);
-    return Ret(c, 0x4);
-}
-
-// UI_SetItemFlag2 (002932B0): with al set, bit 1 of the argument item's (+0x8D20) +0x20C set (ret 4) (in: EAX)
-void UI_SetItemFlag2(X86Context& c) {
-    if ((c.eax & 0xFF) != 0) {
-        c.eax = R32(c.esp + 0x4u);
-        c.eax = R32(c.eax + 0x8D20u);
-        c.eax = c.eax + 0x20Cu;
-        W8(c.eax, uint8_t(uint32_t(R8(c.eax)) | 0x2u));
-    }
-    return Ret(c, 0x4);
-}
-
-// UI_SetItemField204 (002932D0): the item's (+0x8D20) +0x204 set to edx (in: EAX, EDX)
-void UI_SetItemField204(X86Context& c) {
-    c.ecx = R32(c.eax + 0x8D20u);
-    W32(c.ecx + 0x204u, c.edx);
-    return Ret(c);
-}
-
 // UI_SetItemFlag8 (00296A60): bit 3 of the item's (+0x8D20) +0x20C set or cleared by cl (in: EAX, ECX)
 void UI_SetItemFlag8(X86Context& c) {
     c.eax = R32(c.eax + 0x8D20u);
@@ -6854,12 +6801,71 @@ void UI_SetItemColor(X86Context& c) {
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(00293240) { decomp::UI_SetItemWord20E(ctx); }
-DECOMP_FUNC(00293260) { decomp::UI_SetItemField208(ctx); }
-DECOMP_FUNC(00293270) { decomp::UI_SetItemField200(ctx); }
-DECOMP_FUNC(00293280) { decomp::UI_SetItemString(ctx); }
-DECOMP_FUNC(002932B0) { decomp::UI_SetItemFlag2(ctx); }
-DECOMP_FUNC(002932D0) { decomp::UI_SetItemField204(ctx); }
+namespace decomp::exact {
+// UI_SetItemWord20E (00293240): the item's (+0x8D20) short +0x20E from the argument (ret 4) (in: EAX, EDX)
+static void UI_SetItemWord20E(X86Context& c) {
+    c.ecx = R32(c.eax + 0x8D20u);  // 00293240 mov ecx, [eax+0x8D20]
+    SetLow16(c.edx, uint32_t(R16(c.esp + 0x4u)));  // 00293246 mov dx, word ptr [esp+0x04]
+    W16(c.ecx + 0x20Eu, uint16_t((c.edx & 0xFFFF)));  // 0029324B mov word ptr [ecx+0x20E], dx
+    return Ret(c, 0x4);  // 00293252 ret 0x04
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00293240) { decomp::exact::UI_SetItemWord20E(ctx); }
+namespace decomp::exact {
+// UI_SetItemField208 (00293260): the item's (+0x8D20) +0x208 set to edx (in: EAX, EDX)
+static void UI_SetItemField208(X86Context& c) {
+    c.ecx = R32(c.eax + 0x8D20u);  // 00293260 mov ecx, [eax+0x8D20]
+    W32(c.ecx + 0x208u, c.edx);  // 00293266 mov [ecx+0x208], edx
+    return Ret(c);  // 0029326C ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00293260) { decomp::exact::UI_SetItemField208(ctx); }
+namespace decomp::exact {
+// UI_SetItemField200 (00293270): the item's (+0x8D20) +0x200 set to edx (in: EAX, EDX)
+static void UI_SetItemField200(X86Context& c) {
+    c.ecx = R32(c.eax + 0x8D20u);  // 00293270 mov ecx, [eax+0x8D20]
+    W32(c.ecx + 0x200u, c.edx);  // 00293276 mov [ecx+0x200], edx
+    return Ret(c);  // 0029327C ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00293270) { decomp::exact::UI_SetItemField200(ctx); }
+namespace decomp::exact {
+// UI_SetItemString (00293280): the item's (+0x8D20) script string +0x1FC set from the argument and the argument's
+// string released (ret 4) (in: ECX)
+static void UI_SetItemString(X86Context& c) {
+    c.ecx = R32(c.ecx + 0x8D20u);  // 00293280 mov ecx, [ecx+0x8D20]
+    c.eax = c.esp + 0x4u;  // 00293286 lea eax, [esp+0x04]
+    Push(c, c.eax);  // 0029328A push eax
+    c.ecx = c.ecx + 0x1FCu;  // 0029328B add ecx, 0x1FC
+    CallAt(c, 0x0011D600, 0x00293296);  // 00293291 call 0x0011D600
+    c.ecx = c.esp + 0x4u;  // 00293296 lea ecx, [esp+0x04]
+    CallAt(c, 0x0011D640, 0x0029329F);  // 0029329A call 0x0011D640
+    return Ret(c, 0x4);  // 0029329F ret 0x04
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00293280) { decomp::exact::UI_SetItemString(ctx); }
+namespace decomp::exact {
+// UI_SetItemFlag2 (002932B0): with al set, bit 1 of the argument item's (+0x8D20) +0x20C set (ret 4) (in: EAX)
+static void UI_SetItemFlag2(X86Context& c) {
+    if ((c.eax & 0xFF) != 0) {  // 002932B2 jz 0x002932C6
+        c.eax = R32(c.esp + 0x4u);  // 002932B4 mov eax, [esp+0x04]
+        c.eax = R32(c.eax + 0x8D20u);  // 002932B8 mov eax, [eax+0x8D20]
+        c.eax = c.eax + 0x20Cu;  // 002932BE add eax, 0x20C
+        W8(c.eax, uint8_t(uint32_t(R8(c.eax)) | 0x2u));  // 002932C3 or byte ptr [eax], 0x02
+    }
+    return Ret(c, 0x4);  // 002932C6 ret 0x04
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(002932B0) { decomp::exact::UI_SetItemFlag2(ctx); }
+namespace decomp::exact {
+// UI_SetItemField204 (002932D0): the item's (+0x8D20) +0x204 set to edx (in: EAX, EDX)
+static void UI_SetItemField204(X86Context& c) {
+    c.ecx = R32(c.eax + 0x8D20u);  // 002932D0 mov ecx, [eax+0x8D20]
+    W32(c.ecx + 0x204u, c.edx);  // 002932D6 mov [ecx+0x204], edx
+    return Ret(c);  // 002932DC ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(002932D0) { decomp::exact::UI_SetItemField204(ctx); }
 DECOMP_FUNC(00296A60) { decomp::UI_SetItemFlag8(ctx); }
 DECOMP_FUNC(00298E40) { decomp::UI_SetItemColor(ctx); }
 

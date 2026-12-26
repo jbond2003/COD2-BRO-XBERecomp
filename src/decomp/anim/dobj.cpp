@@ -750,9 +750,8 @@ DECOMP_FUNC(0023AEA0) {
 namespace decomp::exact {
 using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
     regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
-// XModel_ResolveBoneNames (parts in esi): once (the first bone's +4 still 0), each bone's name (12-byte entries at
-// +0x14, +0x10 of them) looked up (0x2f5470) and added to the name map (0x300b30), the result in its +4. eax as the
-// game leaves it
+}  // namespace decomp::exact
+namespace decomp::exact {
 static void XModel_ResolveBoneNames(X86Context& c) {
     uint32_t ua = 0, ub = 0;
     if (c.esi == 0) goto loc_00241F0A;  // 00241EA2 jz 0x00241F0A
@@ -3391,42 +3390,45 @@ void DObj_GetTagIndexOrNone(X86Context& c) {
     return Ret(c);
 }
 
-// DObj_ModelNameForIndex (0023BE80): 0x23B160 of model slot eax (+0x38) of ecx (in: EAX, ECX)
-void DObj_ModelNameForIndex(X86Context& c) {
-    c.edx = R32(c.ecx + c.eax * 4 + 0x38u);
-    Push(c, c.edx);
-    CallAt(c, 0x0023B160, 0x0023BE8A);
-    c.esp = c.esp + 0x4u;
-    return Ret(c);
-}
-
-// DObj_GetModelBounds (0023BF00): when the first model (+0x38) is set: its mins into edx and its maxs into ecx (in:
-// EAX, EDX, ECX)
-void DObj_GetModelBounds(X86Context& c) {
-    c.eax = R32(c.eax + 0x38u);
-    if (c.eax != 0) {
-        Push(c, c.esi);
-        c.esi = R32(c.eax);
-        W32(c.edx, c.esi);
-        c.esi = R32(c.eax + 0x4u);
-        W32(c.edx + 0x4u, c.esi);
-        c.esi = R32(c.eax + 0x8u);
-        W32(c.edx + 0x8u, c.esi);
-        c.edx = R32(c.eax + 0x10u);
-        W32(c.ecx, c.edx);
-        c.edx = R32(c.eax + 0x14u);
-        W32(c.ecx + 0x4u, c.edx);
-        c.eax = R32(c.eax + 0x18u);
-        W32(c.ecx + 0x8u, c.eax);
-        c.esi = Pop(c);
-    }
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(0023B5B0) { decomp::DObj_GetTagIndexOrNone(ctx); }
-DECOMP_FUNC(0023BE80) { decomp::DObj_ModelNameForIndex(ctx); }
-DECOMP_FUNC(0023BF00) { decomp::DObj_GetModelBounds(ctx); }
+namespace decomp::exact {
+// DObj_ModelNameForIndex (0023BE80): 0x23B160 of model slot eax (+0x38) of ecx (in: EAX, ECX)
+static void DObj_ModelNameForIndex(X86Context& c) {
+    c.edx = R32(c.ecx + c.eax * 4 + 0x38u);  // 0023BE80 mov edx, [ecx+eax*4+0x38]
+    Push(c, c.edx);  // 0023BE84 push edx
+    CallAt(c, 0x0023B160, 0x0023BE8A);  // 0023BE85 call 0x0023B160
+    c.esp = c.esp + 0x4u;  // 0023BE8A add esp, 0x04
+    return Ret(c);  // 0023BE8D ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0023BE80) { decomp::exact::DObj_ModelNameForIndex(ctx); }
+namespace decomp::exact {
+// DObj_GetModelBounds (0023BF00): when the first model (+0x38) is set: its mins into edx and its maxs into ecx (in:
+// EAX, EDX, ECX)
+static void DObj_GetModelBounds(X86Context& c) {
+    c.eax = R32(c.eax + 0x38u);  // 0023BF00 mov eax, [eax+0x38]
+    if (c.eax != 0) {  // 0023BF05 jz 0x0023BF2A
+        Push(c, c.esi);  // 0023BF07 push esi
+        c.esi = R32(c.eax);  // 0023BF08 mov esi, [eax]
+        W32(c.edx, c.esi);  // 0023BF0A mov [edx], esi
+        c.esi = R32(c.eax + 0x4u);  // 0023BF0C mov esi, [eax+0x04]
+        W32(c.edx + 0x4u, c.esi);  // 0023BF0F mov [edx+0x04], esi
+        c.esi = R32(c.eax + 0x8u);  // 0023BF12 mov esi, [eax+0x08]
+        W32(c.edx + 0x8u, c.esi);  // 0023BF15 mov [edx+0x08], esi
+        c.edx = R32(c.eax + 0x10u);  // 0023BF18 mov edx, [eax+0x10]
+        W32(c.ecx, c.edx);  // 0023BF1B mov [ecx], edx
+        c.edx = R32(c.eax + 0x14u);  // 0023BF1D mov edx, [eax+0x14]
+        W32(c.ecx + 0x4u, c.edx);  // 0023BF20 mov [ecx+0x04], edx
+        c.eax = R32(c.eax + 0x18u);  // 0023BF23 mov eax, [eax+0x18]
+        W32(c.ecx + 0x8u, c.eax);  // 0023BF26 mov [ecx+0x08], eax
+        c.esi = Pop(c);  // 0023BF29 pop esi
+    }
+    return Ret(c);  // 0023BF2A ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0023BF00) { decomp::exact::DObj_GetModelBounds(ctx); }
 
 // ---- from g_vehicle.cpp ----
 // The server game's vehicles: the vehicle slots (0x0095f694, 0x340 bytes each, g_vehicleSlotCount a word at
@@ -3523,29 +3525,43 @@ DECOMP_FUNC(0023A340) {
 // linked through the node 0x80 bytes before it: +0 the next, +4 the previous, +0xec a flag, +0xf0 its cell.
 namespace decomp {
 
-// DObj_GetBounds: a model's bounds (its +0x38: mins at +0, maxs at +0x10) copied out; a model without them leaves
-// the three words of the game's frame (`frame`, never written) in both. Returns the bounds and the last word
-uint32_t DObj_GetBounds(uint32_t model, uint32_t mins, uint32_t maxs, uint32_t frame, uint32_t& last) {
-    const uint32_t bounds = at<uint32_t>(model, 0x38);
-    uint32_t lo[3], hi[3];
-    for (uint32_t i = 0; i < 3; i++) {
-        lo[i] = bounds ? at<uint32_t>(bounds, i * 4) : at<uint32_t>(frame, i * 4);
-        hi[i] = bounds ? at<uint32_t>(bounds, 0x10 + i * 4) : at<uint32_t>(frame, i * 4);
-    }
-    for (uint32_t i = 0; i < 3; i++) at<uint32_t>(mins, i * 4) = lo[i];
-    for (uint32_t i = 0; i < 3; i++) at<uint32_t>(maxs, i * 4) = hi[i];
-    last = hi[2];
-    return bounds;
-}
 }  // namespace
 
 // DObj_GetBounds (model; edx mins, ecx maxs): eax the bounds, xmm0 the last word copied
-DECOMP_FUNC(0023BE90) {
-    uint32_t last = 0;
-    ctx.eax = decomp::DObj_GetBounds(decomp::Arg(ctx, 0), ctx.edx, ctx.ecx, ctx.esp - 0xC, last);
-    ctx.xmm[0].u[0] = last, ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// DObj_GetBounds: a model's bounds (its +0x38: mins at +0, maxs at +0x10) copied out; a model without them leaves
+// the three words of the game's frame (`frame`, never written) in both. Returns the bounds and the last word
+static void DObj_GetBounds(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 0023BE90 mov eax, [esp+0x04]
+    c.eax = R32(c.eax + 0x38u);  // 0023BE94 mov eax, [eax+0x38]
+    c.esp = c.esp - 0xCu;  // 0023BE97 sub esp, 0x0C
+    if (c.eax != 0) {  // 0023BE9C jz 0x0023BEBD
+        LoadSS(c, 5, R32(c.eax));  // 0023BE9E movss xmm5, dword ptr [eax]
+        LoadSS(c, 4, R32(c.eax + 0x4u));  // 0023BEA2 movss xmm4, dword ptr [eax+0x04]
+        LoadSS(c, 3, R32(c.eax + 0x8u));  // 0023BEA7 movss xmm3, dword ptr [eax+0x08]
+        LoadSS(c, 2, R32(c.eax + 0x10u));  // 0023BEAC movss xmm2, dword ptr [eax+0x10]
+        LoadSS(c, 1, R32(c.eax + 0x14u));  // 0023BEB1 movss xmm1, dword ptr [eax+0x14]
+        LoadSS(c, 0, R32(c.eax + 0x18u));  // 0023BEB6 movss xmm0, dword ptr [eax+0x18]
+        goto loc_0023BEDF;  // 0023BEBB jmp 0x0023BEDF
+    }
+    LoadSS(c, 0, R32(c.esp + 0x8u));  // 0023BEBD movss xmm0, dword ptr [esp+0x08]
+    LoadSS(c, 1, R32(c.esp + 0x4u));  // 0023BEC3 movss xmm1, dword ptr [esp+0x04]
+    LoadSS(c, 2, R32(c.esp));  // 0023BEC9 movss xmm2, dword ptr [esp]
+    LoadSS(c, 3, R32(c.esp + 0x8u));  // 0023BECE movss xmm3, dword ptr [esp+0x08]
+    LoadSS(c, 4, R32(c.esp + 0x4u));  // 0023BED4 movss xmm4, dword ptr [esp+0x04]
+    LoadSS(c, 5, R32(c.esp));  // 0023BEDA movss xmm5, dword ptr [esp]
+loc_0023BEDF:
+    W32(c.edx, c.xmm[5].u[0]);  // 0023BEDF movss [edx], xmm5
+    W32(c.edx + 0x4u, c.xmm[4].u[0]);  // 0023BEE3 movss [edx+0x04], xmm4
+    W32(c.edx + 0x8u, c.xmm[3].u[0]);  // 0023BEE8 movss [edx+0x08], xmm3
+    W32(c.ecx, c.xmm[2].u[0]);  // 0023BEED movss [ecx], xmm2
+    W32(c.ecx + 0x4u, c.xmm[1].u[0]);  // 0023BEF1 movss [ecx+0x04], xmm1
+    W32(c.ecx + 0x8u, c.xmm[0].u[0]);  // 0023BEF6 movss [ecx+0x08], xmm0
+    c.esp = c.esp + 0xCu;  // 0023BEFB add esp, 0x0C
+    return Ret(c);  // 0023BEFE ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0023BE90) { decomp::exact::DObj_GetBounds(ctx); }
 
 // ---- from xanim.cpp ----
 // The animation trees (AnimTree) and their animations' data (XAnim).
