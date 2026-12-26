@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -66,8 +67,8 @@ loc_002B1C49:
     c.esi = Pop(c);  // 002B1C8D pop esi
     { ST(c, 0) = -ST(c, 0); }  // 002B1C8E fchs
     c.ebp = Pop(c);  // 002B1C90 pop ebp
-    { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, (d + s)); x87_pop(c); }  // 002B1C91 faddp st1, st0
-    { uint32_t ea = (uint32_t)(0x83ED60u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 002B1C93 fmul [0x0083ED60]
+    { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, X87Add(d, s)); x87_pop(c); }  // 002B1C91 faddp st1, st0
+    { uint32_t ea = (uint32_t)(0x83ED60u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002B1C93 fmul [0x0083ED60]
     c.esp = c.esp + 0xCu;  // 002B1C99 add esp, 0x0C
     return Ret(c);  // 002B1C9C ret
 }

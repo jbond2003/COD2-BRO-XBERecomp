@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -113,7 +114,7 @@ void BonusMenu_Update(X86Context& c) {
     ua = (c.eax & 0xFF);
     LoadSS(c, 0, R32(c.esi + 0x40u));  // 003357DD movss xmm0, dword ptr [esi+0x40]
     if (ua != 0) {  // 003357E2 jz 0x00335818
-        c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x10u);  // 003357E4 addss xmm0, [esp+0x10]
+        c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x10u));  // 003357E4 addss xmm0, [esp+0x10]
         { uint32_t ea = (uint32_t)(0x83EB10u); x87_push(c, kernel::G<double>(ea)); }  // 003357EA fld [0x0083EB10]
         W32(c.esp + 0x10u, c.xmm[0].u[0]);  // 003357F0 movss [esp+0x10], xmm0
         x87_push(c, double(F(c.esp + 0x10u)));  // 003357F6 fld [esp+0x10]
