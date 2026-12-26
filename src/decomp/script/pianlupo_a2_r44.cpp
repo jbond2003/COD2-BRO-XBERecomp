@@ -5216,7 +5216,11 @@ loc_0061F3F3:
     CallAt(c, 0x0011E570, 0x0061F409);  // 0061F404 call 0x0011E570
     c.eax = R32(0x921F04u);  // 0061F409 mov eax, [0x00921F04]
     c.esp = c.esp + 0x8u;  // 0061F40E add esp, 0x08
-    return Jump(c, 0x0061F413);  // 0061F411 runs on into 0061F413
+    {  // 0061F411 cmp eax, ebx: the flags the next entry (0x61F413, a piece of this function) reads
+        const uint32_t a = c.eax, b = c.ebx, r = a - b;
+        c.cf = a < b, c.of = ((a ^ b) & (a ^ r)) >> 31 & 1, c.zf = r == 0, c.sf = r >> 31 & 1, c.pf = EvenParity(r & 0xFF);
+    }
+    return Jump(c, 0x0061F413);  // runs on into 0x61F413
 loc_0061F497:
     c.eax = c.esp + 0x30u;  // 0061F497 lea eax, [esp+0x30]
     Push(c, 0x810264u);  // 0061F49B push 0x810264

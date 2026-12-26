@@ -11,13 +11,5 @@ namespace {
 
 using namespace decomp::regs;
 
-// NAL_PackedEntropyFloat4_BeginBlock (00080070)
-void NAL_PackedEntropyFloat4_BeginBlock(X86Context& c) {
-    c.esp = c.esp - 0x8u;  // 00080070 sub esp, 0x08
-    return Jump(c, 0x00080073);  // 00080070 runs on into 00080073
-}
-
 }  // namespace
 }  // namespace decomp::exact
-
-DECOMP_FUNC(00080070) { decomp::exact::NAL_PackedEntropyFloat4_BeginBlock(ctx); }

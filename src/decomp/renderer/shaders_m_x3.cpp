@@ -863,16 +863,6 @@ void Func_0004EE90(X86Context& c) {
     return Ret(c);  // 0004EEA6 ret
 }
 
-// Func_000508B0 (000508B0): not in the symbol list
-void Func_000508B0(X86Context& c) {
-    c.esp = c.esp - 0x20u;  // 000508B0 sub esp, 0x20
-    Push(c, 0x7B665Cu);  // 000508B3 push 0x7B665C
-    c.ecx = c.esp + 0x4u;  // 000508B8 lea ecx, [esp+0x04]
-    CallAt(c, 0x00011060, 0x000508C1);  // 000508BC call 0x00011060
-    Push(c, 0x508A0u);  // 000508C1 push 0x508A0
-    return Jump(c, 0x000508C6);  // 000508C1 runs on into 000508C6
-}
-
 // Func_00050FB0 (00050FB0): not in the symbol list
 void Func_00050FB0(X86Context& c) {
     uint32_t ua = 0, ub = 0;
@@ -1243,7 +1233,6 @@ DECOMP_FUNC(0004E230) { decomp::exact::Func_0004E230(ctx); }
 DECOMP_FUNC(0004E2B0) { decomp::exact::Func_0004E2B0(ctx); }
 DECOMP_FUNC(0004EE10) { decomp::exact::Func_0004EE10(ctx); }
 DECOMP_FUNC(0004EE90) { decomp::exact::Func_0004EE90(ctx); }
-DECOMP_FUNC(000508B0) { decomp::exact::Func_000508B0(ctx); }
 DECOMP_FUNC(00050FB0) { decomp::exact::Func_00050FB0(ctx); }
 DECOMP_FUNC(00051030) { decomp::exact::Func_00051030(ctx); }
 DECOMP_FUNC(000517D0) { decomp::exact::Func_000517D0(ctx); }

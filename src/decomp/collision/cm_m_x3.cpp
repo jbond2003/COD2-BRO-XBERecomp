@@ -37,12 +37,6 @@ inline bool EvenParity(uint32_t v) {
     return !(v & 1);
 }
 
-// Func_000B0060 (000B0060): not in the symbol list
-void Func_000B0060(X86Context& c) {
-    c.eax = R32(c.esp + 0xCu);  // 000B0060 mov eax, [esp+0x0C]
-    return Jump(c, 0x000B0064);  // 000B0060 runs on into 000B0064
-}
-
 // Func_000B0090 (000B0090): not in the symbol list
 void Func_000B0090(X86Context& c) {
     float fa = 0, fb = 0;
@@ -559,7 +553,6 @@ loc_002BB2D0:
 }  // namespace
 }  // namespace decomp::exact
 
-DECOMP_FUNC(000B0060) { decomp::exact::Func_000B0060(ctx); }
 DECOMP_FUNC(000B0090) { decomp::exact::Func_000B0090(ctx); }
 DECOMP_FUNC(002B2490) { decomp::exact::Func_002B2490(ctx); }
 DECOMP_FUNC(002BAF50) { decomp::exact::Func_002BAF50(ctx); }

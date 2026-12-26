@@ -6281,19 +6281,6 @@ loc_000227D6:
     return Ret(c);  // 000227D6 ret
 }
 
-// DlgManager_ManagerDeletingDtor_242C0 (000242C0): DlgManager; as MANAGER_DELETING_DTOR(000242C0, 0x00837728) was
-void DlgManager_ManagerDeletingDtor_242C0(X86Context& c) {
-    Push(c, c.esi);  // 000242C0 push esi
-    c.esi = c.ecx;  // 000242C1 mov esi, ecx
-    W32(c.esi, 0x837728u);  // 000242C3 mov dword ptr [esi], 0x837728
-    CallAt(c, 0x0028D7D0, 0x000242CE);  // 000242C9 call 0x0028D7D0
-    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) == 0) goto loc_000242DE;  // 000242D3 jz 0x000242DE
-loc_000242DE:
-    c.eax = c.esi;  // 000242DE mov eax, esi
-    c.esi = Pop(c);  // 000242E0 pop esi
-    return Ret(c, 0x4);  // 000242E1 ret 0x04
-}
-
 // LocStringManager_ManagerDeletingDtor_24490 (00024490): LocStringManager; as MANAGER_DELETING_DTOR(00024490, 0x0083765C) was
 void LocStringManager_ManagerDeletingDtor_24490(X86Context& c) {
     Push(c, c.esi);  // 00024490 push esi
@@ -6646,7 +6633,6 @@ DECOMP_FUNC(00022660) { decomp::exact::TreeStep_22660(ctx); }
 DECOMP_FUNC(000226C0) { decomp::exact::TreeStep_226C0(ctx); }
 DECOMP_FUNC(00022720) { decomp::exact::TreeStep_22720(ctx); }
 DECOMP_FUNC(00022780) { decomp::exact::TreeStep_22780(ctx); }
-DECOMP_FUNC(000242C0) { decomp::exact::DlgManager_ManagerDeletingDtor_242C0(ctx); }
 DECOMP_FUNC(00024490) { decomp::exact::LocStringManager_ManagerDeletingDtor_24490(ctx); }
 DECOMP_FUNC(000245D0) { decomp::exact::DbManager_ManagerDeletingDtor_245D0(ctx); }
 DECOMP_FUNC(00024600) { decomp::exact::CfgstrManager_ManagerDeletingDtor_24600(ctx); }
