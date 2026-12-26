@@ -57,3 +57,7 @@ inline double X87Div(double d, double s, bool snan = false) { return BothNaN(d, 
 inline double X87DivR(double d, double s, bool snan = false) { return BothNaN(d, s) ? X87NaN(d, s, snan) : s / d; }
 
 }  // namespace decomp::regs
+namespace decomp {
+using regs::AddPS, regs::AddSS, regs::IsSNaN, regs::MulPS, regs::MulSS;
+using regs::X87Add, regs::X87Div, regs::X87DivR, regs::X87Mul, regs::X87Sub, regs::X87SubR;
+}  // namespace decomp
