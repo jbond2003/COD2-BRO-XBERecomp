@@ -228,8 +228,18 @@ bool HostNoise(uint32_t va, uint32_t a, uint32_t b) {
     return va >= 0x0090A800u && va < 0x0090B000u && status(a) && status(b);
 }
 
+// The strict made-up cases (AT_STRICT) compare every word as it is: a word that looks like a NaN may be an integer, and -1
+// and -2 are not the same. Two NaNs that differ only in which operand of a * b the host compiler put first are then a
+// difference too, reported with the note "both read as NaN" to be looked at.
+bool Exact() {
+    static const bool exact = std::getenv("AT_STRICT") != nullptr;
+    return exact;
+}
+bool BothNan(uint32_t a, uint32_t b) { return (a << 1) > 0xFF000000u && (b << 1) > 0xFF000000u; }
+
 bool SameWord(uint32_t a, uint32_t b) {
     if (a == b) return true;
+    if (Exact()) return false;
     const bool na = (a & 0x7F800000) == 0x7F800000 && (a & 0x7FFFFF);
     const bool nb = (b & 0x7F800000) == 0x7F800000 && (b & 0x7FFFFF);
     return na && nb;
@@ -239,6 +249,7 @@ bool SameWord(uint32_t a, uint32_t b) {
 // are the same whatever their payload, since the order of a * b is the compiler's) for a differing word of a page whose
 // every differing byte lies in a float that is a NaN in both
 bool SameUnaligned(const uint8_t* want, const uint8_t* got, uint32_t o) {
+    if (Exact()) return false;
     uint32_t covered = 0;
     for (int k = -3; k <= 3; k++) {
         const int64_t at = int64_t(o) + k;
@@ -257,7 +268,7 @@ bool SameUnaligned(const uint8_t* want, const uint8_t* got, uint32_t o) {
     return true;
 }
 
-bool SameDouble(double a, double b) { return std::memcmp(&a, &b, 8) == 0 || (std::isnan(a) && std::isnan(b)); }
+bool SameDouble(double a, double b) { return std::memcmp(&a, &b, 8) == 0 || (!Exact() && std::isnan(a) && std::isnan(b)); }
 
 void Report(uint32_t addr, const Stats& s) {
     std::fprintf(stderr, "DCHECK %08X ok %u bad %u eax %u xmm0 %u skipped %u (waited %u, full %u)\n", addr, s.ok, s.bad,
@@ -406,7 +417,7 @@ void Check(X86Context& ctx, uint8_t* base, uint32_t addr, decomp::GuestFn origin
             std::memcpy(&a, want + o, 4);
             std::memcpy(&b, got + o, 4);
             if (!SameWord(a, b) && !HostNoise(va, a, b) && !(fourth_unused && (va & 15) == 12) && !(addr >= 0xE0000000u && SameUnaligned(want, got, o)))
-                note("mem %08X orig %08X decomp %08X", va, a, b);
+                note("mem %08X orig %08X decomp %08X%s", va, a, b, BothNan(a, b) ? " (both read as NaN)" : "");
         }
     }
     // compared before other threads may write again
