@@ -834,6 +834,8 @@ def main():
     own_std = {int(m.group(1), 16): int(m.group(2), 0) for m in re.finditer(r'^STANDIN(?:_D)?\(([0-9A-F]{8}), (\w+)\)', st_text, re.M)}
     prov = {int(m.group(1), 16) for m in re.finditer(r'^STANDIN\w*\(([0-9A-F]{8})', '\n'.join(src), re.M)}
     bypop = {}
+    # not a piece that a tested function runs on into: the stand-in would take the place of its own rest
+    direct |= {int(x, 16) for a in addrs for l in found[a][2] for x in re.findall(r'// ([0-9A-F]{8}) ', l)}
     for a_, p_ in sorted(own_std.items()):
         if a_ not in direct and a_ not in prov and 0x200000 <= a_ < 0x3D0000 and a_ not in STUB_BAD:
             bypop.setdefault(p_, []).append(a_)
