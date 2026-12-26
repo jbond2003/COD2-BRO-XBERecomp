@@ -34,72 +34,123 @@ void FxInstance_Init(uint32_t instance, uint32_t owner) {
     if (at<uint32_t>(instance, 0x4C) == 0) at<uint32_t>(instance, 0x4C) = 1;
 }
 
-// an effect command queue (esi) constructed: its counts cleared, its 64 records (from +0x920, 0x210 bytes each)
-// constructed (0x23cf0) and its 32 pairs (from +0x8d2c) cleared
-uint32_t FXCmdQueue_Ctor(uint32_t queue) {
-    X86Context& ctx = *t_ctx;
-    StackDepth pushes(12);  // ebx, ebp, edi
-    at<uint32_t>(queue, 0) = 0;
-    at<uint32_t>(queue, 0x804) = 0;
-    at<uint32_t>(queue, 0x910) = 0;
-    for (uint32_t i = 0; i < 0x40; i++) {
-        const uint32_t record = queue + 0x920 + i * 0x210;
-        CallRegs(0x00023CF0, {{&X86Context::ecx, record}, {&X86Context::edi, record}, {&X86Context::ebx, 0x40 - i},
-                              {&X86Context::ebp, 0}},
-                 {});
-    }
-    at<uint32_t>(queue, 0x8D20) = 0;
-    at<uint32_t>(queue, 0x8D28) = 0;
-    for (uint32_t i = 0; i < 0x20; i++) {
-        at<uint32_t>(queue, 0x8D2C + i * 8) = 0;
-        at<uint32_t>(queue, 0x8D30 + i * 8) = 0;
-    }
-    at<uint32_t>(queue, 0x8D24) = 0;
-    ctx.ecx = 0;
-    return queue;
-}
-
-// a spawn command (ebx) copied from another: its body and placement word for word, its name (+0x1fc) through the
-// script string copy (0x11d600), then its ids
-uint32_t FxSpawnCmd_Copy(uint32_t to, uint32_t from) {
-    X86Context& ctx = *t_ctx;
-    StackDepth pushes(12);  // ebp, esi, edi
-    for (uint32_t i = 0; i < 0x6F * 4; i += 4) at<uint32_t>(to, i) = at<uint32_t>(from, i);
-    for (uint32_t i = 0; i < 0xC * 4; i += 4) at<uint32_t>(to, 0x1C0 + i) = at<uint32_t>(from, 0x1C0 + i);
-    at<uint32_t>(to, 0x1F0) = at<uint32_t>(from, 0x1F0);
-    at<uint32_t>(to, 0x1F4) = at<uint32_t>(from, 0x1F4);
-    at<uint32_t>(to, 0x1F8) = at<uint32_t>(from, 0x1F8);
-    CallRegs(0x0011D600, {{&X86Context::eax, from + 0x1FC}, {&X86Context::ecx, to + 0x1FC},
-                          {&X86Context::edx, at<uint32_t>(from, 0x1F8)}, {&X86Context::esi, from + 0x1F0},
-                          {&X86Context::edi, to + 0x1F0}, {&X86Context::ebp, from}},
-             {from + 0x1FC});
-    at<uint32_t>(to, 0x200) = at<uint32_t>(from, 0x200);
-    at<uint32_t>(to, 0x204) = at<uint32_t>(from, 0x204);
-    at<uint32_t>(to, 0x208) = at<uint32_t>(from, 0x208);
-    at<uint16_t>(to, 0x20C) = at<uint16_t>(from, 0x20C);
-    at<uint16_t>(to, 0x20E) = at<uint16_t>(from, 0x20E);
-    ctx.ecx = (at<uint32_t>(from, 0x200) & 0xFFFF0000u) | at<uint16_t>(from, 0x20C);
-    ctx.edx = (at<uint32_t>(from, 0x204) & 0xFFFF0000u) | at<uint16_t>(from, 0x20E);
-    return to;
-}
 }  // namespace
 
 // the placement in eax
-DECOMP_FUNC(00023A70) {
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+static void FXCmd_InitPlacement(X86Context& c) {
+    c.edx = R32(0x82E290u);  // 00023A70 mov edx, [0x0082E290]
+    c.ecx = c.eax;  // 00023A76 mov ecx, eax
+    W32(c.ecx, c.edx);  // 00023A78 mov [ecx], edx
+    c.edx = R32(0x82E294u);  // 00023A7A mov edx, [0x0082E294]
+    W32(c.ecx + 0x4u, c.edx);  // 00023A80 mov [ecx+0x04], edx
+    c.edx = R32(0x82E298u);  // 00023A83 mov edx, [0x0082E298]
+    W32(c.ecx + 0x8u, c.edx);  // 00023A89 mov [ecx+0x08], edx
+    c.edx = R32(0x82E29Cu);  // 00023A8C mov edx, [0x0082E29C]
+    W32(c.ecx + 0xCu, c.edx);  // 00023A92 mov [ecx+0x0C], edx
+    c.edx = R32(0x82E290u);  // 00023A95 mov edx, [0x0082E290]
+    c.ecx = c.eax + 0x10u;  // 00023A9B lea ecx, [eax+0x10]
+    W32(c.ecx, c.edx);  // 00023A9E mov [ecx], edx
+    c.edx = R32(0x82E294u);  // 00023AA0 mov edx, [0x0082E294]
+    W32(c.ecx + 0x4u, c.edx);  // 00023AA6 mov [ecx+0x04], edx
+    c.edx = R32(0x82E298u);  // 00023AA9 mov edx, [0x0082E298]
+    W32(c.ecx + 0x8u, c.edx);  // 00023AAF mov [ecx+0x08], edx
+    c.edx = R32(0x82E29Cu);  // 00023AB2 mov edx, [0x0082E29C]
+    W32(c.ecx + 0xCu, c.edx);  // 00023AB8 mov [ecx+0x0C], edx
+    W32(c.eax + 0x20u, 0xFFFFFFFFu);  // 00023ABB mov dword ptr [eax+0x20], 0xFFFFFFFF
+    return Ret(c);  // 00023AC2 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00023A70) { decomp::exact::FXCmd_InitPlacement(ctx); }
 
 // the queue in esi; the queue in eax
-DECOMP_FUNC(0029FBD0) {
-    ctx.eax = decomp::FXCmdQueue_Ctor(ctx.esi);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// an effect command queue (esi) constructed: its counts cleared, its 64 records (from +0x920, 0x210 bytes each)
+// constructed (0x23cf0) and its 32 pairs (from +0x8d2c) cleared
+static void FXCmdQueue_Ctor(X86Context& c) {
+    Push(c, c.ebx);  // 0029FBD0 push ebx
+    Push(c, c.ebp);  // 0029FBD1 push ebp
+    c.ebp = 0u;  // 0029FBD2 xor ebp, ebp
+    W32(c.esi, c.ebp);  // 0029FBD4 mov [esi], ebp
+    Push(c, c.edi);  // 0029FBD6 push edi
+    W32(c.esi + 0x804u, c.ebp);  // 0029FBD7 mov [esi+0x804], ebp
+    W32(c.esi + 0x910u, c.ebp);  // 0029FBDD mov [esi+0x910], ebp
+    c.edi = c.esi + 0x920u;  // 0029FBE3 lea edi, [esi+0x920]
+    c.ebx = 0x40u;  // 0029FBE9 mov ebx, 0x40
+    c.edi = c.edi;  // 0029FBEE mov edi, edi
+loc_0029FBF0:
+    c.ecx = c.edi;  // 0029FBF0 mov ecx, edi
+    CallAt(c, 0x00023CF0, 0x0029FBF7);  // 0029FBF2 call 0x00023CF0
+    c.edi = c.edi + 0x210u;  // 0029FBF7 add edi, 0x210
+    c.ebx = c.ebx - 1u;  // 0029FBFD dec ebx
+    if (c.ebx != 0) goto loc_0029FBF0;  // 0029FBFE jnz 0x0029FBF0
+    W32(c.esi + 0x8D20u, c.ebp);  // 0029FC00 mov [esi+0x8D20], ebp
+    W32(c.esi + 0x8D28u, c.ebp);  // 0029FC06 mov [esi+0x8D28], ebp
+    c.eax = c.esi + 0x8D2Cu;  // 0029FC0C lea eax, [esi+0x8D2C]
+    c.ecx = 0x20u;  // 0029FC12 mov ecx, 0x20
+loc_0029FC17:
+    W32(c.eax, c.ebp);  // 0029FC17 mov [eax], ebp
+    W32(c.eax + 0x4u, c.ebp);  // 0029FC19 mov [eax+0x04], ebp
+    c.eax = c.eax + 0x8u;  // 0029FC1C add eax, 0x08
+    c.ecx = c.ecx - 1u;  // 0029FC1F dec ecx
+    if (c.ecx != 0) goto loc_0029FC17;  // 0029FC20 jnz 0x0029FC17
+    c.edi = Pop(c);  // 0029FC22 pop edi
+    W32(c.esi + 0x8D24u, c.ebp);  // 0029FC23 mov [esi+0x8D24], ebp
+    c.ebp = Pop(c);  // 0029FC29 pop ebp
+    c.eax = c.esi;  // 0029FC2A mov eax, esi
+    c.ebx = Pop(c);  // 0029FC2C pop ebx
+    return Ret(c);  // 0029FC2D ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0029FBD0) { decomp::exact::FXCmdQueue_Ctor(ctx); }
 
 // the command in ebx, the one copied on the stack (ret 4); the command in eax
-DECOMP_FUNC(00024520) {
-    ctx.eax = decomp::FxSpawnCmd_Copy(ctx.ebx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+// a spawn command (ebx) copied from another: its body and placement word for word, its name (+0x1fc) through the
+// script string copy (0x11d600), then its ids
+static void FxSpawnCmd_Copy(X86Context& c) {
+    Push(c, c.ebp);  // 00024520 push ebp
+    c.ebp = R32(c.esp + 0x8u);  // 00024521 mov ebp, [esp+0x08]
+    Push(c, c.esi);  // 00024525 push esi
+    Push(c, c.edi);  // 00024526 push edi
+    c.ecx = 0x6Fu;  // 00024527 mov ecx, 0x6F
+    c.esi = c.ebp;  // 0002452C mov esi, ebp
+    c.edi = c.ebx;  // 0002452E mov edi, ebx
+    x86_rep_movs(c, kernel::g_base, 4);  // 00024530 rep movsd
+    c.esi = c.ebp + 0x1C0u;  // 00024532 lea esi, [ebp+0x1C0]
+    c.edi = c.ebx + 0x1C0u;  // 00024538 lea edi, [ebx+0x1C0]
+    c.ecx = 0xCu;  // 0002453E mov ecx, 0x0C
+    x86_rep_movs(c, kernel::g_base, 4);  // 00024543 rep movsd
+    c.eax = R32(c.ebp + 0x1F0u);  // 00024545 mov eax, [ebp+0x1F0]
+    W32(c.ebx + 0x1F0u, c.eax);  // 0002454B mov [ebx+0x1F0], eax
+    c.ecx = R32(c.ebp + 0x1F4u);  // 00024551 mov ecx, [ebp+0x1F4]
+    W32(c.ebx + 0x1F4u, c.ecx);  // 00024557 mov [ebx+0x1F4], ecx
+    c.edx = R32(c.ebp + 0x1F8u);  // 0002455D mov edx, [ebp+0x1F8]
+    c.eax = c.ebp + 0x1FCu;  // 00024563 lea eax, [ebp+0x1FC]
+    Push(c, c.eax);  // 00024569 push eax
+    c.ecx = c.ebx + 0x1FCu;  // 0002456A lea ecx, [ebx+0x1FC]
+    W32(c.ebx + 0x1F8u, c.edx);  // 00024570 mov [ebx+0x1F8], edx
+    CallAt(c, 0x0011D600, 0x0002457B);  // 00024576 call 0x0011D600
+    c.ecx = R32(c.ebp + 0x200u);  // 0002457B mov ecx, [ebp+0x200]
+    W32(c.ebx + 0x200u, c.ecx);  // 00024581 mov [ebx+0x200], ecx
+    c.edx = R32(c.ebp + 0x204u);  // 00024587 mov edx, [ebp+0x204]
+    W32(c.ebx + 0x204u, c.edx);  // 0002458D mov [ebx+0x204], edx
+    c.eax = R32(c.ebp + 0x208u);  // 00024593 mov eax, [ebp+0x208]
+    W32(c.ebx + 0x208u, c.eax);  // 00024599 mov [ebx+0x208], eax
+    SetLow16(c.ecx, uint32_t(R16(c.ebp + 0x20Cu)));  // 0002459F mov cx, word ptr [ebp+0x20C]
+    c.edi = Pop(c);  // 000245A6 pop edi
+    W16(c.ebx + 0x20Cu, uint16_t((c.ecx & 0xFFFF)));  // 000245A7 mov word ptr [ebx+0x20C], cx
+    SetLow16(c.edx, uint32_t(R16(c.ebp + 0x20Eu)));  // 000245AE mov dx, word ptr [ebp+0x20E]
+    c.esi = Pop(c);  // 000245B5 pop esi
+    W16(c.ebx + 0x20Eu, uint16_t((c.edx & 0xFFFF)));  // 000245B6 mov word ptr [ebx+0x20E], dx
+    c.eax = c.ebx;  // 000245BD mov eax, ebx
+    c.ebp = Pop(c);  // 000245BF pop ebp
+    return Ret(c, 0x4);  // 000245C0 ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00024520) { decomp::exact::FxSpawnCmd_Copy(ctx); }
 
 // ---- from qcom_small6.cpp ----
 // Small memory context, stream, common, math and cvar helpers in 0x28C000-0x29FFFF,

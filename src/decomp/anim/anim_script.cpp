@@ -2,6 +2,7 @@
 // (each part below keeps its batch's notes). Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine
 // (GPL-2.0-or-later, used here under GPL-3.0); the code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
+#include "decomp/regs.h"
 #include <vector>
 
 // ---- from anim_script.cpp ----
@@ -26,12 +27,6 @@ uint32_t AnimWeights_SetAll(uint32_t self, float value) {
 
 // clears the first dword of the object
 void AnimScript_ClearFirst(uint32_t self) { at<uint32_t>(self, 0) = 0; }
-
-// NAL_AsGenericClip: the clip when its type (+0) is the generic one (0x00903fdc), else 0
-uint32_t NAL_AsGenericClip(uint32_t clip) {
-    if (clip != 0 && at<uint32_t>(clip, 0) == title_global<uint32_t>(0x00903FDC)) return clip;
-    return 0;
-}
 
 namespace {
 }  // namespace
@@ -85,9 +80,18 @@ DECOMP_FUNC(0001D0E0) {
 }
 
 // the clip in eax; the answer in eax
-DECOMP_FUNC(000229D0) {
-    const uint32_t clip = ctx.eax;
-    if (clip != 0) ctx.ecx = decomp::at<uint32_t>(clip, 0);
-    ctx.eax = decomp::NAL_AsGenericClip(clip);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// NAL_AsGenericClip: the clip when its type (+0) is the generic one (0x00903fdc), else 0
+static void NAL_AsGenericClip(X86Context& c) {
+    if (c.eax != 0) {  // 000229D2 jz 0x000229DE
+        c.ecx = R32(c.eax);  // 000229D4 mov ecx, [eax]
+        if (c.ecx == R32(0x903FDCu)) goto loc_000229E0;  // 000229DC jz 0x000229E0
+    }
+    c.eax = 0u;  // 000229DE xor eax, eax
+loc_000229E0:
+    return Ret(c);  // 000229E0 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000229D0) { decomp::exact::NAL_AsGenericClip(ctx); }

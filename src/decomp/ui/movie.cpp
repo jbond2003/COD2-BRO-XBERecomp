@@ -393,37 +393,61 @@ constexpr uint32_t kAudioStream = 0x00920850;          // the movie's audio stre
 
 }  // namespace
 
-// a movie made: the base made, its vtable, a 0x80-byte block (aligned 0x40) zeroed, the decoder's flags and the
-// movie globals 0x920854 and 0x92084c cleared, no audio. Returns the movie
-uint32_t Movie_Construct(uint32_t movie) {
-    at<uint32_t>(movie, 0) = kMovieVtable;
-    const uint32_t block = CallEax(kAlignedAlloc, movie, {0x80, 0x40, 0});
-    at<uint32_t>(movie, 0x154) = block;
-    std::memset(kernel::HostPtr(block), 0, 0x80);
-    at<uint8_t>(movie, 0x2245) = 0;
-    at<uint8_t>(movie, 0x2244) = 0;
-    title_global<uint32_t>(0x00920854) = 0;
-    title_global<uint32_t>(0x0092084C) = 0;
-    at<uint8_t>(movie, 0x148) = 0;
-    return movie;
-}
-
-// the deleting destructors: destroyed, then freed when flags bit 0. Return the movie
-uint32_t Movie_DeletingDtor(uint32_t movie, uint32_t flags) {
-    if (flags & 1) Call(kFree, {movie});
-    return movie;
-}
 
 }  // namespace
 
-DECOMP_FUNC(000CBC10) {
-    ctx.eax = decomp::Movie_Construct(ctx.ecx);
-    ctx.ecx = 0;
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// a movie made: the base made, its vtable, a 0x80-byte block (aligned 0x40) zeroed, the decoder's flags and the
+// movie globals 0x920854 and 0x92084c cleared, no audio. Returns the movie
+static void Movie_Construct(X86Context& c) {
+    Push(c, c.ebx);  // 000CBC10 push ebx
+    Push(c, c.esi);  // 000CBC11 push esi
+    Push(c, c.edi);  // 000CBC12 push edi
+    c.esi = c.ecx;  // 000CBC13 mov esi, ecx
+    CallAt(c, 0x000CF310, 0x000CBC1A);  // 000CBC15 call 0x000CF310
+    c.ebx = 0u;  // 000CBC1A xor ebx, ebx
+    Push(c, c.ebx);  // 000CBC1C push ebx
+    Push(c, 0x40u);  // 000CBC1D push 0x40
+    Push(c, 0x80u);  // 000CBC1F push 0x80
+    W32(c.esi, 0x7CF390u);  // 000CBC24 mov dword ptr [esi], 0x7CF390
+    CallAt(c, 0x00093950, 0x000CBC2F);  // 000CBC2A call 0x00093950
+    c.edi = c.eax;  // 000CBC2F mov edi, eax
+    W32(c.esi + 0x154u, c.edi);  // 000CBC31 mov [esi+0x154], edi
+    c.eax = 0u;  // 000CBC37 xor eax, eax
+    c.esp = c.esp + 0xCu;  // 000CBC39 add esp, 0x0C
+    c.ecx = 0x20u;  // 000CBC3C mov ecx, 0x20
+    x86_rep_stos(c, kernel::g_base, 4);  // 000CBC41 rep stosd
+    W8(c.esi + 0x2245u, uint8_t((c.ebx & 0xFF)));  // 000CBC43 mov byte ptr [esi+0x2245], bl
+    W8(c.esi + 0x2244u, uint8_t((c.ebx & 0xFF)));  // 000CBC49 mov byte ptr [esi+0x2244], bl
+    W32(0x920854u, c.ebx);  // 000CBC4F mov [0x00920854], ebx
+    W32(0x92084Cu, c.ebx);  // 000CBC55 mov [0x0092084C], ebx
+    c.edi = Pop(c);  // 000CBC5B pop edi
+    W8(c.esi + 0x148u, uint8_t((c.ebx & 0xFF)));  // 000CBC5C mov byte ptr [esi+0x148], bl
+    c.eax = c.esi;  // 000CBC62 mov eax, esi
+    c.esi = Pop(c);  // 000CBC64 pop esi
+    c.ebx = Pop(c);  // 000CBC65 pop ebx
+    return Ret(c);  // 000CBC66 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000CBC10) { decomp::exact::Movie_Construct(ctx); }
 
 // the flags on the stack (ret 4)
-DECOMP_FUNC(000CEFD0) {
-    ctx.eax = decomp::Movie_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+// the deleting destructors: destroyed, then freed when flags bit 0. Return the movie
+static void Movie_DeletingDtor(X86Context& c) {
+    Push(c, c.esi);  // 000CEFD0 push esi
+    c.esi = c.ecx;  // 000CEFD1 mov esi, ecx
+    CallAt(c, 0x000CE1C0, 0x000CEFD8);  // 000CEFD3 call 0x000CE1C0
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 000CEFDD jz 0x000CEFE8
+        Push(c, c.esi);  // 000CEFDF push esi
+        CallAt(c, 0x00011050, 0x000CEFE5);  // 000CEFE0 call 0x00011050
+        c.esp = c.esp + 0x4u;  // 000CEFE5 add esp, 0x04
+    }
+    c.eax = c.esi;  // 000CEFE8 mov eax, esi
+    c.esi = Pop(c);  // 000CEFEA pop esi
+    return Ret(c, 0x4);  // 000CEFEB ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000CEFD0) { decomp::exact::Movie_DeletingDtor(ctx); }

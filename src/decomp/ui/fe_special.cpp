@@ -16,11 +16,6 @@ namespace decomp {
 namespace {
 constexpr uint32_t kAlloc16 = 0x00042C30;      // the same, 16-byte aligned (size)
 
-// a virtual method with this in ecx and no arguments; its answer in eax
-uint32_t Method(uint32_t self, uint32_t slot) {
-    return CallReg(&X86Context::ecx, self, at<uint32_t>(at<uint32_t>(self, 0), slot), {});
-}
-
 // zeros in count bytes at offsets of the object
 void Zero32(uint32_t self, std::initializer_list<uint32_t> offsets) {
     for (uint32_t o : offsets) at<uint32_t>(self, o) = 0;
@@ -117,16 +112,6 @@ constexpr uint32_t kNoMovie = 0x0095F916;       // the background movie off
 constexpr uint32_t kMovie = 0x0095F454;         // the background movie
 constexpr uint32_t kMovieQuad = 0x0095F458;     // the quad it is drawn on
 
-// a method of a UI object by its vtable slot (thiscall), the vtable in eax (or in edx, eax then as given)
-uint32_t Method_fe_draw(uint32_t object, uint32_t slot, std::initializer_list<uint32_t> args = {}) {
-    const uint32_t vtable = at<uint32_t>(object, 0);
-    return CallRegs(at<uint32_t>(vtable, slot), {{&X86Context::ecx, object}, {&X86Context::eax, vtable}}, args);
-}
-uint32_t MethodEdx(uint32_t object, uint32_t slot, uint32_t eax, std::initializer_list<uint32_t> args = {}) {
-    const uint32_t vtable = at<uint32_t>(object, 0);
-    return CallRegs(at<uint32_t>(vtable, slot), {{&X86Context::ecx, object}, {&X86Context::eax, eax}, {&X86Context::edx, vtable}}, args);
-}
-
 // the game's stack depth for the calls made in a scope (the registers its code pushed)
 struct Depth {
     uint32_t entry;
@@ -138,11 +123,6 @@ uint32_t UIMenu_Draw(uint32_t menu, uint32_t eax);
 uint32_t Panel_Draw(uint32_t panel);
 namespace {
 
-// Panel_Draw and UIMenu_Draw as the game's code calls them (a call: its return address below the caller's esp)
-uint32_t CallPanelDraw(uint32_t panel) {
-    Depth ret(4);
-    return Panel_Draw(panel);
-}
 }  // namespace
 uint32_t DrawMovieFrame(uint32_t eax);
 }  // namespace
@@ -395,36 +375,79 @@ uint32_t SpecialMaterialsMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(men
 uint32_t SpecialConceptMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00829ED8, 0x34, true, {{0x38, true}}); }
 }  // namespace
 
-DECOMP_FUNC(00012F60) {
-    const uint32_t menu = ctx.ecx;
-    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
-    ctx.eax = menu;
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+static void DifficultyMenu_Dtor(X86Context& c) {
+    Push(c, c.esi);  // 00012F60 push esi
+    c.esi = c.ecx;  // 00012F61 mov esi, ecx
+    c.eax = c.esi;  // 00012F63 mov eax, esi
+    CallAt(c, 0x00012EA0, 0x00012F6A);  // 00012F65 call 0x00012EA0
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 00012F6F jz 0x00012F7A
+        Push(c, c.esi);  // 00012F71 push esi
+        CallAt(c, 0x000428D0, 0x00012F77);  // 00012F72 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 00012F77 add esp, 0x04
+    }
+    c.eax = c.esi;  // 00012F7A mov eax, esi
+    c.esi = Pop(c);  // 00012F7C pop esi
+    return Ret(c, 0x4);  // 00012F7D ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00012F60) { decomp::exact::DifficultyMenu_Dtor(ctx); }
 
-DECOMP_FUNC(000134C0) {
-    const uint32_t menu = ctx.ecx;
-    decomp::ChapterMenu_Dtor(menu);
-    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
-    ctx.eax = menu;
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+static void ChapterMenu_Dtor(X86Context& c) {
+    Push(c, c.esi);  // 000134C0 push esi
+    c.esi = c.ecx;  // 000134C1 mov esi, ecx
+    c.eax = c.esi;  // 000134C3 mov eax, esi
+    CallAt(c, 0x00013460, 0x000134CA);  // 000134C5 call 0x00013460
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 000134CF jz 0x000134DA
+        Push(c, c.esi);  // 000134D1 push esi
+        CallAt(c, 0x000428D0, 0x000134D7);  // 000134D2 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 000134D7 add esp, 0x04
+    }
+    c.eax = c.esi;  // 000134DA mov eax, esi
+    c.esi = Pop(c);  // 000134DC pop esi
+    return Ret(c, 0x4);  // 000134DD ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000134C0) { decomp::exact::ChapterMenu_Dtor(ctx); }
 
-DECOMP_FUNC(00013560) {
-    const uint32_t menu = ctx.ecx;
-    decomp::SpecialMaterialsMenu_Dtor(menu);
-    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
-    ctx.eax = menu;
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+static void SpecialMaterialsMenu_Dtor(X86Context& c) {
+    Push(c, c.esi);  // 00013560 push esi
+    c.esi = c.ecx;  // 00013561 mov esi, ecx
+    c.eax = c.esi;  // 00013563 mov eax, esi
+    CallAt(c, 0x000134E0, 0x0001356A);  // 00013565 call 0x000134E0
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 0001356F jz 0x0001357A
+        Push(c, c.esi);  // 00013571 push esi
+        CallAt(c, 0x000428D0, 0x00013577);  // 00013572 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 00013577 add esp, 0x04
+    }
+    c.eax = c.esi;  // 0001357A mov eax, esi
+    c.esi = Pop(c);  // 0001357C pop esi
+    return Ret(c, 0x4);  // 0001357D ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00013560) { decomp::exact::SpecialMaterialsMenu_Dtor(ctx); }
 
-DECOMP_FUNC(00013650) {
-    const uint32_t menu = ctx.ecx;
-    decomp::SpecialConceptMenu_Dtor(menu);
-    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
-    ctx.eax = menu;
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+static void SpecialConceptMenu_Dtor(X86Context& c) {
+    Push(c, c.esi);  // 00013650 push esi
+    c.esi = c.ecx;  // 00013651 mov esi, ecx
+    c.eax = c.esi;  // 00013653 mov eax, esi
+    CallAt(c, 0x00013580, 0x0001365A);  // 00013655 call 0x00013580
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 0001365F jz 0x0001366A
+        Push(c, c.esi);  // 00013661 push esi
+        CallAt(c, 0x000428D0, 0x00013667);  // 00013662 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 00013667 add esp, 0x04
+    }
+    c.eax = c.esi;  // 0001366A mov eax, esi
+    c.esi = Pop(c);  // 0001366C pop esi
+    return Ret(c, 0x4);  // 0001366D ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00013650) { decomp::exact::SpecialConceptMenu_Dtor(ctx); }
 
 // ---- from fe_options.cpp ----
 // The front end's options and profile screens, decompiled: the options and gameplay screens' selection restored (with
@@ -478,60 +501,57 @@ uint32_t Slot(uint32_t object, uint32_t slot) { return at<uint32_t>(Vtable(objec
 namespace decomp {
 namespace {
 
-// a call that leaves eax, ecx and edx as the callee leaves them (the caller reads them on); the regs set first
-uint32_t CallLeave(uint32_t fn, std::initializer_list<RegArg> regs, std::initializer_list<uint32_t> args) {
-    X86Context& c = *t_ctx;
-    const uint32_t saved[5] = {c.ebx, c.esi, c.edi, c.ebp, c.esp};
-    for (const RegArg& r : regs) c.*r.reg = r.value;
-    for (const uint32_t* p = args.end(); p != args.begin();) {
-        c.esp -= 4;
-        kernel::W32(c.esp, *--p);
-    }
-    c.esp -= 4;
-    kernel::W32(c.esp, 0xFFFFFFF0u);
-    {
-        X86GuestFp guest_fp(c);
-        x86_icall(c, kernel::g_base, fn);
-    }
-    c.ebx = saved[0], c.esi = saved[1], c.edi = saved[2], c.ebp = saved[3], c.esp = saved[4];
-    return c.eax;
-}
-
-// ChapterMenu_OnButton100: with the sequence armed (+0x1b0), the step (+0x1b4) at 8 or 10 moves on; at 12 every
-// chapter is opened: the chapter reached 0x8dce44 set to 14 and the unlock flag 0x8dce54 set, then each of the 14
-// lock pictures (+0x3c on) hidden (+0x7c with 0) and each item (the menu's +4) enabled (+0x20 with 0). The registers
-// as the last call leaves them, or eax the step
-void ChapterMenu_OnButton100(uint32_t menu) {
-    X86Context& c = *t_ctx;
-    if (at<uint8_t>(menu, 0x1B0) == 0) {
-        c.eax = (c.eax & ~0xFFu) | 0;
-        return;
-    }
-    const uint32_t step = at<uint32_t>(menu, 0x1B4);
-    c.eax = step;
-    if (step == 8 || step == 10) {
-        at<uint32_t>(menu, 0x1B4) = step + 1;
-        c.eax = step + 1;
-        return;
-    }
-    if (step != 12) return;
-    title_global<uint32_t>(0x008DCE44) = 0x0E;
-    title_global<uint8_t>(0x008DCE54) = 1;
-    for (uint32_t i = 0; i < 14; i++) {
-        const uint32_t lock = at<uint32_t>(menu, 0x3C + i * 4);
-        CallLeave(at<uint32_t>(Vtable(lock), 0x7C), {{&X86Context::ecx, lock}, {&X86Context::eax, Vtable(lock)}}, {0});
-        const uint32_t item = at<uint32_t>(at<uint32_t>(menu, 4), i * 4);
-        CallLeave(at<uint32_t>(Vtable(item), 0x20), {{&X86Context::ecx, item}, {&X86Context::edx, Vtable(item)}}, {0});
-    }
-}
 }  // namespace
 }  // namespace
 
 // the menu in ecx, the button on the stack (ret 4)
-DECOMP_FUNC(0030CC20) {
-    decomp::ChapterMenu_OnButton100(ctx.ecx);
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+// ChapterMenu_OnButton100: with the sequence armed (+0x1b0), the step (+0x1b4) at 8 or 10 moves on; at 12 every
+// chapter is opened: the chapter reached 0x8dce44 set to 14 and the unlock flag 0x8dce54 set, then each of the 14
+// lock pictures (+0x3c on) hidden (+0x7c with 0) and each item (the menu's +4) enabled (+0x20 with 0). The registers
+// as the last call leaves them, or eax the step
+static void ChapterMenu_OnButton100(X86Context& c) {
+    Push(c, c.ebx);  // 0030CC20 push ebx
+    c.ebx = c.ecx;  // 0030CC21 mov ebx, ecx
+    SetLow8(c.eax, uint32_t(R8(c.ebx + 0x1B0u)));  // 0030CC23 mov al, byte ptr [ebx+0x1B0]
+    if ((c.eax & 0xFF) == 0) goto loc_0030CC8E;  // 0030CC2B jz 0x0030CC8E
+    c.eax = R32(c.ebx + 0x1B4u);  // 0030CC2D mov eax, [ebx+0x1B4]
+    if (c.eax == 0x8u) goto loc_0030CC87;  // 0030CC36 jz 0x0030CC87
+    if (c.eax == 0xAu) goto loc_0030CC87;  // 0030CC3B jz 0x0030CC87
+    if (c.eax != 0xCu) goto loc_0030CC8E;  // 0030CC40 jnz 0x0030CC8E
+    Push(c, c.esi);  // 0030CC42 push esi
+    Push(c, c.edi);  // 0030CC43 push edi
+    W32(0x8DCE44u, 0xEu);  // 0030CC44 mov dword ptr [0x008DCE44], 0x0E
+    W8(0x8DCE54u, uint8_t(0x1u));  // 0030CC4E mov byte ptr [0x008DCE54], 0x01
+    c.esi = 0u;  // 0030CC55 xor esi, esi
+    c.edi = c.ebx + 0x3Cu;  // 0030CC57 lea edi, [ebx+0x3C]
+    c.ebx = c.ebx;  // 0030CC5A lea ebx, [ebx]
+loc_0030CC60:
+    c.ecx = R32(c.edi);  // 0030CC60 mov ecx, [edi]
+    c.eax = R32(c.ecx);  // 0030CC62 mov eax, [ecx]
+    Push(c, 0x0u);  // 0030CC64 push 0x00
+    CallAt(c, R32(c.eax + 0x7Cu), 0x0030CC69);  // 0030CC66 call [eax+0x7C]
+    c.ecx = R32(c.ebx + 0x4u);  // 0030CC69 mov ecx, [ebx+0x04]
+    c.ecx = R32(c.esi + c.ecx * 1);  // 0030CC6C mov ecx, [esi+ecx*1]
+    c.edx = R32(c.ecx);  // 0030CC6F mov edx, [ecx]
+    Push(c, 0x0u);  // 0030CC71 push 0x00
+    CallAt(c, R32(c.edx + 0x20u), 0x0030CC76);  // 0030CC73 call [edx+0x20]
+    c.esi = c.esi + 0x4u;  // 0030CC76 add esi, 0x04
+    c.edi = c.edi + 0x4u;  // 0030CC79 add edi, 0x04
+    if (int32_t(c.esi) < int32_t(0x38u)) goto loc_0030CC60;  // 0030CC7F jl 0x0030CC60
+    c.edi = Pop(c);  // 0030CC81 pop edi
+    c.esi = Pop(c);  // 0030CC82 pop esi
+    c.ebx = Pop(c);  // 0030CC83 pop ebx
+    return Ret(c, 0x4);  // 0030CC84 ret 0x04
+loc_0030CC87:
+    c.eax = c.eax + 1u;  // 0030CC87 inc eax
+    W32(c.ebx + 0x1B4u, c.eax);  // 0030CC88 mov [ebx+0x1B4], eax
+loc_0030CC8E:
+    c.ebx = Pop(c);  // 0030CC8E pop ebx
+    return Ret(c, 0x4);  // 0030CC8F ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0030CC20) { decomp::exact::ChapterMenu_OnButton100(ctx); }
 
 // ---- from a1_r26.cpp ----
 // Agent 1, round 26: small front end functions (0x30BE60-0x338960): menu and dialog callbacks, save and profile

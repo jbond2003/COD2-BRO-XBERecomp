@@ -18,11 +18,6 @@ namespace decomp {
 namespace {
 constexpr uint32_t kAlloc16 = 0x00042C30;      // the same, 16-byte aligned (size)
 
-// a virtual method with this in ecx and no arguments; its answer in eax
-uint32_t Method(uint32_t self, uint32_t slot) {
-    return CallReg(&X86Context::ecx, self, at<uint32_t>(at<uint32_t>(self, 0), slot), {});
-}
-
 // zeros in count bytes at offsets of the object
 void Zero32(uint32_t self, std::initializer_list<uint32_t> offsets) {
     for (uint32_t o : offsets) at<uint32_t>(self, o) = 0;
@@ -479,13 +474,25 @@ uint32_t ProfileMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x0082
 
 }  // namespace
 
-DECOMP_FUNC(00013310) {
-    const uint32_t menu = ctx.ecx;
-    decomp::ProfileMenu_Dtor(menu);
-    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
-    ctx.eax = menu;
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+static void ProfileMenu_Dtor(X86Context& c) {
+    Push(c, c.esi);  // 00013310 push esi
+    c.esi = c.ecx;  // 00013311 mov esi, ecx
+    c.eax = c.esi;  // 00013313 mov eax, esi
+    CallAt(c, 0x00013290, 0x0001331A);  // 00013315 call 0x00013290
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 0001331F jz 0x0001332A
+        Push(c, c.esi);  // 00013321 push esi
+        CallAt(c, 0x000428D0, 0x00013327);  // 00013322 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 00013327 add esp, 0x04
+    }
+    c.eax = c.esi;  // 0001332A mov eax, esi
+    c.esi = Pop(c);  // 0001332C pop esi
+    return Ret(c, 0x4);  // 0001332D ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00013310) { decomp::exact::ProfileMenu_Dtor(ctx); }
 
 // ---- from fe_misc.cpp ----
 // Front-end leftovers, decompiled: the memory unit's "not enough blocks" message and the three free space checks that
@@ -508,54 +515,73 @@ struct Depth {
     ~Depth() { t_ctx->esp = saved; }
 };
 
-// CreateProfileMenu_Backspace (esi the menu): with a name typed (+0x198, length +0x1ac) its last letter dropped (the
-// cursor "_" put in its place for the text shown: the name label found by 0x3215c0 under the panel +0x38 and set,
-// +0x6c), the name ended; below 15 letters all 40 keys (the menu's +4) enabled again (+0x20 with 0); with the name
-// empty the finish, space and backspace keys (items 0x26, 0x24, 0x27) disabled
-uint32_t CreateProfileMenu_Backspace(uint32_t menu) {
-    int32_t length = int32_t(at<uint32_t>(menu, 0x1AC));
-    if (length <= 0) return uint32_t(length);
-    length--;
-    at<uint32_t>(menu, 0x1AC) = uint32_t(length);
-    at<uint8_t>(menu, 0x198 + uint32_t(length)) = 0x5F;
-    at<uint8_t>(menu, 0x199 + at<uint32_t>(menu, 0x1AC)) = 0;
-    uint32_t eax;
-    {
-        Depth ebx(4);  // push ebx
-        const uint32_t label =
-            CallRegs(0x003215C0, {{kEbx, 0x0082B1BC}, {kEcx, at<uint32_t>(menu, 0x38)}, {kEsi, menu}}, {at<uint32_t>(menu, 0x38)});
-        const uint32_t vtable = at<uint32_t>(label, 0);
-        eax = CallRegs(at<uint32_t>(vtable, 0x6C), {{kEcx, label}, {kEdx, vtable}, {kEax, label}, {kEbx, 0x0082B1BC}, {kEsi, menu}},
-                       {menu + 0x198});
-    }
-    at<uint8_t>(menu, 0x198 + at<uint32_t>(menu, 0x1AC)) = 0;
-    if (int32_t(at<uint32_t>(menu, 0x1AC)) < 0x0F) {
-        Depth edi(4);  // push edi
-        for (uint32_t k = 0; k <= 0x9C; k += 4) {
-            const uint32_t key = at<uint32_t>(at<uint32_t>(menu, 4), k);
-            const uint32_t vtable = at<uint32_t>(key, 0);
-            eax = CallRegs(at<uint32_t>(vtable, 0x20), {{kEcx, key}, {kEdx, vtable}, {kEax, at<uint32_t>(menu, 4)}, {kEsi, menu},
-                                                         {&X86Context::edi, k}}, {0});
-        }
-    }
-    eax = at<uint32_t>(menu, 0x1AC);
-    if (eax != 0) return eax;
-    for (const uint32_t k : {0x98u, 0x90u, 0x9Cu}) {
-        const uint32_t key = at<uint32_t>(at<uint32_t>(menu, 4), k);
-        const uint32_t vtable = at<uint32_t>(key, 0);
-        eax = CallRegs(at<uint32_t>(vtable, 0x20), {{kEcx, key}, {kEdx, vtable}, {kEax, at<uint32_t>(menu, 4)}, {kEsi, menu}}, {1});
-    }
-    return eax;
-}
-
 }  // namespace
 }  // namespace
 
 // the menu in esi
-DECOMP_FUNC(003258C0) {
-    ctx.eax = decomp::CreateProfileMenu_Backspace(ctx.esi);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// CreateProfileMenu_Backspace (esi the menu): with a name typed (+0x198, length +0x1ac) its last letter dropped (the
+// cursor "_" put in its place for the text shown: the name label found by 0x3215c0 under the panel +0x38 and set,
+// +0x6c), the name ended; below 15 letters all 40 keys (the menu's +4) enabled again (+0x20 with 0); with the name
+// empty the finish, space and backspace keys (items 0x26, 0x24, 0x27) disabled
+static void CreateProfileMenu_Backspace(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.eax = R32(c.esi + 0x1ACu);  // 003258C0 mov eax, [esi+0x1AC]
+    if (int32_t(c.eax) <= 0) goto loc_00325976;  // 003258C8 jle 0x00325976
+    c.eax = c.eax - 1u;  // 003258CE dec eax
+    W32(c.esi + 0x1ACu, c.eax);  // 003258CF mov [esi+0x1AC], eax
+    W8(c.eax + c.esi * 1 + 0x198u, uint8_t(0x5Fu));  // 003258D5 mov byte ptr [eax+esi*1+0x198], 0x5F
+    c.eax = R32(c.esi + 0x1ACu);  // 003258DD mov eax, [esi+0x1AC]
+    Push(c, c.ebx);  // 003258E3 push ebx
+    W8(c.esi + c.eax * 1 + 0x199u, uint8_t(0x0u));  // 003258E4 mov byte ptr [esi+eax*1+0x199], 0x00
+    c.ecx = R32(c.esi + 0x38u);  // 003258EC mov ecx, [esi+0x38]
+    Push(c, c.ecx);  // 003258EF push ecx
+    c.ebx = 0x82B1BCu;  // 003258F0 mov ebx, 0x82B1BC
+    CallAt(c, 0x003215C0, 0x003258FA);  // 003258F5 call 0x003215C0
+    c.edx = R32(c.eax);  // 003258FA mov edx, [eax]
+    c.ecx = c.esi + 0x198u;  // 003258FC lea ecx, [esi+0x198]
+    Push(c, c.ecx);  // 00325902 push ecx
+    c.ecx = c.eax;  // 00325903 mov ecx, eax
+    CallAt(c, R32(c.edx + 0x6Cu), 0x00325908);  // 00325905 call [edx+0x6C]
+    c.edx = R32(c.esi + 0x1ACu);  // 00325908 mov edx, [esi+0x1AC]
+    W8(c.esi + c.edx * 1 + 0x198u, uint8_t(0x0u));  // 0032590E mov byte ptr [esi+edx*1+0x198], 0x00
+    ua = R32(c.esi + 0x1ACu); ub = 0xFu;
+    c.ebx = Pop(c);  // 0032591D pop ebx
+    if (int32_t(ua) >= int32_t(ub)) goto loc_0032593C;  // 0032591E jnl 0x0032593C
+    Push(c, c.edi);  // 00325920 push edi
+    c.edi = 0u;  // 00325921 xor edi, edi
+loc_00325923:
+    c.eax = R32(c.esi + 0x4u);  // 00325923 mov eax, [esi+0x04]
+    c.ecx = R32(c.edi + c.eax * 1);  // 00325926 mov ecx, [edi+eax*1]
+    c.edx = R32(c.ecx);  // 00325929 mov edx, [ecx]
+    Push(c, 0x0u);  // 0032592B push 0x00
+    CallAt(c, R32(c.edx + 0x20u), 0x00325930);  // 0032592D call [edx+0x20]
+    c.edi = c.edi + 0x4u;  // 00325930 add edi, 0x04
+    if (int32_t(c.edi) <= int32_t(0x9Cu)) goto loc_00325923;  // 00325939 jle 0x00325923
+    c.edi = Pop(c);  // 0032593B pop edi
+loc_0032593C:
+    c.eax = R32(c.esi + 0x1ACu);  // 0032593C mov eax, [esi+0x1AC]
+    if (c.eax != 0) goto loc_00325976;  // 00325944 jnz 0x00325976
+    c.eax = R32(c.esi + 0x4u);  // 00325946 mov eax, [esi+0x04]
+    c.ecx = R32(c.eax + 0x98u);  // 00325949 mov ecx, [eax+0x98]
+    c.edx = R32(c.ecx);  // 0032594F mov edx, [ecx]
+    Push(c, 0x1u);  // 00325951 push 0x01
+    CallAt(c, R32(c.edx + 0x20u), 0x00325956);  // 00325953 call [edx+0x20]
+    c.eax = R32(c.esi + 0x4u);  // 00325956 mov eax, [esi+0x04]
+    c.ecx = R32(c.eax + 0x90u);  // 00325959 mov ecx, [eax+0x90]
+    c.edx = R32(c.ecx);  // 0032595F mov edx, [ecx]
+    Push(c, 0x1u);  // 00325961 push 0x01
+    CallAt(c, R32(c.edx + 0x20u), 0x00325966);  // 00325963 call [edx+0x20]
+    c.eax = R32(c.esi + 0x4u);  // 00325966 mov eax, [esi+0x04]
+    c.ecx = R32(c.eax + 0x9Cu);  // 00325969 mov ecx, [eax+0x9C]
+    c.edx = R32(c.ecx);  // 0032596F mov edx, [ecx]
+    Push(c, 0x1u);  // 00325971 push 0x01
+    CallAt(c, R32(c.edx + 0x20u), 0x00325976);  // 00325973 call [edx+0x20]
+loc_00325976:
+    return Ret(c);  // 00325976 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(003258C0) { decomp::exact::CreateProfileMenu_Backspace(ctx); }
 
 // ---- from fe_options.cpp ----
 // The front end's options and profile screens, decompiled: the options and gameplay screens' selection restored (with

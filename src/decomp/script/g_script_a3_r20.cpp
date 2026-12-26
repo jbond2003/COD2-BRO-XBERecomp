@@ -386,24 +386,6 @@ void Scr_RefreshIfOpen(X86Context& c) {
     return Ret(c);  // 00324730 ret
 }
 
-// FE_SaveBufferPrepare (00324E10): (esi the save) +0x11E4 cleared and +0x11BC allocated from +0x11DC (Heap_Alloc16)
-// when needed
-void FE_SaveBufferPrepare(X86Context& c) {
-    uint32_t ua = 0;
-    if ((c.eax & 0xFF) != 0) goto loc_00324E3A;  // 00324E12 jnz 0x00324E3A
-    c.eax = R32(c.esi + 0x11BCu);  // 00324E14 mov eax, [esi+0x11BC]
-    ua = c.eax;
-    W8(c.esi + 0x11E4u, uint8_t(0x0u));  // 00324E1C mov byte ptr [esi+0x11E4], 0x00
-    if (ua != 0) goto loc_00324E3A;  // 00324E23 jnz 0x00324E3A
-    c.eax = R32(c.esi + 0x11DCu);  // 00324E25 mov eax, [esi+0x11DC]
-    Push(c, c.eax);  // 00324E2B push eax
-    CallAt(c, 0x00042C30, 0x00324E31);  // 00324E2C call 0x00042C30
-    c.esp = c.esp + 0x4u;  // 00324E31 add esp, 0x04
-    W32(c.esi + 0x11BCu, c.eax);  // 00324E34 mov [esi+0x11BC], eax
-loc_00324E3A:
-    return Ret(c);  // 00324E3A ret
-}
-
 // Scr_FindOrCreateItem (0032C150): (ebx the list; ret 4) 0x321650 by name, created with 0x320170 when absent
 void Scr_FindOrCreateItem(X86Context& c) {
     Push(c, c.ebx);  // 0032C150 push ebx
@@ -454,5 +436,26 @@ DECOMP_FUNC(0031FB90) { decomp::Scr_SelectItem(ctx); }
 DECOMP_FUNC(0031FBC0) { decomp::Scr_SetItemText(ctx); }
 DECOMP_FUNC(003212D0) { decomp::Scr_NotifyIfLoaded(ctx); }
 DECOMP_FUNC(00324720) { decomp::Scr_RefreshIfOpen(ctx); }
-DECOMP_FUNC(00324E10) { decomp::FE_SaveBufferPrepare(ctx); }
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// FE_SaveBufferPrepare (00324E10): (esi the save) +0x11E4 cleared and +0x11BC allocated from +0x11DC (Heap_Alloc16)
+// when needed
+static void FE_SaveBufferPrepare(X86Context& c) {
+    uint32_t ua = 0;
+    if ((c.eax & 0xFF) != 0) goto loc_00324E3A;  // 00324E12 jnz 0x00324E3A
+    c.eax = R32(c.esi + 0x11BCu);  // 00324E14 mov eax, [esi+0x11BC]
+    ua = c.eax;
+    W8(c.esi + 0x11E4u, uint8_t(0x0u));  // 00324E1C mov byte ptr [esi+0x11E4], 0x00
+    if (ua != 0) goto loc_00324E3A;  // 00324E23 jnz 0x00324E3A
+    c.eax = R32(c.esi + 0x11DCu);  // 00324E25 mov eax, [esi+0x11DC]
+    Push(c, c.eax);  // 00324E2B push eax
+    CallAt(c, 0x00042C30, 0x00324E31);  // 00324E2C call 0x00042C30
+    c.esp = c.esp + 0x4u;  // 00324E31 add esp, 0x04
+    W32(c.esi + 0x11BCu, c.eax);  // 00324E34 mov [esi+0x11BC], eax
+loc_00324E3A:
+    return Ret(c);  // 00324E3A ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00324E10) { decomp::exact::FE_SaveBufferPrepare(ctx); }
 DECOMP_FUNC(0032C150) { decomp::Scr_FindOrCreateItem(ctx); }

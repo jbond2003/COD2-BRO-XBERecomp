@@ -144,39 +144,6 @@ loc_002AD929:
     return Ret(c);  // 002AD92B ret
 }
 
-// SND_SetOutputMode (002AD940): (eax the mode) set (0xC3500)
-void SND_SetOutputMode(X86Context& c) {
-    if (c.eax > 0x3u) goto loc_002AD975;  // 002AD943 jnbe 0x002AD975
-    switch (R32(c.eax * 4 + 0x2AD978u)) {  // 002AD945 jmp [eax*4+0x2AD978]
-    case 0x2AD94Cu: goto loc_002AD94C;
-    case 0x2AD957u: goto loc_002AD957;
-    case 0x2AD962u: goto loc_002AD962;
-    case 0x2AD96Du: goto loc_002AD96D;
-    default: return Jump(c, R32(c.eax * 4 + 0x2AD978u));
-    }
-loc_002AD94C:
-    Push(c, 0x1u);  // 002AD94C push 0x01
-    CallAt(c, 0x000C3500, 0x002AD953);  // 002AD94E call 0x000C3500
-    c.esp = c.esp + 0x4u;  // 002AD953 add esp, 0x04
-    return Ret(c);  // 002AD956 ret
-loc_002AD957:
-    Push(c, 0x2u);  // 002AD957 push 0x02
-    CallAt(c, 0x000C3500, 0x002AD95E);  // 002AD959 call 0x000C3500
-    c.esp = c.esp + 0x4u;  // 002AD95E add esp, 0x04
-    return Ret(c);  // 002AD961 ret
-loc_002AD962:
-    Push(c, 0x4u);  // 002AD962 push 0x04
-    CallAt(c, 0x000C3500, 0x002AD969);  // 002AD964 call 0x000C3500
-    c.esp = c.esp + 0x4u;  // 002AD969 add esp, 0x04
-    return Ret(c);  // 002AD96C ret
-loc_002AD96D:
-    Push(c, 0x3u);  // 002AD96D push 0x03
-    CallAt(c, 0x000C3500, 0x002AD974);  // 002AD96F call 0x000C3500
-    c.ecx = Pop(c);  // 002AD974 pop ecx
-loc_002AD975:
-    return Ret(c);  // 002AD975 ret
-}
-
 // SND_FindAlias (002AE180): (edx the table) the matching 12-byte entry, else an error (0x42460)
 void SND_FindAlias(X86Context& c) {
     c.eax = 0u;  // 002AE180 xor eax, eax
@@ -256,6 +223,42 @@ DECOMP_FUNC(00293380) { decomp::SND_ForEachVoiceCall0C(ctx); }
 DECOMP_FUNC(002933B0) { decomp::SND_ForEachVoiceCall14(ctx); }
 DECOMP_FUNC(002933E0) { decomp::SND_ForEachVoiceCall08(ctx); }
 DECOMP_FUNC(002AD900) { decomp::SND_GetOutputMode(ctx); }
-DECOMP_FUNC(002AD940) { decomp::SND_SetOutputMode(ctx); }
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// SND_SetOutputMode (002AD940): (eax the mode) set (0xC3500)
+static void SND_SetOutputMode(X86Context& c) {
+    if (c.eax > 0x3u) goto loc_002AD975;  // 002AD943 jnbe 0x002AD975
+    switch (R32(c.eax * 4 + 0x2AD978u)) {  // 002AD945 jmp [eax*4+0x2AD978]
+    case 0x2AD94Cu: goto loc_002AD94C;
+    case 0x2AD957u: goto loc_002AD957;
+    case 0x2AD962u: goto loc_002AD962;
+    case 0x2AD96Du: goto loc_002AD96D;
+    default: return Jump(c, R32(c.eax * 4 + 0x2AD978u));
+    }
+loc_002AD94C:
+    Push(c, 0x1u);  // 002AD94C push 0x01
+    CallAt(c, 0x000C3500, 0x002AD953);  // 002AD94E call 0x000C3500
+    c.esp = c.esp + 0x4u;  // 002AD953 add esp, 0x04
+    return Ret(c);  // 002AD956 ret
+loc_002AD957:
+    Push(c, 0x2u);  // 002AD957 push 0x02
+    CallAt(c, 0x000C3500, 0x002AD95E);  // 002AD959 call 0x000C3500
+    c.esp = c.esp + 0x4u;  // 002AD95E add esp, 0x04
+    return Ret(c);  // 002AD961 ret
+loc_002AD962:
+    Push(c, 0x4u);  // 002AD962 push 0x04
+    CallAt(c, 0x000C3500, 0x002AD969);  // 002AD964 call 0x000C3500
+    c.esp = c.esp + 0x4u;  // 002AD969 add esp, 0x04
+    return Ret(c);  // 002AD96C ret
+loc_002AD96D:
+    Push(c, 0x3u);  // 002AD96D push 0x03
+    CallAt(c, 0x000C3500, 0x002AD974);  // 002AD96F call 0x000C3500
+    c.ecx = Pop(c);  // 002AD974 pop ecx
+loc_002AD975:
+    return Ret(c);  // 002AD975 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(002AD940) { decomp::exact::SND_SetOutputMode(ctx); }
 DECOMP_FUNC(002AE180) { decomp::SND_FindAlias(ctx); }
 DECOMP_FUNC(002CEA40) { decomp::SND_StopEntityVoices(ctx); }

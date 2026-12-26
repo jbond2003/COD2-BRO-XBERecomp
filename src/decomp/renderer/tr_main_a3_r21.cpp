@@ -12,9 +12,26 @@ namespace {
 
 using namespace decomp::regs;
 
+// R_TestMaskBit (00236500): (eax the object, cl the bit) 1 when that bit of its +0x30 mask is set
+void R_TestMaskBit(X86Context& c) {
+    c.eax = R32(c.eax + 0x30u);  // 00236500 mov eax, [eax+0x30]
+    c.edx = 0x1u;  // 00236503 mov edx, 0x01
+    c.edx = c.edx << (c.ecx & 31);  // 00236508 shl edx, cl
+    c.eax = c.eax & c.edx;  // 0023650A and eax, edx
+    c.eax = c.eax != 0 ? 0xFFFFFFFFu : 0u;  // 0023650C neg eax; sbb eax, eax
+    c.eax = 0u - c.eax;  // 00236510 neg eax
+    return Ret(c);  // 00236512 ret
+}
+
+}  // namespace
+}  // namespace decomp
+
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
 // R_SortPairsByKey (00234FE0): (the 8-byte pairs from edi to eax) a selection sort: the pair with the largest key
 // swapped to the end, repeated
-void R_SortPairsByKey(X86Context& c) {
+static void R_SortPairsByKey(X86Context& c) {
     uint32_t ua = 0, ub = 0;
     if (c.eax <= c.esi) goto loc_00235023;  // 00234FE2 jbe 0x00235023
     Push(c, c.ebx);  // 00234FE4 push ebx
@@ -28,7 +45,7 @@ loc_00234FF0:
     if (ua > ub) goto loc_00235006;  // 00234FF6 jnbe 0x00235006
 loc_00234FF8:
     c.ebx = R32(c.edx);  // 00234FF8 mov ebx, [edx]
-    if (c.ebx > R32(c.ecx)) c.ecx = c.edx;  // 00234FFA cmp ebx, [ecx]; 00234FFC cmovnbe ecx, edx
+    if (c.ebx > R32(c.ecx)) c.ecx = c.edx;  // 00234FFC cmovnbe ecx, edx
     c.edx = c.edx + 0x8u;  // 00234FFF add edx, 0x08
     if (c.edx <= c.eax) goto loc_00234FF8;  // 00235004 jbe 0x00234FF8
 loc_00235006:
@@ -47,20 +64,6 @@ loc_00235006:
 loc_00235023:
     return Ret(c);  // 00235023 ret
 }
-
-// R_TestMaskBit (00236500): (eax the object, cl the bit) 1 when that bit of its +0x30 mask is set
-void R_TestMaskBit(X86Context& c) {
-    c.eax = R32(c.eax + 0x30u);  // 00236500 mov eax, [eax+0x30]
-    c.edx = 0x1u;  // 00236503 mov edx, 0x01
-    c.edx = c.edx << (c.ecx & 31);  // 00236508 shl edx, cl
-    c.eax = c.eax & c.edx;  // 0023650A and eax, edx
-    c.eax = c.eax != 0 ? 0xFFFFFFFFu : 0u;  // 0023650C neg eax; sbb eax, eax
-    c.eax = 0u - c.eax;  // 00236510 neg eax
-    return Ret(c);  // 00236512 ret
-}
-
-}  // namespace
-}  // namespace decomp
-
-DECOMP_FUNC(00234FE0) { decomp::R_SortPairsByKey(ctx); }
+}  // namespace decomp::exact
+DECOMP_FUNC(00234FE0) { decomp::exact::R_SortPairsByKey(ctx); }
 DECOMP_FUNC(00236500) { decomp::R_TestMaskBit(ctx); }

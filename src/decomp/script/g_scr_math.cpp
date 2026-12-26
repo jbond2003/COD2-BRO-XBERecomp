@@ -23,15 +23,6 @@ constexpr uint32_t kSeed = 0x008D5A70;         // the script's random seed
 constexpr uint32_t kUndefinedFloat = 0x00922EAC;  // the script's undefined float and int
 constexpr uint32_t kUndefinedInt = 0x00922EC0;
 
-// a square root through the game's C library, as the game's own code takes it
-double CrtSqrt(double x) {
-    X86Context& ctx = *t_ctx;
-    x87_push(ctx, x);
-    Call(kCrtSqrt, {});
-    const double result = X87_ST(0);
-    x87_pop(ctx);
-    return result;
-}
 
 // the series both halves of Scr_Atan2 use: s + c3 s^3 + c5 s^5 + c7 s^7 (s below 0.5), in the game's order
 float AtanSmall(float s) {
@@ -74,10 +65,6 @@ double Scr_Atan(float x) { return std::atan2(double(x), 1.0); }
 // the natural logarithm of x (fyl2x with ln 2)
 double Scr_Log(float x) { return 0.693147180559945309417 * std::log2(double(x)); }
 
-void Scr_Asin(float x) {
-    x87_push(*t_ctx, double(x));
-    Call(kCrtAsin, {});
-}
 
 // a script int as a float; the script's undefined int becomes its undefined float. The game keeps a converted value
 // in the int's argument slot, slot.
@@ -115,10 +102,16 @@ DECOMP_FUNC(00014470) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(000139F0) {
-    decomp::Scr_Asin(decomp::ArgF(ctx, 0));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+static void Scr_Asin(X86Context& c) {
+    x87_push(c, double(F(c.esp + 0x4u)));  // 000139F0 fld [esp+0x04]
+    CallAt(c, 0x001F1D6C, 0x000139F9);  // 000139F4 call 0x001F1D6C
+    return Ret(c);  // 000139F9 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000139F0) { decomp::exact::Scr_Asin(ctx); }
 
 // out in ecx, the value on the stack (the function pops it); the answer on the x87 stack and in xmm0
 DECOMP_FUNC(0011B470) {

@@ -463,24 +463,6 @@ void AnimIterator_HasMore(X86Context& c) {
     return Ret(c);  // 00083D7A ret
 }
 
-// AnimIterator_DeletingDtor (00083D80): (flags), this in ecx: the vtable set to 0x7c2cd4, the iterator freed
-// (0x939b0) when bit 0 of flags is set; returns this (ret 4)
-void AnimIterator_DeletingDtor(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    ua = uint32_t(R8(c.esp + 0x4u)); ub = 0x1u;
-    Push(c, c.esi);  // 00083D85 push esi
-    c.esi = c.ecx;  // 00083D86 mov esi, ecx
-    W32(c.esi, 0x7C2CD4u);  // 00083D88 mov dword ptr [esi], 0x7C2CD4
-    if ((ua & ub) != 0) {  // 00083D8E jz 0x00083D99
-        Push(c, c.esi);  // 00083D90 push esi
-        CallAt(c, 0x000939B0, 0x00083D96);  // 00083D91 call 0x000939B0
-        c.esp = c.esp + 0x4u;  // 00083D96 add esp, 0x04
-    }
-    c.eax = c.esi;  // 00083D99 mov eax, esi
-    c.esi = Pop(c);  // 00083D9B pop esi
-    return Ret(c, 0x4);  // 00083D9C ret 0x04
-}
-
 // NAL_ReadFloatLE (00086CF0): eax the cursor's address: four bytes read from the cursor (little-endian) into xmm0,
 // the cursor moved 4 bytes on
 void NAL_ReadFloatLE(X86Context& c) {
@@ -1076,7 +1058,28 @@ DECOMP_FUNC(000834A0) { decomp::NAL_Codec_Increment(ctx); }
 DECOMP_FUNC(00083D20) { decomp::AnimManager_RemoveThunk(ctx); }
 DECOMP_FUNC(00083D30) { decomp::AnimManager_NewIterator(ctx); }
 DECOMP_FUNC(00083D70) { decomp::AnimIterator_HasMore(ctx); }
-DECOMP_FUNC(00083D80) { decomp::AnimIterator_DeletingDtor(ctx); }
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// AnimIterator_DeletingDtor (00083D80): (flags), this in ecx: the vtable set to 0x7c2cd4, the iterator freed
+// (0x939b0) when bit 0 of flags is set; returns this (ret 4)
+static void AnimIterator_DeletingDtor(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    ua = uint32_t(R8(c.esp + 0x4u)); ub = 0x1u;
+    Push(c, c.esi);  // 00083D85 push esi
+    c.esi = c.ecx;  // 00083D86 mov esi, ecx
+    W32(c.esi, 0x7C2CD4u);  // 00083D88 mov dword ptr [esi], 0x7C2CD4
+    if ((ua & ub) != 0) {  // 00083D8E jz 0x00083D99
+        Push(c, c.esi);  // 00083D90 push esi
+        CallAt(c, 0x000939B0, 0x00083D96);  // 00083D91 call 0x000939B0
+        c.esp = c.esp + 0x4u;  // 00083D96 add esp, 0x04
+    }
+    c.eax = c.esi;  // 00083D99 mov eax, esi
+    c.esi = Pop(c);  // 00083D9B pop esi
+    return Ret(c, 0x4);  // 00083D9C ret 0x04
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00083D80) { decomp::exact::AnimIterator_DeletingDtor(ctx); }
 DECOMP_FUNC(00086CF0) { decomp::NAL_ReadFloatLE(ctx); }
 DECOMP_FUNC(00086D70) { decomp::NAL_HashPair(ctx); }
 DECOMP_FUNC(00086D90) { decomp::NAL_GetBlockSize4000(ctx); }

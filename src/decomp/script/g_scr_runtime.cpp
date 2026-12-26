@@ -1543,41 +1543,6 @@ void ScrText_Write(X86Context& c) {
     c.esp = esp0 + 8;
 }
 
-// Scr_EntitySetActorTime (handle, seconds): a live handle's entity with an actor (+0x240) has 0x24afe0 run on it
-// (edi the actor, eax the seconds times 0x83eb9c (1000), truncated)
-void Scr_EntitySetActorTime(X86Context& c) {
-    const uint32_t esp0 = c.esp;
-    const uint32_t ent = EntityOfHandle(c, R32_scr_builtins(esp0 + 4));
-    if (ent == 0) return;
-    const uint32_t edi0 = c.edi;
-    W32_scr_builtins(esp0 - 4, c.edi);
-    c.edi = R32_scr_builtins(ent + 0x240);
-    if (c.edi != 0) {
-        c.xmm[0].f[0] = c.xmm[0].f[0] * RF(0x0083EB9C);
-        c.eax = uint32_t(sse_cvtt(c.xmm[0].f[0]));
-        c.esp = esp0 - 4;
-        Raw_scr_builtins(0x0024AFE0, {}, 0x002F8F9D);
-        c.esp = esp0;
-    }
-    c.edi = edi0;
-}
-
-// Scr_EntitySetFlag2000000 (handle): the entity's flags (+0x2a4) get 0x2000000, when the handle is live
-void Scr_EntitySetFlag2000000(X86Context& c) {
-    const uint32_t ent = EntityOfHandle(c, R32_scr_builtins(c.esp + 4));
-    if (ent != 0) W32_scr_builtins(ent + 0x2A4, R32_scr_builtins(ent + 0x2A4) | 0x2000000);
-}
-
-// Scr_EntityModelCall (handle, value): a live handle's entity with a model (+0x22c) goes on to 0x14610 (eax the
-// value, edx the model; the game's tail call)
-void Scr_EntityModelCall(X86Context& c) {
-    const uint32_t ent = EntityOfHandle(c, R32_scr_builtins(c.esp + 4));
-    if (ent == 0) return;
-    c.edx = R32_scr_builtins(ent + 0x22C);
-    if (c.edx == 0) return;
-    c.eax = R32_scr_builtins(c.esp + 8);
-}
-
 // Scr_EntityAddNotify (handle, name): a live handle's entity gets a notify of that name (a 0x20-byte node from the
 // pool at 0x95f494, made by 0x2ffa60) at the end of the current thread's (0x8dda2c) list (+0x20, count +0x18),
 // unless 0x2fc3c0 finds it there already; the thread is first brought up to date (0x42460) when its +0x14 is the
@@ -1779,18 +1744,75 @@ DECOMP_FUNC(002F6600) {
     decomp::ScrText_Read(ctx);
     decomp::ReturnCdecl(ctx);
 }
-DECOMP_FUNC(002F8F50) {
-    decomp::Scr_EntitySetActorTime(ctx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// Scr_EntitySetActorTime (handle, seconds): a live handle's entity with an actor (+0x240) has 0x24afe0 run on it
+// (edi the actor, eax the seconds times 0x83eb9c (1000), truncated)
+static void Scr_EntitySetActorTime(X86Context& c) {
+    c.ecx = R32(c.esp + 0x4u);  // 002F8F50 mov ecx, [esp+0x04]
+    c.eax = c.ecx;  // 002F8F54 mov eax, ecx
+    c.eax = c.eax & 0xFFFu;  // 002F8F56 and eax, 0xFFF
+    if (int32_t(c.eax) >= int32_t(0x540u)) goto loc_002F8F9E;  // 002F8F60 jnl 0x002F8F9E
+    c.edx = R32(c.eax * 8 + 0x97A96Cu);  // 002F8F62 mov edx, [eax*8+0x97A96C]
+    c.ecx = c.ecx >> 12u;  // 002F8F69 shr ecx, 0x0C
+    if (c.ecx != c.edx) goto loc_002F8F9E;  // 002F8F6E jnz 0x002F8F9E
+    c.eax = R32(c.eax * 8 + 0x97A968u);  // 002F8F70 mov eax, [eax*8+0x97A968]
+    if (c.eax == 0) goto loc_002F8F9E;  // 002F8F79 jz 0x002F8F9E
+    Push(c, c.edi);  // 002F8F7B push edi
+    c.edi = R32(c.eax + 0x240u);  // 002F8F7C mov edi, [eax+0x240]
+    if (c.edi != 0) {  // 002F8F84 jz 0x002F8F9D
+        LoadSS(c, 0, R32(c.esp + 0xCu));  // 002F8F86 movss xmm0, dword ptr [esp+0x0C]
+        c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB9Cu);  // 002F8F8C mulss xmm0, [0x0083EB9C]
+        c.eax = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 002F8F94 cvttss2si eax, xmm0
+        CallAt(c, 0x0024AFE0, 0x002F8F9D);  // 002F8F98 call 0x0024AFE0
+    }
+    c.edi = Pop(c);  // 002F8F9D pop edi
+loc_002F8F9E:
+    return Ret(c);  // 002F8F9E ret
 }
-DECOMP_FUNC(002F9510) {
-    decomp::Scr_EntitySetFlag2000000(ctx);
-    decomp::ReturnCdecl(ctx);
+}  // namespace decomp::exact
+DECOMP_FUNC(002F8F50) { decomp::exact::Scr_EntitySetActorTime(ctx); }
+namespace decomp::exact {
+// Scr_EntitySetFlag2000000 (handle): the entity's flags (+0x2a4) get 0x2000000, when the handle is live
+static void Scr_EntitySetFlag2000000(X86Context& c) {
+    c.ecx = R32(c.esp + 0x4u);  // 002F9510 mov ecx, [esp+0x04]
+    c.eax = c.ecx;  // 002F9514 mov eax, ecx
+    c.eax = c.eax & 0xFFFu;  // 002F9516 and eax, 0xFFF
+    if (int32_t(c.eax) >= int32_t(0x540u)) goto loc_002F9545;  // 002F9520 jnl 0x002F9545
+    c.edx = R32(c.eax * 8 + 0x97A96Cu);  // 002F9522 mov edx, [eax*8+0x97A96C]
+    c.ecx = c.ecx >> 12u;  // 002F9529 shr ecx, 0x0C
+    if (c.ecx != c.edx) goto loc_002F9545;  // 002F952E jnz 0x002F9545
+    c.eax = R32(c.eax * 8 + 0x97A968u);  // 002F9530 mov eax, [eax*8+0x97A968]
+    if (c.eax == 0) goto loc_002F9545;  // 002F9539 jz 0x002F9545
+    W32(c.eax + 0x2A4u, R32(c.eax + 0x2A4u) | 0x2000000u);  // 002F953B or dword ptr [eax+0x2A4], 0x2000000
+loc_002F9545:
+    return Ret(c);  // 002F9545 ret
 }
-DECOMP_FUNC(002F9550) {
-    decomp::Scr_EntityModelCall(ctx);
-    decomp::ReturnCdecl(ctx);
+}  // namespace decomp::exact
+DECOMP_FUNC(002F9510) { decomp::exact::Scr_EntitySetFlag2000000(ctx); }
+namespace decomp::exact {
+// Scr_EntityModelCall (handle, value): a live handle's entity with a model (+0x22c) goes on to 0x14610 (eax the
+// value, edx the model; the game's tail call)
+static void Scr_EntityModelCall(X86Context& c) {
+    c.ecx = R32(c.esp + 0x4u);  // 002F9550 mov ecx, [esp+0x04]
+    c.eax = c.ecx;  // 002F9554 mov eax, ecx
+    c.eax = c.eax & 0xFFFu;  // 002F9556 and eax, 0xFFF
+    if (int32_t(c.eax) >= int32_t(0x540u)) goto loc_002F958E;  // 002F9560 jnl 0x002F958E
+    c.edx = R32(c.eax * 8 + 0x97A96Cu);  // 002F9562 mov edx, [eax*8+0x97A96C]
+    c.ecx = c.ecx >> 12u;  // 002F9569 shr ecx, 0x0C
+    if (c.ecx != c.edx) goto loc_002F958E;  // 002F956E jnz 0x002F958E
+    c.eax = R32(c.eax * 8 + 0x97A968u);  // 002F9570 mov eax, [eax*8+0x97A968]
+    if (c.eax == 0) goto loc_002F958E;  // 002F9579 jz 0x002F958E
+    c.edx = R32(c.eax + 0x22Cu);  // 002F957B mov edx, [eax+0x22C]
+    if (c.edx == 0) goto loc_002F958E;  // 002F9583 jz 0x002F958E
+    c.eax = R32(c.esp + 0x8u);  // 002F9585 mov eax, [esp+0x08]
+    return Jump(c, 0x00014610);  // 002F9589 jmp 0x00014610
+loc_002F958E:
+    return Ret(c);  // 002F958E ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(002F9550) { decomp::exact::Scr_EntityModelCall(ctx); }
 DECOMP_FUNC(00302640) {
     decomp::Scr_EntityDropToTeam(ctx);
     decomp::ReturnCdecl(ctx);
@@ -2140,33 +2162,6 @@ void Scr_PlayMusic(X86Context& c) {
     c.esp = esp0;
 }
 
-// Scr_CallWithAnimSlot (a0, a1, a2, a3, slot): when the slot's low word is not 0xffff, 0x307460 (a0, a1, a2, a3, slot,
-// &string, slot's high word, 1) with a local script string made empty first; the string released after
-void Scr_CallWithAnimSlot(X86Context& c) {
-    const uint32_t esp0 = c.esp, local = esp0 - 4;
-    W32_scr_handles(local, c.ecx);
-    W32_scr_handles(esp0 - 8, 0);
-    c.esp = esp0 - 8;
-    c.ecx = local;
-    Raw_scr_handles(kStrInit, {}, 0x00307CFC);
-    c.esp = local;
-    c.eax = R32_scr_handles(esp0 + 0x14);
-    if (uint16_t(c.eax) != 0xFFFF) {
-        c.ecx = c.eax & 0xFFFF0000u;
-        const uint32_t hi = c.ecx;
-        c.ecx = R32_scr_handles(esp0 + 0x0C);
-        c.edx = R32_scr_handles(esp0 + 8);
-        const uint32_t slot = c.eax;
-        c.eax = R32_scr_handles(esp0 + 0x10);
-        const uint32_t a3 = c.eax;
-        c.eax = R32_scr_handles(esp0 + 4);
-        Raw_scr_handles(0x00307460, {c.eax, c.edx, c.ecx, a3, slot, local, hi, 1}, 0x00307D30);
-    }
-    c.ecx = local;
-    Raw_scr_handles(kStrFree, {}, 0x00307D3B);
-    c.ecx = R32_scr_handles(local);
-    c.esp = esp0;
-}
 }  // namespace
 DECOMP_FUNC(002FF810) {
     decomp::Scr_CallWithEmptyString(ctx);
@@ -2176,10 +2171,41 @@ DECOMP_FUNC(00300780) {
     decomp::Scr_PlayMusic(ctx);
     decomp::ReturnCdecl(ctx);
 }
-DECOMP_FUNC(00307CF0) {
-    decomp::Scr_CallWithAnimSlot(ctx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// Scr_CallWithAnimSlot (a0, a1, a2, a3, slot): when the slot's low word is not 0xffff, 0x307460 (a0, a1, a2, a3, slot,
+// &string, slot's high word, 1) with a local script string made empty first; the string released after
+static void Scr_CallWithAnimSlot(X86Context& c) {
+    Push(c, c.ecx);  // 00307CF0 push ecx
+    Push(c, 0x0u);  // 00307CF1 push 0x00
+    c.ecx = c.esp + 0x4u;  // 00307CF3 lea ecx, [esp+0x04]
+    CallAt(c, 0x0011D5D0, 0x00307CFC);  // 00307CF7 call 0x0011D5D0
+    c.eax = R32(c.esp + 0x18u);  // 00307CFC mov eax, [esp+0x18]
+    if ((c.eax & 0xFFFF) != 0xFFFFu) {  // 00307D04 jz 0x00307D33
+        Push(c, 0x1u);  // 00307D06 push 0x01
+        c.ecx = c.eax;  // 00307D08 mov ecx, eax
+        c.ecx = c.ecx & 0xFFFF0000u;  // 00307D0A and ecx, 0xFFFF0000
+        Push(c, c.ecx);  // 00307D10 push ecx
+        c.ecx = R32(c.esp + 0x18u);  // 00307D11 mov ecx, [esp+0x18]
+        c.edx = c.esp + 0x8u;  // 00307D15 lea edx, [esp+0x08]
+        Push(c, c.edx);  // 00307D19 push edx
+        c.edx = R32(c.esp + 0x18u);  // 00307D1A mov edx, [esp+0x18]
+        Push(c, c.eax);  // 00307D1E push eax
+        c.eax = R32(c.esp + 0x24u);  // 00307D1F mov eax, [esp+0x24]
+        Push(c, c.eax);  // 00307D23 push eax
+        c.eax = R32(c.esp + 0x1Cu);  // 00307D24 mov eax, [esp+0x1C]
+        Push(c, c.ecx);  // 00307D28 push ecx
+        Push(c, c.edx);  // 00307D29 push edx
+        Push(c, c.eax);  // 00307D2A push eax
+        CallAt(c, 0x00307460, 0x00307D30);  // 00307D2B call 0x00307460
+        c.esp = c.esp + 0x20u;  // 00307D30 add esp, 0x20
+    }
+    c.ecx = c.esp;  // 00307D33 lea ecx, [esp]
+    CallAt(c, 0x0011D640, 0x00307D3B);  // 00307D36 call 0x0011D640
+    c.ecx = Pop(c);  // 00307D3B pop ecx
+    return Ret(c);  // 00307D3C ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00307CF0) { decomp::exact::Scr_CallWithAnimSlot(ctx); }
 
 // ---- from scr_native_small.cpp ----
 // Small functions of the level scripts compiled to native code (0x120000-0x1E0000): field getters and setters by
@@ -2492,17 +2518,6 @@ void NameSlot_Add(X86Context& c) {
     W32_scr_regs(c.esi + 4, c.ecx);
     c.esi = esi0;
 }
-// Scr_IsActorAlive (handle): 1 when the handle's entity has an actor (+0x22c) without the dead flag (+0x9c bit 0)
-void Scr_IsActorAlive(X86Context& c) {
-    c.ecx = R32_scr_regs(c.esp + 4);
-    if (EntityOfHandle_scr_regs(c) == 0) {
-        c.eax = 0;
-        return;
-    }
-    c.eax = R32_scr_regs(c.eax + 0x22C);
-    if (c.eax != 0 && !(R8_scr_regs(c.eax + 0x9C) & 1)) c.eax = 1;
-    else c.eax = 0;
-}
 // Scr_EntityByHandleTail (handle, ...): the handle's entity passed on in eax to 0x2b7900 (a tail jump)
 void Scr_EntityByHandleTail(X86Context& c) {
     c.ecx = R32_scr_regs(c.esp + 4);
@@ -2660,10 +2675,34 @@ void Scr_PlayAnim(X86Context& c) {
 }  // namespace
 }  // namespace
 
-DECOMP_FUNC(002F94C0) {
-    decomp::Scr_IsActorAlive(ctx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// Scr_IsActorAlive (handle): 1 when the handle's entity has an actor (+0x22c) without the dead flag (+0x9c bit 0)
+static void Scr_IsActorAlive(X86Context& c) {
+    c.ecx = R32(c.esp + 0x4u);  // 002F94C0 mov ecx, [esp+0x04]
+    c.eax = c.ecx;  // 002F94C4 mov eax, ecx
+    c.eax = c.eax & 0xFFFu;  // 002F94C6 and eax, 0xFFF
+    if (int32_t(c.eax) >= int32_t(0x540u)) goto loc_002F950A;  // 002F94D0 jnl 0x002F950A
+    c.edx = R32(c.eax * 8 + 0x97A96Cu);  // 002F94D2 mov edx, [eax*8+0x97A96C]
+    c.ecx = c.ecx >> 12u;  // 002F94D9 shr ecx, 0x0C
+    if (c.ecx != c.edx) goto loc_002F950A;  // 002F94DE jnz 0x002F950A
+    c.eax = R32(c.eax * 8 + 0x97A968u);  // 002F94E0 mov eax, [eax*8+0x97A968]
+    if (c.eax == 0) goto loc_002F950A;  // 002F94E9 jz 0x002F950A
+    c.eax = R32(c.eax + 0x22Cu);  // 002F94EB mov eax, [eax+0x22C]
+    if (c.eax == 0) goto loc_002F9504;  // 002F94F3 jz 0x002F9504
+    if ((uint32_t(R8(c.eax + 0x9Cu)) & 0x1u) != 0) goto loc_002F9504;  // 002F94FC jnz 0x002F9504
+    SetLow8(c.eax, 0x1u);  // 002F94FE mov al, 0x01
+    c.eax = (c.eax & 0xFF);  // 002F9500 movzx eax, al
+    return Ret(c);  // 002F9503 ret
+loc_002F9504:
+    SetLow8(c.eax, 0u);  // 002F9504 xor al, al
+    c.eax = (c.eax & 0xFF);  // 002F9506 movzx eax, al
+    return Ret(c);  // 002F9509 ret
+loc_002F950A:
+    c.eax = 0u;  // 002F950A xor eax, eax
+    return Ret(c);  // 002F950C ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(002F94C0) { decomp::exact::Scr_IsActorAlive(ctx); }
 // ---- from scr_small2.cpp ----
 // Small script functions, second batch: key tables, entity fields read by the script natives, script arrays, actor
 // alertness threads and script call records.
@@ -7500,43 +7539,45 @@ loc_002BE2BE:
     return Ret(c);
 }
 
-// Scr_NotifyPlayer_837560 (002C3690): the player (0x95F534 +8) notified (Scr_Notify) of the name 0x837560
-void Scr_NotifyPlayer_837560(X86Context& c) {
-    c.eax = R32(0x95F534u);
-    Push(c, c.esi);
-    c.esi = R32(c.eax + 0x8u);
-    if (c.esi != 0) {
-        c.edx = 0x837560u;
-        CallAt(c, 0x00292FE0, 0x002C36A7);
-        Push(c, c.eax);
-        CallAt(c, 0x002B75C0, 0x002C36AD);
-    }
-    c.esi = Pop(c);
-    return Ret(c);
-}
-
-// Scr_NotifyPlayer_837570 (002C36B0): the player (0x95F534 +8) notified (Scr_Notify) of the name 0x837570
-void Scr_NotifyPlayer_837570(X86Context& c) {
-    c.eax = R32(0x95F534u);
-    Push(c, c.esi);
-    c.esi = R32(c.eax + 0x8u);
-    if (c.esi != 0) {
-        c.edx = 0x837570u;
-        CallAt(c, 0x00292FE0, 0x002C36C7);
-        Push(c, c.eax);
-        CallAt(c, 0x002B75C0, 0x002C36CD);
-    }
-    c.esi = Pop(c);
-    return Ret(c);
-}
-
 }  // namespace
 }  // namespace
 DECOMP_FUNC(002AEA60) { decomp::Scr_ReadStringTable(ctx); }
 DECOMP_FUNC(002BD9C0) { decomp::Scr_NotifyEntityOfSound(ctx); }
 DECOMP_FUNC(002BE290) { decomp::Scr_LinkWaitNode(ctx); }
-DECOMP_FUNC(002C3690) { decomp::Scr_NotifyPlayer_837560(ctx); }
-DECOMP_FUNC(002C36B0) { decomp::Scr_NotifyPlayer_837570(ctx); }
+namespace decomp::exact {
+// Scr_NotifyPlayer_837560 (002C3690): the player (0x95F534 +8) notified (Scr_Notify) of the name 0x837560
+static void Scr_NotifyPlayer_837560(X86Context& c) {
+    c.eax = R32(0x95F534u);  // 002C3690 mov eax, [0x0095F534]
+    Push(c, c.esi);  // 002C3695 push esi
+    c.esi = R32(c.eax + 0x8u);  // 002C3696 mov esi, [eax+0x08]
+    if (c.esi != 0) {  // 002C369B jz 0x002C36AD
+        c.edx = 0x837560u;  // 002C369D mov edx, 0x837560
+        CallAt(c, 0x00292FE0, 0x002C36A7);  // 002C36A2 call 0x00292FE0
+        Push(c, c.eax);  // 002C36A7 push eax
+        CallAt(c, 0x002B75C0, 0x002C36AD);  // 002C36A8 call 0x002B75C0
+    }
+    c.esi = Pop(c);  // 002C36AD pop esi
+    return Ret(c);  // 002C36AE ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(002C3690) { decomp::exact::Scr_NotifyPlayer_837560(ctx); }
+namespace decomp::exact {
+// Scr_NotifyPlayer_837570 (002C36B0): the player (0x95F534 +8) notified (Scr_Notify) of the name 0x837570
+static void Scr_NotifyPlayer_837570(X86Context& c) {
+    c.eax = R32(0x95F534u);  // 002C36B0 mov eax, [0x0095F534]
+    Push(c, c.esi);  // 002C36B5 push esi
+    c.esi = R32(c.eax + 0x8u);  // 002C36B6 mov esi, [eax+0x08]
+    if (c.esi != 0) {  // 002C36BB jz 0x002C36CD
+        c.edx = 0x837570u;  // 002C36BD mov edx, 0x837570
+        CallAt(c, 0x00292FE0, 0x002C36C7);  // 002C36C2 call 0x00292FE0
+        Push(c, c.eax);  // 002C36C7 push eax
+        CallAt(c, 0x002B75C0, 0x002C36CD);  // 002C36C8 call 0x002B75C0
+    }
+    c.esi = Pop(c);  // 002C36CD pop esi
+    return Ret(c);  // 002C36CE ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(002C36B0) { decomp::exact::Scr_NotifyPlayer_837570(ctx); }
 // ---- from g_small6.cpp ----
 // Small actor, physics, vehicle, renderer, effects and game entity helpers in 0x200000-0x26FFFF,
 // decompiled from drafts of tools/decomp/draft.py.
@@ -7575,21 +7616,22 @@ void Scr_SetStringCopy(X86Context& c) {
     return Ret(c, 0x4);
 }
 
-// Scr_CallWithArg_24D5D0 (0024D5D0): 0x28F60 called with ecx and the argument (ret 4)
-void Scr_CallWithArg_24D5D0(X86Context& c) {
-    c.eax = R32(c.esp + 0x4u);
-    Push(c, c.eax);
-    Push(c, c.ecx);
-    CallAt(c, 0x00028F60, 0x0024D5DB);
-    c.esp = c.esp + 0x8u;
-    return Ret(c, 0x4);
-}
-
 }  // namespace
 }  // namespace
 DECOMP_FUNC(0024B080) { decomp::Scr_FreeStringThunk(ctx); }
 DECOMP_FUNC(0024B090) { decomp::Scr_SetStringCopy(ctx); }
-DECOMP_FUNC(0024D5D0) { decomp::Scr_CallWithArg_24D5D0(ctx); }
+namespace decomp::exact {
+// Scr_CallWithArg_24D5D0 (0024D5D0): 0x28F60 called with ecx and the argument (ret 4)
+static void Scr_CallWithArg_24D5D0(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 0024D5D0 mov eax, [esp+0x04]
+    Push(c, c.eax);  // 0024D5D4 push eax
+    Push(c, c.ecx);  // 0024D5D5 push ecx
+    CallAt(c, 0x00028F60, 0x0024D5DB);  // 0024D5D6 call 0x00028F60
+    c.esp = c.esp + 0x8u;  // 0024D5DB add esp, 0x08
+    return Ret(c, 0x4);  // 0024D5DE ret 0x04
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0024D5D0) { decomp::exact::Scr_CallWithArg_24D5D0(ctx); }
 // ---- from qcom_small6.cpp ----
 // Small memory context, stream, common, math and cvar helpers in 0x28C000-0x29FFFF,
 // decompiled from drafts of tools/decomp/draft.py.

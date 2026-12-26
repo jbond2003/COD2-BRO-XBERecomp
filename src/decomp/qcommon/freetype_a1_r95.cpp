@@ -8,19 +8,6 @@ namespace decomp {
 namespace {
 using namespace regs;
 
-// TT_CharMap0Lookup (000301B0): (the character map, the character's code) a format 0 table's glyph index: 0 from code 256 on
-void TT_CharMap0Lookup(X86Context& c) {
-    if (uint32_t(R16(c.esp + 0x8u)) < 0x100u) {  // 000301B7 jnb 0x000301C9
-        c.eax = uint32_t(R16(c.esp + 0x8u));  // 000301B9 movzx eax, word ptr [esp+0x08]
-        c.ecx = R32(c.esp + 0x4u);  // 000301BE mov ecx, [esp+0x04]
-        SetLow16(c.eax, uint32_t(R8(c.eax + c.ecx * 1)));  // 000301C2 movzx ax, byte ptr [eax+ecx*1]
-        goto loc_000301CC;  // 000301C7 jmp 0x000301CC
-    }
-    SetLow16(c.eax, 0u);  // 000301C9 xor ax, ax
-loc_000301CC:
-    return Ret(c, 0xC);  // 000301CC ret 0x0C
-}
-
 // TT_LoadCharMap (000304F0): (the character map and its table) the glyph index table of a TrueType font read by its format (0, 2, 4 or 6) and the matching lookup function set
 void TT_LoadCharMap(X86Context& c) {
     uint32_t ua = 0, ub = 0;
@@ -597,23 +584,6 @@ loc_00034FF1:
     return Ret(c);  // 00035003 ret
 }
 
-// FT_MulSigned16 (00036B20): (eax the 16-bit factor, the other on the stack) 0x36AF3 on the factor without its sign, the sign put back
-void FT_MulSigned16(X86Context& c) {
-    if (int16_t((c.eax & 0xFFFF)) >= 0) {  // 00036B23 jl 0x00036B31
-        Push(c, c.eax);  // 00036B25 push eax
-        c.eax = R32(c.esp + 0x8u);  // 00036B26 mov eax, [esp+0x08]
-        CallAt(c, 0x00036AF3, 0x00036B2F);  // 00036B2A call 0x00036AF3
-        goto loc_00036B3F;  // 00036B2F jmp 0x00036B3F
-    }
-    c.eax = 0u - c.eax;  // 00036B31 neg eax
-    Push(c, c.eax);  // 00036B33 push eax
-    c.eax = R32(c.esp + 0x8u);  // 00036B34 mov eax, [esp+0x08]
-    CallAt(c, 0x00036AF3, 0x00036B3D);  // 00036B38 call 0x00036AF3
-    c.eax = 0u - c.eax;  // 00036B3D neg eax
-loc_00036B3F:
-    return Ret(c, 0x4);  // 00036B3F ret 0x04
-}
-
 // FT_MulDivSaturate (00038340): (a, b and c) a fixed point product and quotient with the signs taken off, held to 0x7FFFFFFF when it is too large, the sign put back
 void FT_MulDivSaturate(X86Context& c) {
     bool f_383A3 = false;
@@ -733,34 +703,6 @@ loc_0003857A:
     c.esi = Pop(c);  // 00038591 pop esi
     c.ebx = Pop(c);  // 00038592 pop ebx
     return Ret(c);  // 00038593 ret
-}
-
-// FT_MatrixIsPlain (000385F0): (the matrix) whether a matrix leaves the outline alone or only mirrors it
-void FT_MatrixIsPlain(X86Context& c) {
-    uint32_t ua = 0;
-    if (R32(c.ecx + 0x4u) != 0x0u) goto loc_00038624;  // 000385F4 jnz 0x00038624
-    if (R32(c.ecx + 0xCu) != 0x0u) goto loc_00038624;  // 000385FA jnz 0x00038624
-    c.eax = R32(c.ecx);  // 000385FC mov eax, [ecx]
-    ua = c.eax;
-    c.edx = c.eax;  // 00038600 mov edx, eax
-    if (int32_t(ua) < 0) {  // 00038602 jnl 0x00038606
-        c.edx = 0u - c.edx;  // 00038604 neg edx
-    }
-    c.ecx = R32(c.ecx + 0x10u);  // 00038606 mov ecx, [ecx+0x10]
-    if (int32_t(c.ecx) < 0) {  // 0003860B jnl 0x0003860F
-        c.ecx = 0u - c.ecx;  // 0003860D neg ecx
-    }
-    if (c.edx != c.ecx) goto loc_00038624;  // 00038611 jnz 0x00038624
-    if (int32_t(c.eax) < 0) {  // 00038615 jnl 0x00038619
-        c.eax = 0u - c.eax;  // 00038617 neg eax
-    }
-    if (c.eax != 0x10000u) goto loc_00038624;  // 0003861E jnz 0x00038624
-    c.eax = 0u;  // 00038620 xor eax, eax
-    c.eax = c.eax + 1u;  // 00038622 inc eax
-    return Ret(c);  // 00038623 ret
-loc_00038624:
-    c.eax = 0u;  // 00038624 xor eax, eax
-    return Ret(c);  // 00038626 ret
 }
 
 // FT_CountShift (00038850): (ecx the bits) how far a word is shifted until its bits are gone
@@ -1435,7 +1377,23 @@ loc_00041AF1:
 }  // namespace
 }  // namespace decomp
 
-DECOMP_FUNC(000301B0) { decomp::TT_CharMap0Lookup(ctx); }
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// TT_CharMap0Lookup (000301B0): (the character map, the character's code) a format 0 table's glyph index: 0 from code 256 on
+static void TT_CharMap0Lookup(X86Context& c) {
+    if (uint32_t(R16(c.esp + 0x8u)) < 0x100u) {  // 000301B7 jnb 0x000301C9
+        c.eax = uint32_t(R16(c.esp + 0x8u));  // 000301B9 movzx eax, word ptr [esp+0x08]
+        c.ecx = R32(c.esp + 0x4u);  // 000301BE mov ecx, [esp+0x04]
+        SetLow16(c.eax, uint32_t(R8(c.eax + c.ecx * 1)));  // 000301C2 movzx ax, byte ptr [eax+ecx*1]
+        goto loc_000301CC;  // 000301C7 jmp 0x000301CC
+    }
+    SetLow16(c.eax, 0u);  // 000301C9 xor ax, ax
+loc_000301CC:
+    return Ret(c, 0xC);  // 000301CC ret 0x0C
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(000301B0) { decomp::exact::TT_CharMap0Lookup(ctx); }
 DECOMP_FUNC(000304F0) { decomp::TT_LoadCharMap(ctx); }
 DECOMP_FUNC(00031190) { decomp::TT_LoadCompositeGlyph(ctx); }
 DECOMP_FUNC(000313A0) { decomp::TT_LoadGlyphMetrics(ctx); }
@@ -1444,11 +1402,58 @@ DECOMP_FUNC(00032750) { decomp::TT_RunForward(ctx); }
 DECOMP_FUNC(00033910) { decomp::FT_CrossSign(ctx); }
 DECOMP_FUNC(000345A0) { decomp::FT_SegmentBounds(ctx); }
 DECOMP_FUNC(00034F60) { decomp::TT_CopySizeTables(ctx); }
-DECOMP_FUNC(00036B20) { decomp::FT_MulSigned16(ctx); }
+namespace decomp::exact {
+// FT_MulSigned16 (00036B20): (eax the 16-bit factor, the other on the stack) 0x36AF3 on the factor without its sign, the sign put back
+static void FT_MulSigned16(X86Context& c) {
+    if (int16_t((c.eax & 0xFFFF)) >= 0) {  // 00036B23 jl 0x00036B31
+        Push(c, c.eax);  // 00036B25 push eax
+        c.eax = R32(c.esp + 0x8u);  // 00036B26 mov eax, [esp+0x08]
+        CallAt(c, 0x00036AF3, 0x00036B2F);  // 00036B2A call 0x00036AF3
+        goto loc_00036B3F;  // 00036B2F jmp 0x00036B3F
+    }
+    c.eax = 0u - c.eax;  // 00036B31 neg eax
+    Push(c, c.eax);  // 00036B33 push eax
+    c.eax = R32(c.esp + 0x8u);  // 00036B34 mov eax, [esp+0x08]
+    CallAt(c, 0x00036AF3, 0x00036B3D);  // 00036B38 call 0x00036AF3
+    c.eax = 0u - c.eax;  // 00036B3D neg eax
+loc_00036B3F:
+    return Ret(c, 0x4);  // 00036B3F ret 0x04
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00036B20) { decomp::exact::FT_MulSigned16(ctx); }
 DECOMP_FUNC(00038340) { decomp::FT_MulDivSaturate(ctx); }
 DECOMP_FUNC(000383D0) { decomp::FT_SqrtFixed(ctx); }
 DECOMP_FUNC(00038570) { decomp::FT_MatrixCheckRows(ctx); }
-DECOMP_FUNC(000385F0) { decomp::FT_MatrixIsPlain(ctx); }
+namespace decomp::exact {
+// FT_MatrixIsPlain (000385F0): (the matrix) whether a matrix leaves the outline alone or only mirrors it
+static void FT_MatrixIsPlain(X86Context& c) {
+    uint32_t ua = 0;
+    if (R32(c.ecx + 0x4u) != 0x0u) goto loc_00038624;  // 000385F4 jnz 0x00038624
+    if (R32(c.ecx + 0xCu) != 0x0u) goto loc_00038624;  // 000385FA jnz 0x00038624
+    c.eax = R32(c.ecx);  // 000385FC mov eax, [ecx]
+    ua = c.eax;
+    c.edx = c.eax;  // 00038600 mov edx, eax
+    if (int32_t(ua) < 0) {  // 00038602 jnl 0x00038606
+        c.edx = 0u - c.edx;  // 00038604 neg edx
+    }
+    c.ecx = R32(c.ecx + 0x10u);  // 00038606 mov ecx, [ecx+0x10]
+    if (int32_t(c.ecx) < 0) {  // 0003860B jnl 0x0003860F
+        c.ecx = 0u - c.ecx;  // 0003860D neg ecx
+    }
+    if (c.edx != c.ecx) goto loc_00038624;  // 00038611 jnz 0x00038624
+    if (int32_t(c.eax) < 0) {  // 00038615 jnl 0x00038619
+        c.eax = 0u - c.eax;  // 00038617 neg eax
+    }
+    if (c.eax != 0x10000u) goto loc_00038624;  // 0003861E jnz 0x00038624
+    c.eax = 0u;  // 00038620 xor eax, eax
+    c.eax = c.eax + 1u;  // 00038622 inc eax
+    return Ret(c);  // 00038623 ret
+loc_00038624:
+    c.eax = 0u;  // 00038624 xor eax, eax
+    return Ret(c);  // 00038626 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(000385F0) { decomp::exact::FT_MatrixIsPlain(ctx); }
 DECOMP_FUNC(00038850) { decomp::FT_CountShift(ctx); }
 DECOMP_FUNC(00038870) { decomp::FT_FoldOrigin(ctx); }
 DECOMP_FUNC(000392B0) { decomp::FT_SetupProjection(ctx); }

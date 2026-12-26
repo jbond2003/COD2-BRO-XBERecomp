@@ -17,11 +17,6 @@ namespace decomp {
 namespace {
 constexpr uint32_t kAlloc16 = 0x00042C30;      // the same, 16-byte aligned (size)
 
-// a virtual method with this in ecx and no arguments; its answer in eax
-uint32_t Method(uint32_t self, uint32_t slot) {
-    return CallReg(&X86Context::ecx, self, at<uint32_t>(at<uint32_t>(self, 0), slot), {});
-}
-
 // zeros in count bytes at offsets of the object
 void Zero32(uint32_t self, std::initializer_list<uint32_t> offsets) {
     for (uint32_t o : offsets) at<uint32_t>(self, o) = 0;
@@ -181,20 +176,28 @@ uint32_t ShowYesNoDialog(uint32_t title, uint32_t yes, uint32_t no) {
 }
 
 
+}  // namespace
+}  // namespace
+
+
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
 // MissionSuccessFailMenu_OnRetryYes: the reload flag 0x95ee08 and g_reloading set, the "reboot" command run; al 0
-uint32_t MissionSuccessFailMenu_OnRetryYes() {
-    title_global<uint8_t>(0x0095EE08) = 1;
-    Call(kCvarSet, {kReloading, kOne, 1});
-    return CallEax(kExecCommand, kReboot, {}) & ~0xFFu;
+static void MissionSuccessFailMenu_OnRetryYes(X86Context& c) {
+    Push(c, 0x1u);  // 0032D340 push 0x01
+    Push(c, 0x82E058u);  // 0032D342 push 0x82E058
+    Push(c, 0x82C89Cu);  // 0032D347 push 0x82C89C
+    W8(0x95EE08u, uint8_t(0x1u));  // 0032D34C mov byte ptr [0x0095EE08], 0x01
+    CallAt(c, 0x0029C030, 0x0032D358);  // 0032D353 call 0x0029C030
+    c.esp = c.esp + 0xCu;  // 0032D358 add esp, 0x0C
+    c.eax = 0x82C894u;  // 0032D35B mov eax, 0x82C894
+    CallAt(c, 0x002B1EB0, 0x0032D365);  // 0032D360 call 0x002B1EB0
+    SetLow8(c.eax, 0u);  // 0032D365 xor al, al
+    return Ret(c);  // 0032D367 ret
 }
-}  // namespace
-}  // namespace
-
-
-DECOMP_FUNC(0032D340) {
-    ctx.eax = decomp::MissionSuccessFailMenu_OnRetryYes();
-    decomp::ReturnCdecl(ctx);
-}
+}  // namespace decomp::exact
+DECOMP_FUNC(0032D340) { decomp::exact::MissionSuccessFailMenu_OnRetryYes(ctx); }
 
 // ---- from fe_draw.cpp ----
 // The front end's menus drawn and updated: the menu's items (all, or a scrolling window of them), a panel's pictures
@@ -238,12 +241,6 @@ struct Depth {
     ~Depth() { t_ctx->esp = entry; }
 };
 
-// an object's draw (+0x3c) when there is one
-void DrawIf(uint32_t object, bool edx) {
-    if (!object) return;
-    if (edx) MethodEdx(object, 0x3C, object);
-    else Method_fe_draw(object, 0x3C);
-}
 }  // namespace
 
 // a menu's items drawn (+0xc). All of them, those hidden (+0x24) skipped when flag bit 6 is set; with a scrolling
@@ -445,13 +442,23 @@ uint32_t InGameLiveOptionsMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(me
 }  // namespace
 
 
-DECOMP_FUNC(0002BD30) {
-    const uint32_t menu = ctx.ecx;
-    decomp::InGameLiveOptionsMenu_Dtor(menu);
-    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
-    ctx.eax = menu;
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+static void InGameLiveOptionsMenu_Dtor(X86Context& c) {
+    Push(c, c.esi);  // 0002BD30 push esi
+    c.esi = c.ecx;  // 0002BD31 mov esi, ecx
+    c.eax = c.esi;  // 0002BD33 mov eax, esi
+    CallAt(c, 0x00223E10, 0x0002BD3A);  // 0002BD35 call 0x00223E10
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 0002BD3F jz 0x0002BD4A
+        Push(c, c.esi);  // 0002BD41 push esi
+        CallAt(c, 0x000428D0, 0x0002BD47);  // 0002BD42 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 0002BD47 add esp, 0x04
+    }
+    c.eax = c.esi;  // 0002BD4A mov eax, esi
+    c.esi = Pop(c);  // 0002BD4C pop esi
+    return Ret(c, 0x4);  // 0002BD4D ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0002BD30) { decomp::exact::InGameLiveOptionsMenu_Dtor(ctx); }
 
 // ---- from fe_screens.cpp ----
 // The front end's screens shown again (their selection restored): the generic UIMenu one, the mission loading
@@ -482,26 +489,62 @@ struct StackDepth {
     ~StackDepth() { t_ctx->esp = saved; }
 };
 
-// the stored bests (0x8dce90..0x8dced0) copied into out in the game's order, an 18th 0; eax out
-uint32_t FE_GetStoredBests(uint32_t out) {
-    static constexpr uint32_t kFrom[17] = {0x008DCE90, 0x008DCE94, 0x008DCE98, 0x008DCE9C, 0x008DCEA0, 0x008DCEA4,
-                                           0x008DCEA8, 0x008DCEAC, 0x008DCEB0, 0x008DCEB4, 0x008DCEB8, 0x008DCEBC,
-                                           0x008DCEC8, 0x008DCEC4, 0x008DCEC0, 0x008DCECC, 0x008DCED0};
-    uint32_t v[18];
-    for (uint32_t k = 0; k < 17; k++) v[k] = title_global<uint32_t>(kFrom[k]);
-    v[17] = 0;
-    for (uint32_t k = 0; k < 18; k++) at<uint32_t>(out, k * 4) = v[k];
-    return out;
-}
-
 }  // namespace
 }  // namespace
 
 // out in eax
-DECOMP_FUNC(00312D60) {
-    ctx.eax = decomp::FE_GetStoredBests(ctx.eax);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// the stored bests (0x8dce90..0x8dced0) copied into out in the game's order, an 18th 0; eax out
+static void FE_GetStoredBests(X86Context& c) {
+    c.esp = c.esp - 0x48u;  // 00312D60 sub esp, 0x48
+    Push(c, c.esi);  // 00312D63 push esi
+    Push(c, c.edi);  // 00312D64 push edi
+    c.ecx = R32(0x8DCE90u);  // 00312D65 mov ecx, [0x008DCE90]
+    c.edx = R32(0x8DCE94u);  // 00312D6B mov edx, [0x008DCE94]
+    W32(c.esp + 0x8u, c.ecx);  // 00312D71 mov [esp+0x08], ecx
+    c.ecx = R32(0x8DCE98u);  // 00312D75 mov ecx, [0x008DCE98]
+    W32(c.esp + 0x10u, c.ecx);  // 00312D7B mov [esp+0x10], ecx
+    c.ecx = R32(0x8DCEA0u);  // 00312D7F mov ecx, [0x008DCEA0]
+    W32(c.esp + 0xCu, c.edx);  // 00312D85 mov [esp+0x0C], edx
+    c.edx = R32(0x8DCE9Cu);  // 00312D89 mov edx, [0x008DCE9C]
+    W32(c.esp + 0x18u, c.ecx);  // 00312D8F mov [esp+0x18], ecx
+    c.ecx = R32(0x8DCEA8u);  // 00312D93 mov ecx, [0x008DCEA8]
+    W32(c.esp + 0x14u, c.edx);  // 00312D99 mov [esp+0x14], edx
+    c.edx = R32(0x8DCEA4u);  // 00312D9D mov edx, [0x008DCEA4]
+    W32(c.esp + 0x20u, c.ecx);  // 00312DA3 mov [esp+0x20], ecx
+    c.ecx = R32(0x8DCEB0u);  // 00312DA7 mov ecx, [0x008DCEB0]
+    W32(c.esp + 0x1Cu, c.edx);  // 00312DAD mov [esp+0x1C], edx
+    c.edx = R32(0x8DCEACu);  // 00312DB1 mov edx, [0x008DCEAC]
+    W32(c.esp + 0x28u, c.ecx);  // 00312DB7 mov [esp+0x28], ecx
+    c.ecx = R32(0x8DCEB8u);  // 00312DBB mov ecx, [0x008DCEB8]
+    W32(c.esp + 0x24u, c.edx);  // 00312DC1 mov [esp+0x24], edx
+    c.edx = R32(0x8DCEB4u);  // 00312DC5 mov edx, [0x008DCEB4]
+    W32(c.esp + 0x30u, c.ecx);  // 00312DCB mov [esp+0x30], ecx
+    c.ecx = R32(0x8DCEC0u);  // 00312DCF mov ecx, [0x008DCEC0]
+    W32(c.esp + 0x2Cu, c.edx);  // 00312DD5 mov [esp+0x2C], edx
+    c.edx = R32(0x8DCEBCu);  // 00312DD9 mov edx, [0x008DCEBC]
+    W32(c.esp + 0x40u, c.ecx);  // 00312DDF mov [esp+0x40], ecx
+    c.ecx = R32(0x8DCEC8u);  // 00312DE3 mov ecx, [0x008DCEC8]
+    W32(c.esp + 0x34u, c.edx);  // 00312DE9 mov [esp+0x34], edx
+    c.edx = R32(0x8DCEC4u);  // 00312DED mov edx, [0x008DCEC4]
+    W32(c.esp + 0x38u, c.ecx);  // 00312DF3 mov [esp+0x38], ecx
+    c.ecx = R32(0x8DCED0u);  // 00312DF7 mov ecx, [0x008DCED0]
+    W32(c.esp + 0x3Cu, c.edx);  // 00312DFD mov [esp+0x3C], edx
+    c.edx = R32(0x8DCECCu);  // 00312E01 mov edx, [0x008DCECC]
+    W32(c.esp + 0x48u, c.ecx);  // 00312E07 mov [esp+0x48], ecx
+    c.ecx = 0x12u;  // 00312E0B mov ecx, 0x12
+    c.esi = c.esp + 0x8u;  // 00312E10 lea esi, [esp+0x08]
+    c.edi = c.eax;  // 00312E14 mov edi, eax
+    W32(c.esp + 0x4Cu, 0x0u);  // 00312E16 mov dword ptr [esp+0x4C], 0x00
+    W32(c.esp + 0x44u, c.edx);  // 00312E1E mov [esp+0x44], edx
+    x86_rep_movs(c, kernel::g_base, 4);  // 00312E22 rep movsd
+    c.edi = Pop(c);  // 00312E24 pop edi
+    c.esi = Pop(c);  // 00312E25 pop esi
+    c.esp = c.esp + 0x48u;  // 00312E26 add esp, 0x48
+    return Ret(c);  // 00312E29 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00312D60) { decomp::exact::FE_GetStoredBests(ctx); }
 
 // ---- from a1_r26.cpp ----
 // Agent 1, round 26: small front end functions (0x30BE60-0x338960): menu and dialog callbacks, save and profile

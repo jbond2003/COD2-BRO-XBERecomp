@@ -2,6 +2,7 @@
 // (each part below keeps its batch's notes). Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine
 // (GPL-2.0-or-later, used here under GPL-3.0); the code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
+#include "decomp/regs.h"
 
 // ---- from movie_vid.cpp ----
 // The movie decoder's motion compensation: a block of 8 or 16 by `rows` bytes copied (put) or averaged into the frame
@@ -156,13 +157,22 @@ namespace decomp {
 }  // namespace
 
 // the movie file's read callback (error, bytes, unused; stdcall) for the movie's file (0x00920844)
-DECOMP_FUNC(000CBB50) {
-    using decomp::Arg;
-    const uint32_t file = decomp::title_global<uint32_t>(0x00920844);
-    ctx.edx = file;
-    ctx.eax = file;
-    ctx.esp += 4 + 0xC;
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+static void MovieFile_ReadDone(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 000CBB50 mov eax, [esp+0x04]
+    c.ecx = R32(c.esp + 0x8u);  // 000CBB54 mov ecx, [esp+0x08]
+    c.edx = R32(0x920844u);  // 000CBB58 mov edx, [0x00920844]
+    Push(c, c.eax);  // 000CBB5E push eax
+    Push(c, c.ecx);  // 000CBB5F push ecx
+    Push(c, c.edx);  // 000CBB60 push edx
+    CallAt(c, 0x000CB9B0, 0x000CBB66);  // 000CBB61 call 0x000CB9B0
+    c.esp = c.esp + 0xCu;  // 000CBB66 add esp, 0x0C
+    return Ret(c, 0xC);  // 000CBB69 ret 0x0C
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000CBB50) { decomp::exact::MovieFile_ReadDone(ctx); }
 namespace decomp {
 namespace {
 

@@ -37,8 +37,23 @@ loc_002AB8A7:
     return Ret(c);  // 002AB8CD ret
 }
 
+// CL_ClearPendingCommand (0030FDB0): 0x95F470 and 0x95F474 cleared
+void CL_ClearPendingCommand(X86Context& c) {
+    c.eax = 0u;  // 0030FDB0 xor eax, eax
+    W32(0x95F470u, c.eax);  // 0030FDB2 mov [0x0095F470], eax
+    W32(0x95F474u, c.eax);  // 0030FDB7 mov [0x0095F474], eax
+    return Ret(c);  // 0030FDBC ret
+}
+
+}  // namespace
+}  // namespace decomp
+
+DECOMP_FUNC(002AB890) { decomp::Com_EndConsoleLine(ctx); }
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
 // CL_FindBindings (002AC6A0): (edx the table, edi the out) the bindings of a command collected
-void CL_FindBindings(X86Context& c) {
+static void CL_FindBindings(X86Context& c) {
     if (c.esi < 0x1u) goto loc_002AC6D1;  // 002AC6A3 jb 0x002AC6D1
     c.eax = R32(c.edx + 0x560u);  // 002AC6A5 mov eax, [edx+0x560]
     c.ecx = R32(c.edx + 0x568u);  // 002AC6AB mov ecx, [edx+0x568]
@@ -74,18 +89,6 @@ loc_002AC6F7:
     SetLow8(c.eax, 0x1u);  // 002AC6F7 mov al, 0x01
     return Ret(c);  // 002AC6F9 ret
 }
-
-// CL_ClearPendingCommand (0030FDB0): 0x95F470 and 0x95F474 cleared
-void CL_ClearPendingCommand(X86Context& c) {
-    c.eax = 0u;  // 0030FDB0 xor eax, eax
-    W32(0x95F470u, c.eax);  // 0030FDB2 mov [0x0095F470], eax
-    W32(0x95F474u, c.eax);  // 0030FDB7 mov [0x0095F474], eax
-    return Ret(c);  // 0030FDBC ret
-}
-
-}  // namespace
-}  // namespace decomp
-
-DECOMP_FUNC(002AB890) { decomp::Com_EndConsoleLine(ctx); }
-DECOMP_FUNC(002AC6A0) { decomp::CL_FindBindings(ctx); }
+}  // namespace decomp::exact
+DECOMP_FUNC(002AC6A0) { decomp::exact::CL_FindBindings(ctx); }
 DECOMP_FUNC(0030FDB0) { decomp::CL_ClearPendingCommand(ctx); }

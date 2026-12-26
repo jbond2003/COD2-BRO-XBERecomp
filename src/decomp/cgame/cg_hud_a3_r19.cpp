@@ -137,18 +137,6 @@ void HUD_SetHandle(X86Context& c) {
     return Ret(c);  // 0031115C ret
 }
 
-// HUD_IsSlotActive (00311160): 1 when the HUD's +0x13D2 matches
-void HUD_IsSlotActive(X86Context& c) {
-    if (uint32_t(R16(c.eax + 0x13D0u)) == 0x0u) goto loc_0031117B;  // 00311168 jz 0x0031117B
-    c.eax = uint32_t(int32_t(int16_t(uint32_t(R16(c.eax + 0x13D2u)))));  // 0031116A movsx eax, word ptr [eax+0x13D2]
-    if (c.eax != c.ecx) goto loc_0031117B;  // 00311173 jnz 0x0031117B
-    c.eax = 0x1u;  // 00311175 mov eax, 0x01
-    return Ret(c);  // 0031117A ret
-loc_0031117B:
-    c.eax = 0u;  // 0031117B xor eax, eax
-    return Ret(c);  // 0031117D ret
-}
-
 // HUD_SetSlot (00311180): (eax the HUD; ret 8) +0x13D0 and +0x13D2 set
 void HUD_SetSlot(X86Context& c) {
     SetLow16(c.ecx, uint32_t(R16(c.esp + 0x4u)));  // 00311180 mov cx, word ptr [esp+0x04]
@@ -577,7 +565,22 @@ DECOMP_FUNC(00310CC0) { decomp::HUD_BroadcastToItems(ctx); }
 DECOMP_FUNC(00310D30) { decomp::HUD_ClearCounters(ctx); }
 DECOMP_FUNC(00311120) { decomp::HUD_IsHandleActive(ctx); }
 DECOMP_FUNC(00311150) { decomp::HUD_SetHandle(ctx); }
-DECOMP_FUNC(00311160) { decomp::HUD_IsSlotActive(ctx); }
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// HUD_IsSlotActive (00311160): 1 when the HUD's +0x13D2 matches
+static void HUD_IsSlotActive(X86Context& c) {
+    if (uint32_t(R16(c.eax + 0x13D0u)) == 0x0u) goto loc_0031117B;  // 00311168 jz 0x0031117B
+    c.eax = uint32_t(int32_t(int16_t(uint32_t(R16(c.eax + 0x13D2u)))));  // 0031116A movsx eax, word ptr [eax+0x13D2]
+    if (c.eax != c.ecx) goto loc_0031117B;  // 00311173 jnz 0x0031117B
+    c.eax = 0x1u;  // 00311175 mov eax, 0x01
+    return Ret(c);  // 0031117A ret
+loc_0031117B:
+    c.eax = 0u;  // 0031117B xor eax, eax
+    return Ret(c);  // 0031117D ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00311160) { decomp::exact::HUD_IsSlotActive(ctx); }
 DECOMP_FUNC(00311180) { decomp::HUD_SetSlot(ctx); }
 DECOMP_FUNC(003115F0) { decomp::HUD_SetPosition(ctx); }
 DECOMP_FUNC(003117A0) { decomp::HUD_GetScaleA(ctx); }

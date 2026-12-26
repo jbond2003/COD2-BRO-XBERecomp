@@ -45,23 +45,6 @@ void Bro_kasserine_pass__MissionFail_KASSRINE(X86Context& c) {
     return Ret(c);  // 005339CE ret
 }
 
-// LevelScript_kasserine_pass_AnimHandles_howitzer_m2a1_KASSRINE (00536C70): (key in ecx, out* in eax, value in edx) the howitzer_m2a1 anim handle table (the same code as LevelScript_kasserine_pass_AnimHandles_howitzer_m2a1, 0x004ED000, of KASSPASS)
-void LevelScript_kasserine_pass_AnimHandles_howitzer_m2a1_KASSRINE(X86Context& c) {
-    if (c.ecx != 0x50DF2A42u) {  // 00536C76 jz 0x00536C7B
-        c.eax = 0u;  // 00536C78 xor eax, eax
-        return Ret(c);  // 00536C7A ret
-    }
-    if (c.eax != 0) {  // 00536C7D jz 0x00536C8D
-        c.ecx = R32(0x8C8D24u);  // 00536C7F mov ecx, [0x008C8D24]
-        W32(c.eax, c.ecx);  // 00536C85 mov [eax], ecx
-        c.eax = R32(0x8C8D24u);  // 00536C87 mov eax, [0x008C8D24]
-        return Ret(c);  // 00536C8C ret
-    }
-    W32(0x8C8D24u, c.edx);  // 00536C8D mov [0x008C8D24], edx
-    c.eax = c.edx;  // 00536C93 mov eax, edx
-    return Ret(c);  // 00536C95 ret
-}
-
 // BroLvl_kassrine_AnimCallByNames (005378F0): (a, b) both names hashed (Scr_HashName) and passed with 0 to BroLvl_prologue_AnimCallByType; the result made a mask (-1 when it is not 0) and anded with the first hash (the same code as BroLvl_prologue_AnimCallByNames, 0x0041BA00, of PROLOGUE)
 void BroLvl_kassrine_AnimCallByNames(X86Context& c) {
     c.esp = c.esp - 0x8u;  // 005378F0 sub esp, 0x08
@@ -566,7 +549,27 @@ loc_0053B32E:
 }  // namespace decomp
 
 DECOMP_FUNC(00533950) { decomp::Bro_kasserine_pass__MissionFail_KASSRINE(ctx); }
-DECOMP_FUNC(00536C70) { decomp::LevelScript_kasserine_pass_AnimHandles_howitzer_m2a1_KASSRINE(ctx); }
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// LevelScript_kasserine_pass_AnimHandles_howitzer_m2a1_KASSRINE (00536C70): (key in ecx, out* in eax, value in edx) the howitzer_m2a1 anim handle table (the same code as LevelScript_kasserine_pass_AnimHandles_howitzer_m2a1, 0x004ED000, of KASSPASS)
+static void LevelScript_kasserine_pass_AnimHandles_howitzer_m2a1_KASSRINE(X86Context& c) {
+    if (c.ecx != 0x50DF2A42u) {  // 00536C76 jz 0x00536C7B
+        c.eax = 0u;  // 00536C78 xor eax, eax
+        return Ret(c);  // 00536C7A ret
+    }
+    if (c.eax != 0) {  // 00536C7D jz 0x00536C8D
+        c.ecx = R32(0x8C8D24u);  // 00536C7F mov ecx, [0x008C8D24]
+        W32(c.eax, c.ecx);  // 00536C85 mov [eax], ecx
+        c.eax = R32(0x8C8D24u);  // 00536C87 mov eax, [0x008C8D24]
+        return Ret(c);  // 00536C8C ret
+    }
+    W32(0x8C8D24u, c.edx);  // 00536C8D mov [0x008C8D24], edx
+    c.eax = c.edx;  // 00536C93 mov eax, edx
+    return Ret(c);  // 00536C95 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00536C70) { decomp::exact::LevelScript_kasserine_pass_AnimHandles_howitzer_m2a1_KASSRINE(ctx); }
 DECOMP_FUNC(005378F0) { decomp::BroLvl_kassrine_AnimCallByNames(ctx); }
 DECOMP_FUNC(00564950) { decomp::LevelScript_kassrine_ModuleEntry(ctx); }
 DECOMP_FUNC(00564D40) { decomp::AeThreadFunctor4_ent_ent_str_b_KASSRINE_Ctor(ctx); }

@@ -74,29 +74,6 @@ void UI_ClearQueues(X86Context& c) {
     return Ret(c);  // 0031104E ret
 }
 
-// UI_QueuePush (00311050): (eax the menu, edx the value) pushed on one of two queues by the flags
-void UI_QueuePush(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    if (c.edx == 0) goto loc_00311073;  // 00311052 jz 0x00311073
-    if (c.edx == 0x1u) goto loc_00311073;  // 00311057 jz 0x00311073
-    c.ecx = R32(c.eax + 0xE8u);  // 00311059 mov ecx, [eax+0xE8]
-    c.ecx = c.ecx + 1u;  // 0031105F inc ecx
-    ua = c.ecx; ub = 0xCu;
-    W32(c.eax + 0xE8u, c.ecx);  // 00311063 mov [eax+0xE8], ecx
-    if (int32_t(ua) > int32_t(ub)) goto loc_0031108C;  // 00311069 jnle 0x0031108C
-    W32(c.eax + c.ecx * 4 + 0xACu, c.edx);  // 0031106B mov [eax+ecx*4+0xAC], edx
-    return Ret(c);  // 00311072 ret
-loc_00311073:
-    c.ecx = R32(c.eax + 0xE4u);  // 00311073 mov ecx, [eax+0xE4]
-    c.ecx = c.ecx + 1u;  // 00311079 inc ecx
-    ua = c.ecx; ub = 0x3u;
-    W32(c.eax + 0xE4u, c.ecx);  // 0031107D mov [eax+0xE4], ecx
-    if (int32_t(ua) > int32_t(ub)) goto loc_0031108C;  // 00311083 jnle 0x0031108C
-    W32(c.eax + c.ecx * 4 + 0xA0u, c.edx);  // 00311085 mov [eax+ecx*4+0xA0], edx
-loc_0031108C:
-    return Ret(c);  // 0031108C ret
-}
-
 // UI_SetFocusA (00313320): (esi the screen, al the state) +0x38 set, 0x313240 run, method 0x60 called when 0x93FCD0 is
 // set and +0xA8 given its text
 void UI_SetFocusA(X86Context& c) {
@@ -254,7 +231,33 @@ DECOMP_FUNC(0030EC40) { decomp::UI_CallItemMethod84(ctx); }
 DECOMP_FUNC(0030F3C0) { decomp::UI_FreeSlotAsset(ctx); }
 DECOMP_FUNC(00311010) { decomp::UI_BroadcastToSix(ctx); }
 DECOMP_FUNC(00311040) { decomp::UI_ClearQueues(ctx); }
-DECOMP_FUNC(00311050) { decomp::UI_QueuePush(ctx); }
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// UI_QueuePush (00311050): (eax the menu, edx the value) pushed on one of two queues by the flags
+static void UI_QueuePush(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    if (c.edx == 0) goto loc_00311073;  // 00311052 jz 0x00311073
+    if (c.edx == 0x1u) goto loc_00311073;  // 00311057 jz 0x00311073
+    c.ecx = R32(c.eax + 0xE8u);  // 00311059 mov ecx, [eax+0xE8]
+    c.ecx = c.ecx + 1u;  // 0031105F inc ecx
+    ua = c.ecx; ub = 0xCu;
+    W32(c.eax + 0xE8u, c.ecx);  // 00311063 mov [eax+0xE8], ecx
+    if (int32_t(ua) > int32_t(ub)) goto loc_0031108C;  // 00311069 jnle 0x0031108C
+    W32(c.eax + c.ecx * 4 + 0xACu, c.edx);  // 0031106B mov [eax+ecx*4+0xAC], edx
+    return Ret(c);  // 00311072 ret
+loc_00311073:
+    c.ecx = R32(c.eax + 0xE4u);  // 00311073 mov ecx, [eax+0xE4]
+    c.ecx = c.ecx + 1u;  // 00311079 inc ecx
+    ua = c.ecx; ub = 0x3u;
+    W32(c.eax + 0xE4u, c.ecx);  // 0031107D mov [eax+0xE4], ecx
+    if (int32_t(ua) > int32_t(ub)) goto loc_0031108C;  // 00311083 jnle 0x0031108C
+    W32(c.eax + c.ecx * 4 + 0xA0u, c.edx);  // 00311085 mov [eax+ecx*4+0xA0], edx
+loc_0031108C:
+    return Ret(c);  // 0031108C ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00311050) { decomp::exact::UI_QueuePush(ctx); }
 DECOMP_FUNC(00313320) { decomp::UI_SetFocusA(ctx); }
 DECOMP_FUNC(003135D0) { decomp::UI_SetFocusB(ctx); }
 DECOMP_FUNC(00313AB0) { decomp::UI_StartSignIn(ctx); }

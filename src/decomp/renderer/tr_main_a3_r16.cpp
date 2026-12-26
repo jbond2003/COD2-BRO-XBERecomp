@@ -373,61 +373,6 @@ loc_0023659B:
     return Ret(c);  // 0023659C ret
 }
 
-// R_OffsetIndices (002365E0): (eax the out, cx the base, edx the surface) the surface's index pairs copied with the
-// base added
-void R_OffsetIndices(X86Context& c) {
-    uint32_t ua = 0;
-    ua = (c.ecx & 0xFFFF);
-    Push(c, c.esi);  // 002365E3 push esi
-    Push(c, c.edi);  // 002365E4 push edi
-    c.esi = c.edx;  // 002365E5 mov esi, edx
-    if (ua == 0) goto loc_0023662C;  // 002365E7 jz 0x0023662C
-    c.ecx = (c.ecx & 0xFFFF);  // 002365E9 movzx ecx, cx
-    c.edx = c.ecx;  // 002365EC mov edx, ecx
-    c.edx = c.edx << 16u;  // 002365EE shl edx, 0x10
-    c.edx = c.edx | c.ecx;  // 002365F1 or edx, ecx
-    c.ecx = R32(c.esi + 0x1Cu);  // 002365F3 mov ecx, [esi+0x1C]
-    c.esi = uint32_t(int32_t(int16_t(uint32_t(R16(c.esi + 0x4u)))));  // 002365F6 movsx esi, word ptr [esi+0x04]
-    c.esi = uint32_t(int32_t(c.esi) >> 1u);  // 002365FA sar esi, 0x01
-    c.esp = c.esp;  // 002365FC lea esp, [esp]
-loc_00236600:
-    c.edi = R32(c.ecx);  // 00236600 mov edi, [ecx]
-    c.edi = c.edi + c.edx;  // 00236602 add edi, edx
-    W32(c.eax, c.edi);  // 00236604 mov [eax], edi
-    c.edi = R32(c.ecx + 0x4u);  // 00236606 mov edi, [ecx+0x04]
-    c.ecx = c.ecx + 0x4u;  // 00236609 add ecx, 0x04
-    c.eax = c.eax + 0x4u;  // 0023660C add eax, 0x04
-    c.edi = c.edi + c.edx;  // 0023660F add edi, edx
-    W32(c.eax, c.edi);  // 00236611 mov [eax], edi
-    c.edi = R32(c.ecx + 0x4u);  // 00236613 mov edi, [ecx+0x04]
-    c.ecx = c.ecx + 0x4u;  // 00236616 add ecx, 0x04
-    c.eax = c.eax + 0x4u;  // 00236619 add eax, 0x04
-    c.edi = c.edi + c.edx;  // 0023661C add edi, edx
-    W32(c.eax, c.edi);  // 0023661E mov [eax], edi
-    c.eax = c.eax + 0x4u;  // 00236620 add eax, 0x04
-    c.ecx = c.ecx + 0x4u;  // 00236623 add ecx, 0x04
-    c.esi = c.esi - 1u;  // 00236626 dec esi
-    if (c.esi != 0) goto loc_00236600;  // 00236627 jnz 0x00236600
-    c.edi = Pop(c);  // 00236629 pop edi
-    c.esi = Pop(c);  // 0023662A pop esi
-    return Ret(c);  // 0023662B ret
-loc_0023662C:
-    c.ecx = uint32_t(int32_t(int16_t(uint32_t(R16(c.esi + 0x4u)))));  // 0023662C movsx ecx, word ptr [esi+0x04]
-    c.esi = R32(c.esi + 0x1Cu);  // 00236630 mov esi, [esi+0x1C]
-    c.ecx = c.ecx + c.ecx * 2;  // 00236633 lea ecx, [ecx+ecx*2]
-    c.ecx = c.ecx << 1u;  // 00236636 shl ecx, 0x01
-    c.edi = c.eax;  // 00236638 mov edi, eax
-    c.eax = c.ecx;  // 0023663A mov eax, ecx
-    c.ecx = c.ecx >> 2u;  // 0023663C shr ecx, 0x02
-    x86_rep_movs(c, kernel::g_base, 4);  // 0023663F rep movsd
-    c.ecx = c.eax;  // 00236641 mov ecx, eax
-    c.ecx = c.ecx & 0x3u;  // 00236643 and ecx, 0x03
-    x86_rep_movs(c, kernel::g_base, 1);  // 00236646 rep movsb
-    c.edi = Pop(c);  // 00236648 pop edi
-    c.esi = Pop(c);  // 00236649 pop esi
-    return Ret(c);  // 0023664A ret
-}
-
 // R_FindVisibleFacePlane (00237BD0): (eax the faces, edx the points) the first face whose plane distance passes the
 // bound, else from 0x95E2C4
 void R_FindVisibleFacePlane(X86Context& c) {
@@ -547,7 +492,65 @@ DECOMP_FUNC(00235150) { decomp::R_TransformPointByAxis(ctx); }
 DECOMP_FUNC(002353C0) { decomp::R_TransformVec4(ctx); }
 DECOMP_FUNC(00235590) { decomp::R_TransformPoint43(ctx); }
 DECOMP_FUNC(00236560) { decomp::R_OffsetTexCoords(ctx); }
-DECOMP_FUNC(002365E0) { decomp::R_OffsetIndices(ctx); }
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// R_OffsetIndices (002365E0): (eax the out, cx the base, edx the surface) the surface's index pairs copied with the
+// base added
+static void R_OffsetIndices(X86Context& c) {
+    uint32_t ua = 0;
+    ua = (c.ecx & 0xFFFF);
+    Push(c, c.esi);  // 002365E3 push esi
+    Push(c, c.edi);  // 002365E4 push edi
+    c.esi = c.edx;  // 002365E5 mov esi, edx
+    if (ua == 0) goto loc_0023662C;  // 002365E7 jz 0x0023662C
+    c.ecx = (c.ecx & 0xFFFF);  // 002365E9 movzx ecx, cx
+    c.edx = c.ecx;  // 002365EC mov edx, ecx
+    c.edx = c.edx << 16u;  // 002365EE shl edx, 0x10
+    c.edx = c.edx | c.ecx;  // 002365F1 or edx, ecx
+    c.ecx = R32(c.esi + 0x1Cu);  // 002365F3 mov ecx, [esi+0x1C]
+    c.esi = uint32_t(int32_t(int16_t(uint32_t(R16(c.esi + 0x4u)))));  // 002365F6 movsx esi, word ptr [esi+0x04]
+    c.esi = uint32_t(int32_t(c.esi) >> 1u);  // 002365FA sar esi, 0x01
+    c.esp = c.esp;  // 002365FC lea esp, [esp]
+loc_00236600:
+    c.edi = R32(c.ecx);  // 00236600 mov edi, [ecx]
+    c.edi = c.edi + c.edx;  // 00236602 add edi, edx
+    W32(c.eax, c.edi);  // 00236604 mov [eax], edi
+    c.edi = R32(c.ecx + 0x4u);  // 00236606 mov edi, [ecx+0x04]
+    c.ecx = c.ecx + 0x4u;  // 00236609 add ecx, 0x04
+    c.eax = c.eax + 0x4u;  // 0023660C add eax, 0x04
+    c.edi = c.edi + c.edx;  // 0023660F add edi, edx
+    W32(c.eax, c.edi);  // 00236611 mov [eax], edi
+    c.edi = R32(c.ecx + 0x4u);  // 00236613 mov edi, [ecx+0x04]
+    c.ecx = c.ecx + 0x4u;  // 00236616 add ecx, 0x04
+    c.eax = c.eax + 0x4u;  // 00236619 add eax, 0x04
+    c.edi = c.edi + c.edx;  // 0023661C add edi, edx
+    W32(c.eax, c.edi);  // 0023661E mov [eax], edi
+    c.eax = c.eax + 0x4u;  // 00236620 add eax, 0x04
+    c.ecx = c.ecx + 0x4u;  // 00236623 add ecx, 0x04
+    c.esi = c.esi - 1u;  // 00236626 dec esi
+    if (c.esi != 0) goto loc_00236600;  // 00236627 jnz 0x00236600
+    c.edi = Pop(c);  // 00236629 pop edi
+    c.esi = Pop(c);  // 0023662A pop esi
+    return Ret(c);  // 0023662B ret
+loc_0023662C:
+    c.ecx = uint32_t(int32_t(int16_t(uint32_t(R16(c.esi + 0x4u)))));  // 0023662C movsx ecx, word ptr [esi+0x04]
+    c.esi = R32(c.esi + 0x1Cu);  // 00236630 mov esi, [esi+0x1C]
+    c.ecx = c.ecx + c.ecx * 2;  // 00236633 lea ecx, [ecx+ecx*2]
+    c.ecx = c.ecx << 1u;  // 00236636 shl ecx, 0x01
+    c.edi = c.eax;  // 00236638 mov edi, eax
+    c.eax = c.ecx;  // 0023663A mov eax, ecx
+    c.ecx = c.ecx >> 2u;  // 0023663C shr ecx, 0x02
+    x86_rep_movs(c, kernel::g_base, 4);  // 0023663F rep movsd
+    c.ecx = c.eax;  // 00236641 mov ecx, eax
+    c.ecx = c.ecx & 0x3u;  // 00236643 and ecx, 0x03
+    x86_rep_movs(c, kernel::g_base, 1);  // 00236646 rep movsb
+    c.edi = Pop(c);  // 00236648 pop edi
+    c.esi = Pop(c);  // 00236649 pop esi
+    return Ret(c);  // 0023664A ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(002365E0) { decomp::exact::R_OffsetIndices(ctx); }
 DECOMP_FUNC(00237BD0) { decomp::R_FindVisibleFacePlane(ctx); }
 DECOMP_FUNC(00248570) { decomp::G_FindEntityByNum(ctx); }
 DECOMP_FUNC(002485B0) { decomp::G_FindEntityByNumOr(ctx); }

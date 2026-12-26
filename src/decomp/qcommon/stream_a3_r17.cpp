@@ -12,8 +12,14 @@ namespace {
 
 using namespace decomp::regs;
 
+}  // namespace
+}  // namespace decomp
+
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
 // Stream_HasFileEntry (002AEB90): (ecx the stream, the name) true when an entry of the list matches
-void Stream_HasFileEntry(X86Context& c) {
+static void Stream_HasFileEntry(X86Context& c) {
     if (c.eax >= R32(c.ecx + 0x4u)) {  // 002AEB93 jb 0x002AEB97
         c.eax = 0u;  // 002AEB95 xor eax, eax
     }
@@ -38,8 +44,5 @@ loc_002AEBC5:
     SetLow8(c.eax, 0x1u);  // 002AEBC5 mov al, 0x01
     return Ret(c);  // 002AEBC7 ret
 }
-
-}  // namespace
-}  // namespace decomp
-
-DECOMP_FUNC(002AEB90) { decomp::Stream_HasFileEntry(ctx); }
+}  // namespace decomp::exact
+DECOMP_FUNC(002AEB90) { decomp::exact::Stream_HasFileEntry(ctx); }

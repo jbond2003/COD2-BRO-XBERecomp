@@ -2,6 +2,7 @@
 // (each part below keeps its batch's notes). Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine
 // (GPL-2.0-or-later, used here under GPL-3.0); the code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
+#include "decomp/regs.h"
 #include <vector>
 
 // ---- from anim_script.cpp ----
@@ -296,21 +297,52 @@ DECOMP_FUNC(0001C3B0) {
 // code is rebuilt from the game's own code.
 namespace decomp {
 
-// Mat44_FromRows: the matrix (ecx) from four rows of 4 dwords
-void Mat44_FromRows(uint32_t m, uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3) {
-    const uint32_t rows[4] = {r0, r1, r2, r3};
-    for (uint32_t r = 0; r < 4; r++)
-        for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(m, r * 16 + i) = at<uint32_t>(rows[r], i);
-}
-
 }  // namespace
 
 // out in ecx, the four rows popped by the callee; out in eax
-DECOMP_FUNC(000260D0) {
-    const uint32_t m = ctx.ecx;
-    decomp::Mat44_FromRows(m, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3));
-    ctx.eax = m;
-    ctx.ecx = decomp::at<uint32_t>(m, 0x3C);
-    ctx.edx = decomp::at<uint32_t>(m, 0x38);
-    ctx.esp += 4 + 0x10;
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// Mat44_FromRows: the matrix (ecx) from four rows of 4 dwords
+static void Mat44_FromRows(X86Context& c) {
+    c.eax = c.ecx;  // 000260D0 mov eax, ecx
+    c.ecx = R32(c.esp + 0x4u);  // 000260D2 mov ecx, [esp+0x04]
+    c.edx = R32(c.ecx);  // 000260D6 mov edx, [ecx]
+    W32(c.eax, c.edx);  // 000260D8 mov [eax], edx
+    c.edx = R32(c.ecx + 0x4u);  // 000260DA mov edx, [ecx+0x04]
+    W32(c.eax + 0x4u, c.edx);  // 000260DD mov [eax+0x04], edx
+    c.edx = R32(c.ecx + 0x8u);  // 000260E0 mov edx, [ecx+0x08]
+    W32(c.eax + 0x8u, c.edx);  // 000260E3 mov [eax+0x08], edx
+    c.ecx = R32(c.ecx + 0xCu);  // 000260E6 mov ecx, [ecx+0x0C]
+    W32(c.eax + 0xCu, c.ecx);  // 000260E9 mov [eax+0x0C], ecx
+    c.ecx = R32(c.esp + 0x8u);  // 000260EC mov ecx, [esp+0x08]
+    c.edx = R32(c.ecx);  // 000260F0 mov edx, [ecx]
+    W32(c.eax + 0x10u, c.edx);  // 000260F2 mov [eax+0x10], edx
+    c.edx = R32(c.ecx + 0x4u);  // 000260F5 mov edx, [ecx+0x04]
+    W32(c.eax + 0x14u, c.edx);  // 000260F8 mov [eax+0x14], edx
+    c.edx = R32(c.ecx + 0x8u);  // 000260FB mov edx, [ecx+0x08]
+    W32(c.eax + 0x18u, c.edx);  // 000260FE mov [eax+0x18], edx
+    c.ecx = R32(c.ecx + 0xCu);  // 00026101 mov ecx, [ecx+0x0C]
+    W32(c.eax + 0x1Cu, c.ecx);  // 00026104 mov [eax+0x1C], ecx
+    c.ecx = R32(c.esp + 0xCu);  // 00026107 mov ecx, [esp+0x0C]
+    c.edx = R32(c.ecx);  // 0002610B mov edx, [ecx]
+    W32(c.eax + 0x20u, c.edx);  // 0002610D mov [eax+0x20], edx
+    c.edx = R32(c.ecx + 0x4u);  // 00026110 mov edx, [ecx+0x04]
+    W32(c.eax + 0x24u, c.edx);  // 00026113 mov [eax+0x24], edx
+    c.edx = R32(c.ecx + 0x8u);  // 00026116 mov edx, [ecx+0x08]
+    W32(c.eax + 0x28u, c.edx);  // 00026119 mov [eax+0x28], edx
+    c.ecx = R32(c.ecx + 0xCu);  // 0002611C mov ecx, [ecx+0x0C]
+    W32(c.eax + 0x2Cu, c.ecx);  // 0002611F mov [eax+0x2C], ecx
+    c.ecx = R32(c.esp + 0x10u);  // 00026122 mov ecx, [esp+0x10]
+    c.edx = R32(c.ecx);  // 00026126 mov edx, [ecx]
+    W32(c.eax + 0x30u, c.edx);  // 00026128 mov [eax+0x30], edx
+    c.edx = R32(c.ecx + 0x4u);  // 0002612B mov edx, [ecx+0x04]
+    W32(c.eax + 0x34u, c.edx);  // 0002612E mov [eax+0x34], edx
+    c.edx = R32(c.ecx + 0x8u);  // 00026131 mov edx, [ecx+0x08]
+    W32(c.eax + 0x38u, c.edx);  // 00026134 mov [eax+0x38], edx
+    c.ecx = R32(c.ecx + 0xCu);  // 00026137 mov ecx, [ecx+0x0C]
+    W32(c.eax + 0x3Cu, c.ecx);  // 0002613A mov [eax+0x3C], ecx
+    return Ret(c, 0x10);  // 0002613D ret 0x10
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000260D0) { decomp::exact::Mat44_FromRows(ctx); }

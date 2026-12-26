@@ -710,34 +710,79 @@ uint32_t BonusWeaponsMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0
 
 }  // namespace
 
-DECOMP_FUNC(00013150) {
-    const uint32_t menu = ctx.ecx;
-    decomp::BonusWeaponsMenu_Dtor(menu);
-    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
-    ctx.eax = menu;
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+static void BonusWeaponsMenu_Dtor(X86Context& c) {
+    Push(c, c.esi);  // 00013150 push esi
+    c.esi = c.ecx;  // 00013151 mov esi, ecx
+    c.eax = c.esi;  // 00013153 mov eax, esi
+    CallAt(c, 0x00013050, 0x0001315A);  // 00013155 call 0x00013050
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 0001315F jz 0x0001316A
+        Push(c, c.esi);  // 00013161 push esi
+        CallAt(c, 0x000428D0, 0x00013167);  // 00013162 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 00013167 add esp, 0x04
+    }
+    c.eax = c.esi;  // 0001316A mov eax, esi
+    c.esi = Pop(c);  // 0001316C pop esi
+    return Ret(c, 0x4);  // 0001316D ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00013150) { decomp::exact::BonusWeaponsMenu_Dtor(ctx); }
 
-DECOMP_FUNC(000137C0) {
-    const uint32_t menu = ctx.ecx;
-    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
-    ctx.eax = menu;
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+static void BonusCharactersMenu_Dtor(X86Context& c) {
+    Push(c, c.esi);  // 000137C0 push esi
+    c.esi = c.ecx;  // 000137C1 mov esi, ecx
+    c.eax = c.esi;  // 000137C3 mov eax, esi
+    CallAt(c, 0x00330CD0, 0x000137CA);  // 000137C5 call 0x00330CD0
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 000137CF jz 0x000137DA
+        Push(c, c.esi);  // 000137D1 push esi
+        CallAt(c, 0x000428D0, 0x000137D7);  // 000137D2 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 000137D7 add esp, 0x04
+    }
+    c.eax = c.esi;  // 000137DA mov eax, esi
+    c.esi = Pop(c);  // 000137DC pop esi
+    return Ret(c, 0x4);  // 000137DD ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000137C0) { decomp::exact::BonusCharactersMenu_Dtor(ctx); }
 
-DECOMP_FUNC(000137E0) {
-    const uint32_t menu = ctx.ecx;
-    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
-    ctx.eax = menu;
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+static void BonusVehiclesMenu_Dtor(X86Context& c) {
+    Push(c, c.esi);  // 000137E0 push esi
+    c.esi = c.ecx;  // 000137E1 mov esi, ecx
+    c.eax = c.esi;  // 000137E3 mov eax, esi
+    CallAt(c, 0x00330B30, 0x000137EA);  // 000137E5 call 0x00330B30
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 000137EF jz 0x000137FA
+        Push(c, c.esi);  // 000137F1 push esi
+        CallAt(c, 0x000428D0, 0x000137F7);  // 000137F2 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 000137F7 add esp, 0x04
+    }
+    c.eax = c.esi;  // 000137FA mov eax, esi
+    c.esi = Pop(c);  // 000137FC pop esi
+    return Ret(c, 0x4);  // 000137FD ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000137E0) { decomp::exact::BonusVehiclesMenu_Dtor(ctx); }
 
-DECOMP_FUNC(00013800) {
-    const uint32_t menu = ctx.ecx;
-    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
-    ctx.eax = menu;
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+static void BonusConceptsMenu_Dtor(X86Context& c) {
+    Push(c, c.esi);  // 00013800 push esi
+    c.esi = c.ecx;  // 00013801 mov esi, ecx
+    c.eax = c.esi;  // 00013803 mov eax, esi
+    CallAt(c, 0x00330A40, 0x0001380A);  // 00013805 call 0x00330A40
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 0001380F jz 0x0001381A
+        Push(c, c.esi);  // 00013811 push esi
+        CallAt(c, 0x000428D0, 0x00013817);  // 00013812 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 00013817 add esp, 0x04
+    }
+    c.eax = c.esi;  // 0001381A mov eax, esi
+    c.esi = Pop(c);  // 0001381C pop esi
+    return Ret(c, 0x4);  // 0001381D ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00013800) { decomp::exact::BonusConceptsMenu_Dtor(ctx); }
 
 // ---- a3 round 10 ----
 // Agent 3, round 10: actor, vehicle, mover, cgame, file system, stream, input and front end functions.

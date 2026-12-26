@@ -253,30 +253,33 @@ loc_00293188:
     return Ret(c);
 }
 
-// Lerp (00293230): xmm1 plus (xmm0 less xmm1) times the argument (in: XMM0, XMM1)
-void Lerp(X86Context& c) {
-    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[1].f[0];
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x4u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    return Ret(c);
-}
-
-// AngleNormalizeShort (00294250): the angle xmm0 through a 16-bit short (times 65536/360, back by 360/65536) (in:
-// XMM0)
-void AngleNormalizeShort(X86Context& c) {
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EBD8u);
-    c.eax = uint32_t(sse_cvtt(c.xmm[0].f[0]));
-    c.eax = c.eax & 0xFFFFu;
-    c.xmm[0].f[0] = float(int32_t(c.eax));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EBD4u);
-    return Ret(c);
-}
-
 }  // namespace
 }  // namespace
 DECOMP_FUNC(00293170) { decomp::Clamp01(ctx); }
-DECOMP_FUNC(00293230) { decomp::Lerp(ctx); }
-DECOMP_FUNC(00294250) { decomp::AngleNormalizeShort(ctx); }
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+static void Lerp(X86Context& c) {
+    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[1].f[0];  // 00293230 subss xmm0, xmm1
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x4u);  // 00293234 mulss xmm0, [esp+0x04]
+    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 0029323A addss xmm0, xmm1
+    return Ret(c);  // 0029323E ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00293230) { decomp::exact::Lerp(ctx); }
+namespace decomp::exact {
+// AngleNormalizeShort (00294250): the angle xmm0 through a 16-bit short (times 65536/360, back by 360/65536) (in:
+// XMM0)
+static void AngleNormalizeShort(X86Context& c) {
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EBD8u);  // 00294250 mulss xmm0, [0x0083EBD8]
+    c.eax = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 00294258 cvttss2si eax, xmm0
+    c.eax = c.eax & 0xFFFFu;  // 0029425C and eax, 0xFFFF
+    c.xmm[0].f[0] = float(int32_t(c.eax));  // 00294261 cvtsi2ss xmm0, eax
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EBD4u);  // 00294265 mulss xmm0, [0x0083EBD4]
+    return Ret(c);  // 0029426D ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00294250) { decomp::exact::AngleNormalizeShort(ctx); }
 // ---- from a1_r26.cpp ----
 // Agent 1, round 26: small front end functions (0x30BE60-0x338960): menu and dialog callbacks, save and profile
 // storage checks, bonus image loaders, UI text, picture and HUD element methods, pause screen unpausing and the
@@ -672,15 +675,6 @@ void Vec4_NormalizeX87(X86Context& c) {
     return Ret(c);
 }
 
-// Math_OneMinusSqrtOneMinus (002AFD60): 1 - sqrt(1 - x) of the argument on the x87 stack
-void Math_OneMinusSqrtOneMinus(X86Context& c) {
-    x87_push(c, double(F(0x83EB20u)));
-    { uint32_t ea = (uint32_t)(c.esp + 0x4u); double s = (double)kernel::G<float>(ea); double d = ST_eng_small6(c, 0); ST_eng_small6(c, 0) = x87_prec(c, (d - s)); }
-    { ST_eng_small6(c, 0) = x87_prec(c, std::sqrt(ST_eng_small6(c, 0))); }
-    { uint32_t ea = (uint32_t)(0x83EB20u); double s = (double)kernel::G<float>(ea); double d = ST_eng_small6(c, 0); ST_eng_small6(c, 0) = x87_prec(c, (s - d)); }
-    return Ret(c);
-}
-
 // Vec3_ProjectPlaneScaled (002BCD10): the vector at the argument less the normal (eax) times their dot product
 // scaled (by the second argument, multiplied when negative and divided otherwise), into edx (in: EAX, EDX)
 void Vec3_ProjectPlaneScaled(X86Context& c) {
@@ -758,7 +752,19 @@ DECOMP_FUNC(002AE1E0) { decomp::Vec3_NormalizeX87(ctx); }
 DECOMP_FUNC(002AE240) { decomp::Vec2_NormalizeX87(ctx); }
 DECOMP_FUNC(002AE320) { decomp::Vec4_LengthX87(ctx); }
 DECOMP_FUNC(002AE5A0) { decomp::Vec4_NormalizeX87(ctx); }
-DECOMP_FUNC(002AFD60) { decomp::Math_OneMinusSqrtOneMinus(ctx); }
+namespace decomp::exact {
+// st(i) of the x87 stack
+[[maybe_unused]] static inline double& ST(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
+// Math_OneMinusSqrtOneMinus (002AFD60): 1 - sqrt(1 - x) of the argument on the x87 stack
+static void Math_OneMinusSqrtOneMinus(X86Context& c) {
+    x87_push(c, double(F(0x83EB20u)));  // 002AFD60 fld [0x0083EB20]
+    { uint32_t ea = (uint32_t)(c.esp + 0x4u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d - s)); }  // 002AFD66 fsub [esp+0x04]
+    { ST(c, 0) = x87_prec(c, std::sqrt(ST(c, 0))); }  // 002AFD6A fsqrt
+    { uint32_t ea = (uint32_t)(0x83EB20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (s - d)); }  // 002AFD6C fsubr [0x0083EB20]
+    return Ret(c);  // 002AFD72 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(002AFD60) { decomp::exact::Math_OneMinusSqrtOneMinus(ctx); }
 DECOMP_FUNC(002BCD10) { decomp::Vec3_ProjectPlaneScaled(ctx); }
 DECOMP_FUNC(002BD320) { decomp::Vec3_PlaneFromPoints(ctx); }
 

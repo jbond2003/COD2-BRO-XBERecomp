@@ -212,8 +212,15 @@ loc_00229600:
     return Ret(c, 0x10);  // 0022990B ret 0x10
 }
 
+}  // namespace
+}  // namespace decomp
+
+DECOMP_FUNC(00229600) { decomp::Phys_UpdateBodyTransforms(ctx); }
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
 // Phys_ForEachBodyPart (00231820): (ebx the body; the argument; ret 4) 0x22DD40 run on one or every part
-void Phys_ForEachBodyPart(X86Context& c) {
+static void Phys_ForEachBodyPart(X86Context& c) {
     if (int32_t(c.eax) < 0) goto loc_00231834;  // 00231822 jl 0x00231834
     if (int32_t(c.eax) > int32_t(0xAu)) goto loc_00231834;  // 00231827 jnle 0x00231834
     c.edx = R32(c.ebx + 0x58u);  // 00231829 mov edx, [ebx+0x58]
@@ -236,9 +243,5 @@ loc_00231840:
     c.esi = Pop(c);  // 00231855 pop esi
     return Ret(c, 0x4);  // 00231856 ret 0x04
 }
-
-}  // namespace
-}  // namespace decomp
-
-DECOMP_FUNC(00229600) { decomp::Phys_UpdateBodyTransforms(ctx); }
-DECOMP_FUNC(00231820) { decomp::Phys_ForEachBodyPart(ctx); }
+}  // namespace decomp::exact
+DECOMP_FUNC(00231820) { decomp::exact::Phys_ForEachBodyPart(ctx); }
