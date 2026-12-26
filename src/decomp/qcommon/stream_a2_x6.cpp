@@ -630,3 +630,16 @@ DECOMP_FUNC(00292420) { decomp::exact::Stream_GetLoadHandler(ctx); }
 DECOMP_FUNC(00299250) { decomp::exact::Stream_LoadTabled(ctx); }
 DECOMP_FUNC(002AEAB0) { decomp::exact::Stream_RelocateAnimTrees(ctx); }
 DECOMP_FUNC(002D0D40) { decomp::exact::Stream_LoadCg(ctx); }
+
+// Stream_LoadAtrb: (name, data, size, zone): the anim trees relocated into their manager (0x0095f524). Written register
+// for register; src/game/mission_weapons.cpp sits on the address and calls this one
+DECOMP_HOOKED_FUNC(002AEB70) {
+    using namespace decomp::regs;
+    ctx.eax = R32(0x95F524u);  // 002AEB70 mov eax, [0x0095F524]
+    Push(ctx, ctx.esi);  // 002AEB75 push esi
+    ctx.esi = R32(ctx.esp + 0xCu);  // 002AEB76 mov esi, [esp+0x0C]
+    Push(ctx, ctx.eax);  // 002AEB7A push eax
+    CallAt(ctx, 0x002AEAB0, 0x002AEB80);  // 002AEB7B call 0x002AEAB0
+    ctx.esi = Pop(ctx);  // 002AEB80 pop esi
+    return Ret(ctx);  // 002AEB81 ret
+}

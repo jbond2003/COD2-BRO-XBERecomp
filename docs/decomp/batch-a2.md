@@ -591,3 +591,4 @@
 | LoadingScreen_Draw_0031E210 (register for register) | 0031E210 | ui/fe_menus_a2_x6.cpp | autotest --strict: 6 of 6 directions, 44 cases, 0 bad |
 | LoadingScreen_Draw_0031E320 (register for register) | 0031E320 | ui/fe_menus_a2_x6.cpp | autotest --strict: 6 of 6 directions, 44 cases, 0 bad |
 | LoadingMenu_RestoreSelection (register for register) | 0031E380 | ui/fe_menus_a2_x6.cpp | autotest --strict: 12 of 12 directions, 52 cases, 0 bad |
+| Stream_LoadAtrb (register for register, hooked by src/game/mission_weapons.cpp) | 002AEB70 | qcommon/stream_a2_x6.cpp | autotest --strict: no branches, 41 cases, 0 bad |

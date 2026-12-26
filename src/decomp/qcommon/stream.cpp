@@ -1736,11 +1736,9 @@ uint32_t CallAt_qcommon_glue(uint32_t esp, uint32_t fn, std::initializer_list<Re
     return r;
 }
 constexpr uint32_t kBreakIfSet = 0x00042460;          // a debug break when the break-on-failure flag is set
-constexpr uint32_t kRelocateAnimTrees = 0x002AEAB0;   // Stream_RelocateAnimTrees(esi data; manager)
 constexpr uint32_t kRelocateDcg = 0x002CAA40;         // Stream_RelocateDcg(eax data; table, zone)
 constexpr uint32_t kLoadWorldTree = 0x002D0C60;       // CM_LoadWorldTree(ebx manager, edi data; zone)
 
-constexpr uint32_t kAnimTreeManager = 0x0095F524;
 constexpr uint32_t kDcgTable = 0x0095F500;
 constexpr uint32_t kWorldTreeManager = 0x0095F4FC;
 }  // namespace
@@ -1766,14 +1764,6 @@ void StreamMem_Free(uint32_t entry, uint32_t mem) {
 }  // namespace
 
 using decomp::Arg;
-
-// Stream_LoadAtrb: (name, data, size, zone): the anim trees relocated into their manager
-DECOMP_HOOKED_FUNC(002AEB70) {
-    const uint32_t manager = decomp::title_global<uint32_t>(decomp::kAnimTreeManager);
-    decomp::CallAt_qcommon_glue(ctx.esp - 4, decomp::kRelocateAnimTrees, {{&X86Context::eax, manager}, {&X86Context::esi, Arg(ctx, 1)}},
-                   {manager});
-    decomp::ReturnCdecl(ctx);
-}
 
 // Stream_LoadDcg: (name, data, size, zone): the dcg relocated into its table at the zone
 DECOMP_FUNC(002CABA0) {

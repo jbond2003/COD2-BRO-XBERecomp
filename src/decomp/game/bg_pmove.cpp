@@ -3843,11 +3843,6 @@ DECOMP_FUNC(002AC840) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(002CE160) {
-    decomp::PM_SetMovementDir();
-    decomp::ReturnCdecl(ctx);
-}
-
 // the old bob cycle in eax, the new one on the stack, step in edx
 DECOMP_FUNC(002EBC80) {
     decomp::PM_FootstepEvent(ctx.eax, decomp::Arg(ctx, 0), ctx.edx);

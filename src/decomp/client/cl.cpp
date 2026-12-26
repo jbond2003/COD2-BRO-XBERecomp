@@ -2207,29 +2207,6 @@ void SCR_UpdateLoadingDots(uint32_t screen) {
 }
 
 
-// CL_GetServerCommand: server command n (its text 0x931608 + (n & 63) * 0x80, the last run 0x931604) tokenized
-// (Cmd_TokenizeString, eax the text, 0); "cs" changes a configstring (tokenized again with 3 around
-// CL_ConfigstringModified); "clientLevelShot" queues the level shot's commands (Cbuf_AddText, eax) unless the cvar
-// 0x93fcf0 is 0, which returns 0. 1 otherwise
-uint32_t CL_GetServerCommand(uint32_t n) {
-    const uint32_t text = 0x00931608 + (n & 0x3F) * 0x80;
-    title_global<uint32_t>(0x00931604) = n;
-    CallEax(0x002AA8B0, text, {0});
-    const uint32_t cmd = title_global<uint32_t>(0x00934248) > 0 ? title_global<uint32_t>(0x0092DF90) : 0x0082DFEB;
-    const void* c = kernel::HostPtr(cmd);
-    if (std::memcmp(c, kernel::HostPtr(0x008352E8), 3) == 0) {
-        CallEax(0x002AA8B0, text, {3});
-        Call(0x002CD690, {});
-        CallEax(0x002AA8B0, text, {3});
-        return 1;
-    }
-    if (std::memcmp(c, kernel::HostPtr(0x008352D8), 16) == 0) {
-        if (at<uint32_t>(title_global<uint32_t>(0x0093FCF0), 0x20) == 0) return 0;
-        CallEax(0x002AABB0, 0x008352A4, {});
-    }
-    return 1;
-}
-
 // CL_ParseSnapshot: a snapshot read from the message (eax) into a zeroed 0x550-byte frame: valid (+0) 1, the delta
 // byte (+4, 0xff past the end), the message's long (+8, MSG_ReadLong), the command number 0x9315fc (+0xc), the player
 // state copied from the client's (0x95f534 +4, its +0x23c; 0x520 bytes at +0x20) and the server time 0x931600
@@ -2271,12 +2248,6 @@ DECOMP_FUNC(0032DEC0) {
 // the screen in esi
 DECOMP_FUNC(0033AC10) {
     decomp::SCR_UpdateLoadingDots(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the command number in eax
-DECOMP_FUNC(002D59F0) {
-    ctx.eax = decomp::CL_GetServerCommand(ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
 
