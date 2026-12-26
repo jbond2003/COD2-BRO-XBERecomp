@@ -3456,20 +3456,6 @@ uint32_t nglResetDeviceBindings() {
     return eax;
 }
 
-// a texture locked (the D3D surface +0x30 locked into +0x1c with the given flags); a swizzled texture (+4 bit 8)
-// also has its size (+0x10, +0x14) handed to the swizzler at 0x902b38. al 1; eax's upper bytes as the game's code
-// leaves them
-uint32_t nglTexture_Lock(uint32_t texture, uint32_t flags) {
-    CallRegs(0x003EBD40, {{&X86Context::eax, flags}, {&X86Context::ecx, texture + 0x1C}, {&X86Context::edx, at<uint32_t>(texture, 0x30)}},
-                            {at<uint32_t>(texture, 0x30), 0, texture + 0x1C, 0, flags});
-    uint32_t eax = at<uint32_t>(texture, 4);
-    if (eax & 0x100) {
-        eax = CallRegs(0x003F9A3E, {{&X86Context::ecx, 0x00902B38}, {&X86Context::eax, at<uint32_t>(texture, 0x14)}},
-                       {at<uint32_t>(texture, 0x10), at<uint32_t>(texture, 0x14), 0});
-    }
-    return (eax & ~0xFFu) | 1;
-}
-
 // the renderer's managers (texture 0x009025f0, mesh file 0x00902a84, mesh 0x00902a80), kept and handed out
 uint32_t& nglTextureManagerPtr() { return title_global<uint32_t>(kTextureManager); }
 uint32_t& nglMeshFileManagerPtr() { return title_global<uint32_t>(0x00902A84); }
@@ -4157,11 +4143,6 @@ DECOMP_FUNC(00064660) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(0006A820) {
-    ctx.eax = decomp::nglTexture_Lock(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
-
 // a texture unlocked: nothing to do on this build
 DECOMP_FUNC(0006A860) { decomp::ReturnCdecl(ctx); }
 
@@ -4702,12 +4683,6 @@ void StateCacheSetter(X86Context& ctx, uint32_t off, uint32_t method, bool byte)
 // nglStateCache_SetAlphaTestEnable, SetAlphaFunc, SetAlphaRef, SetBlendEnable, SetSrcBlend, SetDestBlend, SetBlendOp
 DECOMP_FUNC(00047DC0) { StateCacheSetter(ctx, 0x50, 0x40300, true); }
 DECOMP_FUNC(00047DF0) { StateCacheSetter(ctx, 0x54, 0x4033C, false); }
-DECOMP_FUNC(00047E20) { StateCacheSetter(ctx, 0x58, 0x40340, false); }
-DECOMP_FUNC(00047E50) { StateCacheSetter(ctx, 0x5C, 0x40304, true); }
-DECOMP_FUNC(00048FD0) { StateCacheSetter(ctx, 0x60, 0x40344, false); }
-DECOMP_FUNC(00049000) { StateCacheSetter(ctx, 0x64, 0x40348, false); }
-DECOMP_FUNC(00049030) { StateCacheSetter(ctx, 0x70, 0x40350, false); }
-
 // nglStateCache_SetBlendColor (thiscall, the color on the stack): also kept at 0x003f8454 when it changes; eax
 // unchanged when it does not
 DECOMP_FUNC(00076050) {
@@ -5673,42 +5648,7 @@ DECOMP_FUNC(00073C20) {
 // code is rebuilt from the game's own code.
 namespace decomp {
 
-// nglFlushDebugLineBatch: the debug line batch being filled (0x00902ca0) put on the current scene's list of batches
-// (+0x304, counted at +0x30c), the scene brought up to date first when stale (+0x3b8, nglUpdateScene 0x5fc90): its
-// +0x14 the line count (0x00902ca4), +0x18 and +0x1c the batch's material and flags (0x008a2f08, 0x008a2f0c), +8
-// -1; then no batch. Returns the scene (0 without a batch); `old` the list's head before
-uint32_t nglFlushDebugLineBatch(uint32_t& old) {
-    uint32_t batch = title_global<uint32_t>(0x00902CA0);
-    if (!batch) return 0;
-    if (at<uint8_t>(title_global<uint32_t>(0x0090259C), 0x3B8)) {
-        Call(0x0005FC90, {0});
-        batch = title_global<uint32_t>(0x00902CA0);
-    }
-    const uint32_t count = title_global<uint32_t>(0x00902CA4), material = title_global<uint32_t>(0x008A2F08);
-    at<uint32_t>(batch, 0x14) = count;
-    const uint32_t flags = title_global<uint32_t>(0x008A2F0C);
-    at<uint32_t>(batch, 0x18) = material;
-    at<uint32_t>(batch, 0x1C) = flags;
-    at<uint32_t>(batch, 8) = 0xFFFFFFFF;
-    old = at<uint32_t>(title_global<uint32_t>(0x0090259C), 0x304);
-    at<uint32_t>(batch, 4) = old;
-    at<uint32_t>(title_global<uint32_t>(0x0090259C), 0x304) = batch;
-    const uint32_t scene = title_global<uint32_t>(0x0090259C);
-    at<uint32_t>(scene, 0x30C) += 1;
-    title_global<uint32_t>(0x00902CA0) = 0;
-    title_global<uint32_t>(0x00902CA4) = 0;
-    return scene;
-}
 }  // namespace
-
-// nglFlushDebugLineBatch: eax the scene (0 without a batch), ecx the scene and edx the old list head
-DECOMP_FUNC(0006BF70) {
-    uint32_t old = 0;
-    const uint32_t scene = decomp::nglFlushDebugLineBatch(old);
-    ctx.eax = scene;
-    if (scene) ctx.ecx = scene, ctx.edx = old;
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from ngl_lights.cpp ----
 // NGL's lights and light sets: a projector added to the current light set, a mesh's light set chosen and its lights
@@ -6002,13 +5942,6 @@ DECOMP_FUNC(0005E270) {
 // nglFindMeshPreferFile (key, file; cdecl): eax the mesh
 DECOMP_FUNC(000674C0) {
     ctx.eax = decomp::nglFindMeshPreferFile(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
-
-// nglTextureSetPixel (texture, x, y, value; cdecl)
-DECOMP_FUNC(0006A900) {
-    using decomp::Arg;
-    decomp::nglTextureSetPixel(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), uint8_t(Arg(ctx, 3)), ctx.esp + 4);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -6372,13 +6305,6 @@ DECOMP_FUNC(000495D0) {
     ctx.esp += 4 + 4;
 }
 
-// nglNode_GetWorldInverse (ecx the node, out; ret 4): eax out, ecx 0 after the copy
-DECOMP_FUNC(00049750) {
-    ctx.eax = decomp::nglNode_GetWorldInverse(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.ecx = 0;
-    ctx.esp += 4 + 4;
-}
-
 // nglNode_ViewDepth (ecx the node): the depth on the x87 stack
 DECOMP_FUNC(00046DF0) {
     const double depth = decomp::nglNode_ViewDepth(ctx.ecx, ctx.eax, ctx.ecx, ctx.edx);
@@ -6465,41 +6391,6 @@ namespace decomp {
 
 uint32_t AnimScript_AppendIndices(uint32_t list, uint32_t count, uint32_t base);  // anim_script.cpp
 
-// nglMeshBuilder_AddStrip: a strip of count indices (first argument) from the builder's next vertex (its vertex
-// count divided by the stride, second argument), appended by nglMeshBuilder_AddIndexRun (0x1D230, in anim_script.cpp
-// as AnimScript_AppendIndices); after the first strip, joined to the last one by repeated indices (two, or three to
-// keep the winding). The count's stack slot ends as the indices added; eax and ecx as the game leaves them
-void nglMeshBuilder_AddStrip(uint32_t count, uint32_t stride, uint32_t count_slot, uint32_t& eax, uint32_t& ecx) {
-    eax = title_global<uint32_t>(0x00902960) / stride;
-    const uint32_t buf = title_global<uint32_t>(0x0090296C);
-    const uint32_t mesh = title_global<uint32_t>(0x00902930);
-    eax += at<uint32_t>(mesh, 0x40);
-    uint32_t added = count;
-    if (at<uint32_t>(mesh, 0x2C) != 0) {
-        const bool even = (~title_global<uint8_t>(0x00902958) & 1) != 0;
-        at<uint32_t>(count_slot, 0) = even ? count + 2 : count + 3;
-        uint32_t n = title_global<uint32_t>(0x00902964);
-        at<uint16_t>(buf, n * 2) = at<uint16_t>(buf, n * 2 - 2);
-        n = title_global<uint32_t>(0x00902964) + 1;
-        title_global<uint32_t>(0x00902964) = n;
-        at<uint16_t>(buf, n * 2) = uint16_t(eax);
-        n = title_global<uint32_t>(0x00902964) + 1;
-        title_global<uint32_t>(0x00902964) = n;
-        if (!even) {
-            at<uint16_t>(buf, n * 2) = uint16_t(eax);
-            title_global<uint32_t>(0x00902964) += 1;
-        }
-        AnimScript_AppendIndices(buf, count, eax);
-        added = at<uint32_t>(count_slot, 0);
-    } else {
-        AnimScript_AppendIndices(buf, count, eax);
-    }
-    title_global<uint32_t>(0x00902958) = count;
-    ecx = at<uint32_t>(mesh, 0x2C) + added;
-    eax = at<uint32_t>(mesh, 0x40) + count;
-    at<uint32_t>(mesh, 0x2C) = ecx;
-    at<uint32_t>(mesh, 0x40) = eax;
-}
 namespace {
 // four lanes of a row times a scalar, plus a row, the game's SSE order: row3 + row0*x, + row1*y, + row2*z
 void TransformPoint(uint32_t m0, uint32_t m1, uint32_t m2, uint32_t m3, const float v[3], float out[4]) {
@@ -6530,47 +6421,11 @@ uint32_t nglSelectMeshLodWithMatrix(uint32_t mesh, uint32_t m) {
     return 0;
 }
 
-// nglScaleMeshMatrix: the largest of the scale's (+0x10 of the second matrix) absolute x, y, z (by the game's maxps
-// order) to *out, and the static matrix 0x902af0 (its guard bit at 0x902b30) the first matrix with its rows times the
-// scale's x, y and z, its last row kept; eax the static matrix
-uint32_t nglScaleMeshMatrix(uint32_t m, uint32_t scaled, uint32_t out) {
-    uint32_t sb[4];
-    float s[4], a[4];
-    for (uint32_t i = 0; i < 4; i++) {
-        sb[i] = at<uint32_t>(scaled, 0x10 + i * 4);
-        s[i] = std::bit_cast<float>(sb[i]);
-        a[i] = std::bit_cast<float>(~title_global<uint32_t>(0x007BDCE0 + i * 4) & sb[i]);
-    }
-    const float zy = a[2] > a[1] ? a[2] : a[1];  // maxps: the second operand when not greater (or NaN)
-    const float big = zy > a[0] ? zy : a[0];
-    at<float>(out, 0) = big;
-    if (!(title_global<uint8_t>(0x00902B30) & 1)) title_global<uint32_t>(0x00902B30) |= 1;
-    for (uint32_t r = 0; r < 3; r++)
-        for (uint32_t i = 0; i < 4; i++) {
-            const float v = at<float>(m, r * 0x10 + i * 4) * s[r];
-            title_global<float>(0x00902AF0 + r * 0x10 + i * 4) = v;
-        }
-    for (uint32_t i = 0; i < 4; i++) title_global<uint32_t>(0x00902B20 + i * 4) = at<uint32_t>(m, 0x30 + i * 4);
-    return 0x00902AF0;
-}
 }  // namespace
-
-// the count and the stride on the stack
-DECOMP_FUNC(0001D280) {
-    decomp::nglMeshBuilder_AddStrip(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp + 4, ctx.eax, ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
 
 // nglSelectMeshLodWithMatrix (mesh, matrix; cdecl): eax the level
 DECOMP_FUNC(000683A0) {
     ctx.eax = decomp::nglSelectMeshLodWithMatrix(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
-
-// nglScaleMeshMatrix (matrix, scaled, out; cdecl): eax the static matrix
-DECOMP_FUNC(00068680) {
-    ctx.eax = decomp::nglScaleMeshMatrix(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -6621,26 +6476,6 @@ constexpr uint32_t kScratch = 0xA0;      // handed to a material that refused a 
 // the mesh file's flag that a mesh's matrices and sphere are done
 constexpr uint32_t kDone = 0x10000;
 
-// movaps from / to guest memory, dword by dword in address order
-X86Xmm LoadX(uint32_t a) {
-    X86Xmm v;
-    for (int i = 0; i < 4; i++) v.u[i] = R32(a + i * 4);
-    return v;
-}
-void StoreX(uint32_t a, const X86Xmm& v) {
-    for (int i = 0; i < 4; i++) W32(a + i * 4, v.u[i]);
-}
-X86Xmm LoadSSX(uint32_t bits) {
-    X86Xmm v{};
-    v.u[0] = bits;
-    return v;
-}
-X86Xmm Splat_ngl_parsemesh(uint32_t bits) {
-    X86Xmm v;
-    for (int i = 0; i < 4; i++) v.u[i] = bits;
-    return v;
-}
-
 // shufps a, b, imm: two lanes of a, then two of b
 X86Xmm Shuf(const X86Xmm& a, const X86Xmm& b, int imm) {
     X86Xmm r;
@@ -6680,406 +6515,14 @@ X86Xmm SubPs(const X86Xmm& a, const X86Xmm& b) {
     for (int i = 0; i < 4; i++) r.f[i] = Sub(a.f[i], b.f[i]);
     return r;
 }
-// minps / maxps: the second operand unless the first is smaller (larger), so the second on a NaN
-X86Xmm MinPs(const X86Xmm& a, const X86Xmm& b) {
-    X86Xmm r;
-    for (int i = 0; i < 4; i++) r.f[i] = sse_min(a.f[i], b.f[i]);
-    return r;
-}
-X86Xmm MaxPs(const X86Xmm& a, const X86Xmm& b) {
-    X86Xmm r;
-    for (int i = 0; i < 4; i++) r.f[i] = sse_max(a.f[i], b.f[i]);
-    return r;
-}
-X86Xmm XorPs(const X86Xmm& a, const X86Xmm& b) {
-    X86Xmm r;
-    for (int i = 0; i < 4; i++) r.u[i] = a.u[i] ^ b.u[i];
-    return r;
-}
-
-// a 32-byte name copied to the frame for a lookup; edx is left with its last word, as the game's copy leaves it
-void CopyKey(X86Context& c, uint32_t dst, uint32_t src) {
-    uint32_t v = 0;
-    for (uint32_t i = 0; i < 0x20; i += 4) {
-        v = R32(src + i);
-        W32(dst + i, v);
-    }
-    c.edx = v;
-}
-
 // the game's registers for a call; eax, ecx and edx are set by the caller where the game sets them
 struct Regs {
     uint32_t ebx, esi, edi;
 };
 
-// a call out of the body: esp at the body's S with the arguments pushed, the game's return address, ebx, esi and
-// edi as the game has them. esp is put back at S (the callee pops its own arguments, or the game's add esp does)
-uint32_t Out(X86Context& c, uint32_t S, const Regs& r, uint32_t fn, uint32_t ret,
-             std::initializer_list<uint32_t> args) {
-    c.esp = S;
-    for (const uint32_t* p = args.end(); p != args.begin();) Push(c, *--p);
-    c.ebx = r.ebx, c.esi = r.esi, c.edi = r.edi;
-    CallAt(c, fn, ret);
-    c.esp = S;
-    return c.eax;
-}
-
-// nglParseMesh's sections pass: every section table entry {type byte +3, +4, +8} relocated by delta, then by type
-// 1 a material record (its class from the material cache by name when the header's saved address +0x10 is 0, else
-// the default material; linked by +0xC, the first in the file's +0x13C), 2 a mesh (registered with the mesh manager,
-// linked by +0x38, the first in +0x138, its parts' materials found, vertex and index buffers made, callbacks run), 3
-// a record of nglMeshFile_RelocateSection3. ebx and esi carry over from one section to the next as the game's do
-void ParseSections(X86Context& c, uint32_t S, uint32_t ebp, uint32_t hdr, uint32_t delta, Regs& r) {
-    auto file = [&] { return R32(ebp + 0xC); };  // the argument, read again each time as the game does
-    uint32_t prev_material = 0, prev_mesh = 0;
-    uint32_t i = 0, off = 0;
-    do {
-        const uint32_t sec = R32(hdr + 0xC) + off;
-        r.edi = delta;
-        if (const uint32_t v = R32(sec + 4)) W32(sec + 4, v + delta);
-        if (const uint32_t v = R32(sec + 8)) W32(sec + 8, v + delta);
-        const uint8_t type = R8(sec + 3);
-        if (type == 1) {
-            const uint32_t rec = R32(sec + 4);
-            r.esi = rec;
-            if (const uint32_t v = R32(rec)) W32(rec, v + delta);
-            if (const uint32_t v = R32(rec + 4)) W32(rec + 4, v + delta);
-            const uint32_t f = file();
-            W32(rec + 8, f);
-            if (R32(f + 0x13C) == 0) W32(f + 0x13C, rec);
-            if (prev_material) W32(prev_material + 0xC, rec);
-            c.eax = R32(hdr + 0x10);
-            prev_material = rec;
-            if (c.eax == 0) {
-                // the material's class by its name
-                CopyKey(c, S + kKeyMaterial, R32(rec + 4));
-                c.eax = S + kKeyMaterial;
-                c.ecx = kMaterialCache;
-                const uint32_t node = Out(c, S, r, kShaderCacheFind, 0x00067AD9, {S + kKeyMaterial});
-                r.ebx = node;
-                bool taken = false;
-                if (node) {
-                    const uint32_t cls = R32(node + 0x20);
-                    c.ecx = cls, c.edx = R32(cls), c.eax = node;
-                    Out(c, S, r, R32(c.edx + 0x18), 0x00067AE8, {rec});  // accepts this record?
-                    if (uint8_t(c.eax) != 0) {
-                        c.eax = R32(node + 0x20);
-                        W32(rec + 4, c.eax);
-                        taken = true;
-                    }
-                }
-                if (!taken) W32(rec + 4, kDefaultMaterial);
-            }
-            c.ecx = R32(rec + 4), c.edx = R32(c.ecx);
-            Out(c, S, r, R32(c.edx + 0x14), 0x00067B05, {rec, delta});  // relocate
-            c.ecx = R32(rec + 4), c.eax = R32(c.ecx);
-            Out(c, S, r, R32(c.eax + 0xC), 0x00067B0E, {rec});  // register
-        } else if (type == 2) {
-            const uint32_t mesh = R32(sec + 4);
-            r.ebx = mesh;
-            c.eax = R32(mesh);
-            if (c.eax) {
-                c.eax += delta;
-                W32(mesh, c.eax);
-            }
-            c.ecx = R32(kMeshManager), c.edx = R32(c.ecx);
-            Out(c, S, r, R32(c.edx + 0xC), 0x00067B35, {mesh});
-            const uint32_t f = file();
-            W32(mesh + 0x34, f);
-            c.ecx = R32(f + 0x138);
-            if (c.ecx == 0) W32(f + 0x138, mesh);
-            c.eax = prev_mesh;
-            if (prev_mesh) W32(prev_mesh + 0x38, mesh);
-            prev_mesh = mesh;
-            if ((R32(mesh + 4) & kDone) == 0) Out(c, S, r, kRelocateMesh, 0x00067B6C, {delta, 0, mesh});
-            if (R32(mesh + 8) != 0) {
-                uint32_t j = 0;
-                do {
-                    r.edi = j;
-                    W32(R32(mesh + 0xC) + j * 8, 1);
-                    const uint32_t part = R32(R32(mesh + 0xC) + j * 8 + 4);
-                    r.esi = part;
-                    if (const uint32_t v = R32(part)) W32(part, v + delta);
-                    // the part's material, by name from this file first
-                    CopyKey(c, S + kKeyMesh, R32(part));
-                    c.eax = file(), c.ecx = S + kKeyMesh;
-                    const uint32_t found = Out(c, S, r, kMeshFileFindMesh, 0x00067BE6, {S + kKeyMesh, c.eax});
-                    W32(part + 4, found);
-                    const uint32_t material = R32(found + 4);
-                    c.eax = c.ecx = material, c.edx = R32(material);
-                    Out(c, S, r, R32(c.edx + 0x1C), 0x00067BF7, {part});  // takes this part?
-                    if (uint8_t(c.eax) == 0) {
-                        c.ecx = R32(R32(part + 4) + 4), c.edx = R32(c.ecx), c.eax = S + kScratch;
-                        Out(c, S, r, R32(c.edx + 4), 0x00067C0E, {S + kScratch});
-                        W32(R32(part + 4) + 4, kDefaultMaterial);
-                    }
-                    // the vertex buffer
-                    c.edx = R32(part + 0x48), c.eax = R32(part + 0x44), c.ecx = part + 0x44;
-                    Out(c, S, r, kCreateVertexBuffer, 0x00067C2D, {c.eax, c.edx, 0x404});
-                    // the index buffer, when the part has one: its memory protected, a D3D resource for it
-                    c.eax = R32(part + 0x38);
-                    if (c.eax) {
-                        c.ecx = R32(part + 0x3C);
-                        Out(c, S, r, kPhysicalProtect, 0x00067C43, {c.eax, c.ecx, 0x404});
-                        const uint32_t res = Out(c, S, r, kAlignedAlloc, 0x00067C4E, {0x18, 4, 0});
-                        W32(part + 0x34, res);
-                        for (uint32_t k = 0; k < 0x18; k += 4) W32(res + k, 0);
-                        W32(R32(part + 0x34), 0x20001);
-                        c.ecx = R32(part + 0x34), c.edx = R32(part + 0x3C);
-                        W32(c.ecx + 0xC, c.edx);
-                        c.eax = R32(part + 0x34), c.ecx = R32(part + 0x3C);
-                        W32(c.eax + 0x10, c.ecx);
-                        c.edx = R32(part + 0x38), c.eax = R32(part + 0x34);
-                        Out(c, S, r, kResourceRegister, 0x00067C8F, {c.eax, c.edx});
-                    }
-                    // the part's callback, by name, run on its record; dropped when there is none
-                    if (const uint32_t cb = R32(part + 0x5C)) {
-                        CopyKey(c, S + kKeyMesh, R32(cb));
-                        c.eax = S + kKeyMesh, c.ecx = kCallbackCache;
-                        const uint32_t node = Out(c, S, r, kShaderCacheFind, 0x00067CDE, {S + kKeyMesh});
-                        if (node) {
-                            c.ecx = R32(part + 0x5C);
-                            W32(c.ecx + 4, part);
-                            c.edx = R32(part + 0x5C);
-                            Out(c, S, r, R32(node + 0x20), 0x00067CEF, {c.edx});
-                        } else {
-                            W32(part + 0x5C, 0);
-                        }
-                    }
-                    // the material told of the part
-                    if (const uint32_t m4 = R32(part + 4)) {
-                        if (const uint32_t object = R32(m4 + 4)) {
-                            c.eax = c.ecx = object, c.edx = R32(object);
-                            Out(c, S, r, R32(c.edx + 0x20), 0x00067D11, {part});
-                        }
-                    }
-                    j++;
-                } while (j < R32(mesh + 8));
-            }
-        } else if (type == 3) {
-            c.ecx = delta, c.edx = file(), c.eax = sec;
-            Out(c, S, r, kRelocateSection3, 0x00067D33, {c.edx, sec, delta});
-        }
-        i++;
-        off += 0xC;
-        r.esi = off;
-    } while (i < R32(hdr + 8));
-    if (prev_mesh) W32(prev_mesh + 0x38, 0);
-    if (prev_material) W32(prev_material + 0xC, 0);
-}
-
-// nglParseMesh's bounds pass. Each mesh not yet done: its bone matrices (+0x14, count +0x10) inverted in place as
-// rigid transforms (rows 0-2 transposed, lane 3 = lane 2, then -t times the transpose), the box of the meshes'
-// spheres (+0x20 centre, +0x30 radius) grown; a mesh without matrices is only marked done. Then each mesh's LOD list
-// (+0x1C, count +0x18) resolved by name, the names not found dropped. Last, every mesh not done gets the box's
-// bounding sphere (radius by sqrt, through the rsqrt and Newton step of the game) and is marked done.
-void ParseBounds(X86Context& c, uint32_t S, uint32_t ebp, Regs& r) {
-    auto file = [&] { return R32(ebp + 0xC); };
-    X86Xmm* x = c.xmm;
-    x[0] = LoadSSX(R32(kHuge));
-    x[3] = LoadX(kSignMask);
-    uint32_t mesh = R32(file() + 0x138);
-    X86Xmm lo = Splat_ngl_parsemesh(x[0].u[0]);  // the box's lower corner, kept at S+0x40 by the game
-    x[5] = lo;
-    x[6] = XorPs(x[3], x[5]);
-    X86Xmm hi = x[6];  // its upper corner, at S+0x80
-    bool any = false;
-    if (mesh == 0) return;
-    do {
-        const uint32_t flags = R32(mesh + 4);
-        if (flags & kDone) {
-            mesh = R32(mesh + 0x38);
-            continue;
-        }
-        uint32_t count = R32(mesh + 0x10);
-        if (count == 0) {
-            W32(mesh + 4, flags | kDone);
-            x[3] = LoadX(kSignMask);
-            c.ecx = 0;
-        } else {
-            uint32_t k = 0, off = 0;
-            do {
-                const uint32_t mat = R32(mesh + 0x14) + off;
-                X86Xmm row[3];
-                for (int i = 0; i < 3; i++) row[i] = LoadX(mat + i * 16);
-                x[1] = row[0], x[4] = row[1], x[2] = row[2];
-                x[0] = Shuf(x[1], x[4], 0x44);
-                x[7] = Shuf(x[0], x[2], 0x08);
-                const X86Xmm col0 = x[7];  // (m00, m10, m20, m20)
-                x[0] = Shuf(x[0], x[2], 0x5D);
-                const X86Xmm col1 = x[0];  // (m01, m11, m21, m21)
-                x[0] = LoadX(mat + 0x30);
-                x[1] = Shuf(x[1], x[4], 0xEE);
-                x[1] = Shuf(x[1], x[2], 0xA8);
-                const X86Xmm col2 = x[1];  // (m02, m12, m22, m22)
-                x[3] = XorPs(x[3], x[0]);  // -t
-                x[0] = x[3];
-                x[1] = Shuf(x[0], x[0], 0xAA);
-                x[2] = MulPs(col2, x[1]);
-                x[1] = Shuf(x[0], x[0], 0x55);
-                x[3] = MulPs(col1, x[1]);
-                x[1] = Shuf(x[0], x[0], 0x00);
-                x[0] = MulPs(col0, x[1]);
-                x[0] = AddPs(x[0], x[3]);
-                x[0] = AddPs(x[0], x[2]);
-                StoreX(mat, col0);
-                StoreX(mat + 0x10, col1);
-                StoreX(mat + 0x20, col2);
-                StoreX(mat + 0x30, x[0]);
-                off += 0x40;
-                count = R32(mesh + 0x10);
-                x[3] = LoadX(kSignMask);
-                k++;
-            } while (k < count);
-            // the mesh's sphere grows the box
-            x[0] = LoadSSX(R32(mesh + 0x30));
-            const X86Xmm centre = LoadX(mesh + 0x20);
-            c.ecx = centre.u[3];
-            x[0] = Splat_ngl_parsemesh(x[0].u[0]);
-            x[1] = centre;
-            x[2] = SubPs(x[1], x[0]);
-            x[2] = MinPs(x[2], x[5]);
-            x[0] = AddPs(x[0], x[1]);
-            x[0] = MaxPs(x[0], x[6]);
-            lo = x[5] = x[2];
-            hi = x[6] = x[0];
-            any = true;
-        }
-        // the LOD list: each name resolved to a mesh, this file's first; one not found is dropped and the next
-        // takes its place
-        if (R32(mesh + 0x18) != 0) {
-            uint32_t i = 0;
-            r.ebx = mesh;
-            do {
-                c.eax = R32(mesh + 0x1C);
-                r.edi = file();
-                r.esi = i;
-                c.edx = R32(c.eax + i * 8);
-                const uint32_t lod = Out(c, S, r, kFindMeshPreferFile, 0x00068021, {c.edx, r.edi});
-                W32(R32(mesh + 0x1C) + i * 8, lod);
-                if (R32(R32(mesh + 0x1C) + i * 8) == 0) {
-                    i--;
-                    W32(mesh + 0x18, R32(mesh + 0x18) - 1);
-                }
-                c.ecx = R32(mesh + 0x18);
-                i++;
-            } while (i < c.ecx);
-            x[3] = LoadX(kSignMask);
-            x[6] = hi;
-            x[5] = lo;
-        }
-        mesh = R32(mesh + 0x38);
-    } while (mesh != 0);
-    if (!any) return;
-
-    // the sphere around the box: its centre, and the distance to a corner
-    x[1] = Splat_ngl_parsemesh(R32(kHalf));
-    x[0] = AddPs(x[5], x[6]);
-    x[0] = MulPs(x[0], x[1]);
-    const X86Xmm centre = x[0];
-    x[0] = SubPs(x[0], x[5]);
-    x[0] = MulPs(x[0], x[0]);
-    x[1] = Shuf(x[0], x[0], 0xAA);
-    x[2] = Shuf(x[0], x[0], 0x55);
-    x[0].f[0] = Add_ngl_parsemesh(x[0].f[0], x[2].f[0]);
-    x[0].f[0] = Add_ngl_parsemesh(x[0].f[0], x[1].f[0]);
-    x[1] = LoadX(kZero4);
-    X86Xmm radius;
-    const float sum = x[0].f[0], zero = x[1].f[0];
-    if (sum == zero || sum != sum || zero != zero) {
-        radius = x[0];  // 0 (or NaN) as it is
-    } else {
-        // sqrt(sum) = sum * rs * (3 - sum * rs * rs) * 0.5, rs = rsqrtss (as the recompiled code computes it)
-        x[2] = LoadX(kHalf4);
-        X86Xmm t = x[0];
-        x[1].f[0] = 1.0f / std::sqrt(sum);
-        t.u[0] = x[1].u[0];
-        x[1] = t;
-        x[0].f[0] = Mul_ngl_parsemesh(x[0].f[0], x[1].f[0]);
-        x[3] = x[0];
-        x[3].f[0] = Mul_ngl_parsemesh(x[3].f[0], x[1].f[0]);
-        x[1] = LoadX(kThree4);
-        x[1].f[0] = Sub(x[1].f[0], x[3].f[0]);
-        x[1].f[0] = Mul_ngl_parsemesh(x[1].f[0], x[0].f[0]);
-        x[1].f[0] = Mul_ngl_parsemesh(x[1].f[0], x[2].f[0]);
-        radius = x[1];
-    }
-    mesh = R32(file() + 0x138);
-    if (mesh == 0) return;
-    x[0] = LoadSSX(radius.u[0]);
-    do {
-        const uint32_t flags = R32(mesh + 4);
-        if ((flags & kDone) == 0) {
-            W32(mesh + 0x20, centre.u[0]);
-            W32(mesh + 0x24, centre.u[1]);
-            W32(mesh + 0x28, centre.u[2]);
-            W32(mesh + 0x2C, centre.u[3]);
-            W32(mesh + 0x30, x[0].u[0]);
-            W32(mesh + 4, flags | kDone);
-        }
-        mesh = R32(mesh + 0x38);
-    } while (mesh != 0);
-}
 }  // namespace
 
-// nglParseMesh (name, file, extension; cdecl; only the file is read): the file's data (+0x124) checked ("XBXM",
-// version 0x601, at least one section), relocated by delta = where it is now - where it was saved (header +0x10),
-// its sections parsed and its meshes' bounds made, then the header's saved address set to where it is. al 1 when
-// parsed, 0 when the header is wrong. Registers as the game leaves them: on success ecx the file, edx its data and
-// eax its data with al = 1; on a wrong header eax, ecx and edx from strncmp, al 0 (eax 0 past it, and edx 0 when
-// there are no sections)
-void nglParseMesh(X86Context& c) {
-    const uint32_t entry_esp = c.esp;
-    const uint32_t ebp = entry_esp - 4;
-    W32(ebp, c.ebp);
-    const uint32_t S = ((ebp & ~15u) - 0x194) - 12;
-    W32(S + 8, c.ebx), W32(S + 4, c.esi), W32(S, c.edi);
-    c.ebp = ebp;
-    auto leave = [&] {  // the pops: the saved registers as the frame holds them
-        c.edi = R32(S), c.esi = R32(S + 4), c.ebx = R32(S + 8), c.ebp = R32(ebp);
-        c.esp = entry_esp;
-    };
-
-    const uint32_t file = R32(ebp + 0xC);
-    const uint32_t hdr = R32(file + 0x124);
-    W32(file + 0x134, hdr);
-    W32(file + 0x144, 0xFFFFFFFFu);
-    Regs r{c.ebx, hdr, file};
-    Out(c, S, r, kStrncmp, 0x00067989, {hdr, kMagic, 4});
-    bool ok = c.eax == 0 && R32(hdr + 4) == 0x601;
-    if (ok) {
-        c.eax = R32(hdr + 8);
-        c.edx = 0;
-        ok = c.eax != 0;
-    }
-    if (!ok) {
-        SetLow8(c.eax, 0);
-        leave();
-        return;
-    }
-
-    const uint32_t saved_at = R32(hdr + 0x10);
-    const uint32_t delta = R32(file + 0x124) - saved_at;
-    if (const uint32_t v = R32(hdr + 0xC)) W32(hdr + 0xC, v + delta);
-    W32(file + 0x138, 0);
-    W32(file + 0x13C, 0);
-    W32(file + 0x140, 0);
-    if (R32(hdr + 8) != 0) ParseSections(c, S, ebp, hdr, delta, r);
-    ParseBounds(c, S, ebp, r);
-
-    const uint32_t m = R32(ebp + 0xC);
-    c.ecx = m;
-    c.edx = R32(m + 0x124);
-    W32(hdr + 0x10, c.edx);
-    c.eax = (hdr & 0xFFFFFF00u) | 1;
-    leave();
-}
 }  // namespace
-
-DECOMP_FUNC(00067950) {
-    decomp::nglParseMesh(ctx);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from shaders.cpp ----
 // The NGL shader classes' small methods: their names, their on/off switches, their draws onto the frame's draw lists,
@@ -7148,12 +6591,6 @@ uint32_t UintMap_Find(X86Context& c, uint32_t map, uint32_t key);
 }  // namespace
 
 using decomp::Arg;
-
-// Map_EmptyKey: the size on the stack
-DECOMP_FUNC(00055A60) {
-    ctx.eax = decomp::Map_EmptyKey(int32_t(Arg(ctx, 0)));
-    decomp::ReturnCdecl(ctx);
-}
 
 // UintMap_Find: the map and the key's address on the stack (removed by the function)
 DECOMP_FUNC(000231F0) {

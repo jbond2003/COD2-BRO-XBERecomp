@@ -3121,18 +3121,6 @@ bool Turret_IsUsableBy(uint32_t player, uint32_t turret) {
     return at<uint32_t>(client, 0x60) != 0;
 }
 
-// a vehicle used by other: a client in a vehicle (+0xc0 flag 0x100000) gets out (0x00260480), else in (0x0025bb60);
-// both called on the game's stack (edi pushed)
-void Vehicle_Use(uint32_t self, uint32_t other) {
-    const uint32_t client = at<uint32_t>(other, 0x23C);
-    if (client == 0) return;
-    Pushed saved(t_ctx->edi);
-    if (at<uint32_t>(client, 0xC0) & 0x100000)
-        CallRegs(0x00260480, {{&X86Context::eax, client}, {&X86Context::edi, other}}, {});
-    else
-        CallRegs(0x0025BB60, {{&X86Context::eax, self}, {&X86Context::edi, other}}, {});
-}
-
 // a turret entity's use this frame: while its user (+0x1a0) is on a turret (+0x297 1) with health (+0x350), the
 // turret's frame through 0x00271b60 (ebx the turret, the user its argument); returns false when the game goes on to
 // G_ClientStopUsingTurret (0x0025b3f0, a jump, the turret in eax) instead
@@ -3145,24 +3133,6 @@ bool Player_UpdateTurretUse(uint32_t turret) {
         return true;
     }
     return false;
-}
-
-// runs the think of every vehicle slot's entity (+0x170 handle) that is a vehicle (+0x297 2), with 0x0095f684 set
-// meanwhile; G_RunThink gets the caller's ebx pushed as its stack word, as in the game
-void G_RunPlayerVehicleThinks() {
-    title_global<uint32_t>(0x0095F684) = 1;
-    if (title_global<uint16_t>(kVehicleCount) == 0) {
-        title_global<uint32_t>(0x0095F684) = 0;
-        return;
-    }
-    for (int32_t i = 0; i < int32_t(title_global<uint16_t>(kVehicleCount)); i++) {
-        const uint32_t handle = at<uint32_t>(title_global<uint32_t>(kVehicles), uint32_t(i) * 0x340 + 0x170);
-        if (handle == 0) continue;
-        const uint32_t ent = HandleEnt(handle);
-        if (at<uint8_t>(ent, 0x297) != 2) continue;
-        CallReg(&X86Context::esi, ent, kRunThink, {t_ctx->ebx});
-    }
-    title_global<uint32_t>(0x0095F684) = 0;
 }
 
 // a push on a vehicle entity (+0x248): the push against its forward and right axes (from its angles +0xe0) into
@@ -3222,21 +3192,6 @@ void Vehicle_ApplyPush(uint32_t ent, uint32_t dir, float scale, float a3, uint32
 // a vehicle's pain: bullets and grenades push it along the damage direction (arg 5)
 void Vehicle_Pain(uint32_t self, uint32_t attacker, uint32_t dir) {
     AlignedFrame frame(0x10);
-    if (!PushingWeapon(attacker)) return;
-    PushFromDir(self, dir, frame.base());
-}
-
-// a vehicle's death: its +0x200 cleared, its effects stopped, its driver (+0x1a0) put out (0x00260480, edi the
-// driver, esi the vehicle), and bullets and grenades push the wreck along the damage direction (arg 7)
-void Vehicle_Die(uint32_t self, uint32_t attacker, uint32_t dir) {
-    AlignedFrame frame(0x18);
-    frame.Push(t_ctx->esi);
-    at<uint32_t>(at<uint32_t>(self, 0x248), 0x200) = 0;
-    frame.Push(t_ctx->edi);
-    CallReg(&X86Context::eax, self, 0x002511C0, {});
-    const uint32_t driver = at<uint32_t>(self, 0x1A0);
-    if (driver != 0)
-        CallRegs(0x00260480, {{&X86Context::eax, driver & 0xFFF}, {&X86Context::edi, HandleEnt(driver)}, {&X86Context::esi, self}}, {});
     if (!PushingWeapon(attacker)) return;
     PushFromDir(self, dir, frame.base());
 }
@@ -3839,12 +3794,6 @@ DECOMP_FUNC(00258A10) {
     decomp::ReturnCdecl(ctx);
 }
 
-// self and other on the stack
-DECOMP_FUNC(00266470) {
-    decomp::Vehicle_Use(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
-
 // the turret in eax; the game's jump to 0x0025b3f0 runs it in place of this function's own return
 DECOMP_FUNC(00272360) {
     if (decomp::Player_UpdateTurretUse(ctx.eax)) {
@@ -3852,11 +3801,6 @@ DECOMP_FUNC(00272360) {
         return;
     }
     x86_icall(ctx, mem::Base(), 0x0025B3F0);
-}
-
-DECOMP_FUNC(0024BB70) {
-    decomp::G_RunPlayerVehicleThinks();
-    decomp::ReturnCdecl(ctx);
 }
 
 // ent, push, scale, a3 and a4 on the stack (scale's slot kept clamped)
@@ -3869,12 +3813,6 @@ DECOMP_FUNC(0025A400) {
 // the pain callback's arguments on the stack: self, attacker, ..., the direction sixth
 DECOMP_FUNC(0025B810) {
     decomp::Vehicle_Pain(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 5));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the die callback's arguments on the stack: self, inflictor, attacker, ..., the direction eighth
-DECOMP_FUNC(00266390) {
-    decomp::Vehicle_Die(decomp::Arg(ctx, 0), decomp::Arg(ctx, 2), decomp::Arg(ctx, 7));
     decomp::ReturnCdecl(ctx);
 }
 

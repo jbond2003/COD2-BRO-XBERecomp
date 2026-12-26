@@ -6576,46 +6576,6 @@ void Entity_ReleasePhysics(X86Context& c) {
     c.esp = esp0 + 4;
 }
 
-// EntityList_Remove (value): the value taken out of the list at 0x987a78 (its count at 0x987a80; the last value moved
-// into its place) with 0x97a648 counted down when it is not 0 (the list's count itself left as it is); a value not in
-// the list goes through 0x280f0 (esi the list, its address on the stack)
-void EntityList_Remove(X86Context& c) {
-    const uint32_t esp0 = c.esp, esi0 = c.esi;
-    c.edx = R32_g_misc_lists(0x00987A80);
-    c.eax = 0;
-    c.esp = esp0 - 4;
-    bool found = false;
-    if (int32_t(c.edx) > 0) {
-        c.esi = R32_g_misc_lists(esp0 + 4);
-        c.ecx = R32_g_misc_lists(0x00987A78);
-        do {
-            if (R32_g_misc_lists(c.ecx + c.eax * 4) == c.esi) {
-                found = true;
-                break;
-            }
-            c.eax++;
-        } while (int32_t(c.eax) < int32_t(c.edx));
-    }
-    if (!found) {
-        c.eax = esp0 + 4;
-        c.esi = 0x00987A78;
-        Raw(0x000280F0, {c.eax});  // (ret 4)
-    } else {
-        c.esi = c.eax + 1;
-        if (int32_t(c.esi) < int32_t(c.edx)) {
-            c.edx = R32_g_misc_lists(c.ecx + c.edx * 4 - 4);
-            W32_g_misc_lists(c.ecx + c.eax * 4, c.edx);
-        }
-        c.eax = R32_g_misc_lists(0x0097A648);
-        if (c.eax != 0) {
-            c.eax--;
-            W32_g_misc_lists(0x0097A648, c.eax);
-        }
-    }
-    c.esi = esi0;
-    c.esp = esp0 + 4;
-}
-
 // G_ResizeCorpseQueue: the corpse count cvar (0x950c5c) clamped to 1..16; when it is smaller than the queue's
 // size (0x985418), each slot from it to the old size (0x1c bytes from 0x9881c8) that holds an entity has it freed by
 // 0x2be420 (the entity from its handle, 0 for a stale one) and is cleared; the size set
@@ -6679,8 +6639,6 @@ void RegisteredObject_Construct(X86Context& c) {
 }  // namespace
 // eax the entity
 DECOMP_FUNC(00231670) { decomp::Entity_ReleasePhysics(ctx); }
-// the value on the stack (cdecl)
-DECOMP_FUNC(0024CAB0) { decomp::EntityList_Remove(ctx); }
 DECOMP_FUNC(0024FE60) { decomp::G_ResizeCorpseQueue(ctx); }
 // edx the object
 DECOMP_FUNC(002B1190) { decomp::RegisteredObject_Construct(ctx); }
@@ -6737,40 +6695,6 @@ uint32_t RunHandlers(uint32_t ent, uint32_t notify, uint32_t value, uint32_t non
 }
 }  // namespace
 
-// the same with an entity argument: the value {0x007f964c, 0, 0, *number}, and the handlers get the 16-byte argument
-// {*number, 0, f, f} (f the script's 0x00922eb8) in the game's own frame
-void G_NotifyWithEntity(uint32_t ent, uint32_t notify, uint32_t number) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp;
-    ctx.esp -= 0x10;
-    const uint32_t arg = ctx.esp;
-    uint32_t record = Method(kHeapAlloc, title_global<uint32_t>(kNotifyPool), {0x14, 0});
-    if (record != 0) {
-        uint32_t value = Method(kHeapAlloc, title_global<uint32_t>(kValuePool), {0x10, 0});
-        if (value != 0) {
-            at<uint32_t>(value, 4) = 0;
-            at<uint32_t>(value, 8) = 0;
-            at<uint32_t>(value, 0) = 0x007F964C;
-            at<uint32_t>(value, 0x0C) = at<uint32_t>(number, 0);
-        }
-        at<uint32_t>(record, 0) = 0;
-        at<uint32_t>(record, 4) = 0;
-        at<uint32_t>(record, 8) = notify;
-        at<uint32_t>(record, 0x0C) = at<uint32_t>(ent, 0x224);
-        at<uint32_t>(record, 0x10) = value;
-    }
-    LinkNotify(record);
-    const uint32_t f = title_global<uint32_t>(0x00922EB8);
-    title_global<uint32_t>(arg + 8) = f;
-    title_global<uint32_t>(arg + 0x0C) = f;
-    title_global<uint32_t>(arg + 4) = 0;
-    title_global<uint32_t>(arg) = at<uint32_t>(number, 0);
-    X86Xmm& x = ctx.xmm[0];
-    x.u[0] = f, x.u[1] = 0, x.u[2] = 0, x.u[3] = 0;  // the game's movss of f
-    RunHandlers(ent, notify, arg);
-    ctx.esp = entry;
-}
-
 // G_NotifyWithEntity on other's entity (edi) with ent's own number (+0x224) as the argument, in the game's frame
 void G_NotifyWithOwnHandle(uint32_t ent, uint32_t notify) {
     X86Context& ctx = *t_ctx;
@@ -6797,12 +6721,6 @@ uint32_t G_EntityRunNotifyCallbacks(uint32_t block, uint32_t ent, uint32_t notif
 }
 }  // namespace
 
-// the entity in edi, the notify and a pointer to the other entity's number on the stack (the function pops them)
-DECOMP_FUNC(000265A0) {
-    decomp::G_NotifyWithEntity(ctx.edi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    ctx.esp += 12;
-}
-
 // the entity in eax, the notified entity in edi, the notify on the stack
 DECOMP_FUNC(0024F570) {
     decomp::G_NotifyWithOwnHandle(ctx.eax, decomp::Arg(ctx, 0));
@@ -6823,26 +6741,7 @@ DECOMP_FUNC(002B6DE0) {
 // code is rebuilt from the game's own code.
 namespace decomp {
 
-// Q3's G_RunThink: unless +0x2a4 has 0x4000000, a think time (+0x328) that is due (above 0, not past level.time) is
-// cleared and the think (+0x32c, table 0x008da788; G_Error when there is none) runs with the entity and word
-void G_RunThink(uint32_t ent, uint32_t word) {
-    if (at<uint32_t>(ent, 0x2A4) & 0x4000000) return;
-    const int32_t time = at<int32_t>(ent, 0x328);
-    if (time <= 0) return;
-    if (time > title_global<int32_t>(kLevelTime)) return;
-    const uint32_t think = at<uint32_t>(ent, 0x32C);
-    at<uint32_t>(ent, 0x328) = 0;
-    if (think == 0) Call(0x00248AF0, {0x0083B31C});
-    const uint32_t index = at<uint32_t>(ent, 0x32C);
-    CallRegs(title_global<uint32_t>(0x008DA788 + index * 4), {{&X86Context::eax, index}, {&X86Context::ecx, word}}, {ent, word});
-}
 }  // namespace
-
-// the entity in esi, the word it passes on on the stack
-DECOMP_FUNC(0024AC50) {
-    decomp::G_RunThink(ctx.esi, decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from g_small4.cpp ----
 // Small ragdoll, memory pool, game entity, trigger, turret and command helpers in 0x225000-0x26FFFF, decompiled from drafts of tools/decomp/draft.py.
@@ -8760,22 +8659,6 @@ void StayInPlace(uint32_t ent) {
     at<float>(ent, 0x2C) = 0.0f;
 }
 
-// SV_Trace from start to end with the bounds, as G_Trace and G_TraceCapsule call it: their saved ebx below the
-// caller's frame, then the eleven arguments
-// (the trace runs with maxs in eax, mins in ecx and results in edx, as the game calls it; its eax is returned)
-uint32_t Trace(uint32_t results, uint32_t start, uint32_t mins, uint32_t maxs, uint32_t end, uint32_t pass,
-               uint32_t mask, uint32_t capsule) {
-    X86Context& ctx = *t_ctx;
-    ctx.esp -= 4;
-    title_global<uint32_t>(ctx.esp) = ctx.ebx;
-    const uint32_t eax = CallRegs(kSvTrace,
-                                  {{&X86Context::eax, maxs}, {&X86Context::ecx, mins}, {&X86Context::edx, results},
-                                   {&X86Context::ebx, start}},
-                                  {results, mins, maxs, end, pass, mask, capsule, 0, 0, 0, 0});
-    ctx.esp += 4;
-    return eax;
-}
-
 // the game's aligned frame (push ebp; mov ebp, esp; and esp, -16; sub esp, size; push ebx; push esi), built where the
 // game builds it so the stack the game's callees see is the same: base() is the aligned base, the locals below it
 class AlignedFrame {
@@ -8934,17 +8817,6 @@ void Entity_YawToForward(uint32_t entity, uint32_t out) {
 // a trigger's think: its wait is over (+0x328 cleared)
 void multi_wait(uint32_t ent) { at<uint32_t>(ent, 0x328) = 0; }
 
-// a trace of a box (mins, maxs) from start to end, skipping pass, through the contents of mask; and the same with
-// the box as a capsule
-uint32_t G_Trace(uint32_t results, uint32_t start, uint32_t mins, uint32_t maxs, uint32_t end, uint32_t pass,
-                 uint32_t mask) {
-    return Trace(results, start, mins, maxs, end, pass, mask, 0);
-}
-uint32_t G_TraceCapsule(uint32_t results, uint32_t start, uint32_t mins, uint32_t maxs, uint32_t end, uint32_t pass,
-                        uint32_t mask) {
-    return Trace(results, start, mins, maxs, end, pass, mask, 1);
-}
-
 // the entities whose int field at offset is value: their numbers (+0x224) into out, and how many; with no out, the
 // first one's number (its client, +0x248, marked at +0x200 first), or 0
 uint32_t G_FindEntsByField(uint32_t out, uint32_t offset, uint32_t value) {
@@ -9046,17 +8918,6 @@ uint32_t G_GetEntAnimTree(uint32_t ent) {
     return at<uint32_t>(at<uint32_t>(actor, 0), 0x254);
 }
 
-// clears every live vehicle slot's references to the entity's number (+0x204, +0x208, +0x1cc; live: +0x170 set)
-void Vehicle_ClearEntityRefs(uint32_t ent) {
-    uint32_t vehicle = title_global<uint32_t>(kVehicles);
-    for (uint32_t i = 0; i < title_global<uint16_t>(kVehicleCount); i++, vehicle += 0x340) {
-        if (at<uint32_t>(vehicle, 0x170) == 0) continue;
-        if (at<uint32_t>(vehicle, 0x204) == at<uint32_t>(ent, 0x224)) at<uint32_t>(vehicle, 0x204) = 0;
-        if (at<uint32_t>(vehicle, 0x208) == at<uint32_t>(ent, 0x224)) at<uint32_t>(vehicle, 0x208) = 0;
-        if (at<uint32_t>(vehicle, 0x1CC) == at<uint32_t>(ent, 0x224)) at<uint32_t>(vehicle, 0x1CC) = 0;
-    }
-}
-
 // fills the empty places of an entity pointer list (+0x2aac count, +0x2ab0 pointers) with its last entries, each
 // moved entity told its new index (+0x228)
 void G_EntityList_Compact(uint32_t list) {
@@ -9123,67 +8984,6 @@ uint32_t G_FindAnimTreeByName(uint32_t name) {
         if (Call(kStricmp, {at<uint32_t>(record, 0), name}) == 0) return record;
     }
     return 0;
-}
-
-// a point trace (bounds {0, 0, 0, 1}, kept 16-byte aligned on the game's stack) from start to end through SV_Trace,
-// with the two arguments a5 and a6 that tell it how to treat hit locations
-uint32_t G_LocationalTrace(uint32_t results, uint32_t start, uint32_t end, uint32_t pass, uint32_t mask, uint32_t a5,
-                           uint32_t a6) {
-    AlignedFrame frame(0x28);
-    const uint32_t a = frame.base();
-    for (uint32_t i = 0; i < 16; i += 4) {
-        title_global<uint32_t>(a - 0x20 + i) = title_global<uint32_t>(0x0082E290 + i);
-        title_global<uint32_t>(a - 0x10 + i) = title_global<uint32_t>(0x0082E290 + i);
-    }
-    // the game's registers at the trace; its eax is returned
-    return CallRegs(kSvTrace,
-                    {{&X86Context::eax, a - 0x10}, {&X86Context::ecx, results}, {&X86Context::edx, a - 0x20},
-                     {&X86Context::ebx, start}, {&X86Context::esi, title_global<uint32_t>(0x0082E29C)}},
-                    {results, a - 0x10, a - 0x20, end, pass, mask, 0, 1, a5, 1, a6});
-}
-
-// the entity that blocks ent at origin: a trace of its box from origin to 16 above (as a capsule for type 1, past
-// its owner +0x1a0 for type 3, else past itself) through its clip mask (+0x2a8, 0x11 when none), the entity hit
-// when it starts solid; 0 when nothing does or the entity's contents are 0x4000000
-uint32_t G_TestEntityPosition(uint32_t ent, uint32_t origin) {
-    AlignedFrame frame(0x58);
-    const uint32_t a = frame.base();
-    const uint32_t results = a - 0x40, end = a - 0x50;
-    title_global<uint32_t>(results + 0x30) = 0;
-    uint32_t mask = at<uint32_t>(ent, 0x2A8);
-    if (mask != 0) {
-        if (at<uint32_t>(ent, 0x134) == 0x4000000) return 0;
-    } else {
-        mask = 0x11;
-    }
-    title_global<float>(end) = at<float>(origin, 0);
-    title_global<float>(end + 4) = at<float>(origin, 4);
-    title_global<float>(end + 8) = at<float>(origin, 8) + g(0x0083EBB8);
-    const uint8_t type = at<uint8_t>(ent, 0);
-    const uint32_t pass = type == 3 ? at<uint32_t>(ent, 0x1A0) : at<uint32_t>(ent, 0x224);
-    const uint32_t capsule = type == 1 ? 1 : 0;
-    CallReg(&X86Context::ebx, origin, kSvTrace, {results, ent + 0xE0, ent + 0xF0, end, pass, mask, capsule, 0, 0, 0, 0});
-    if (title_global<uint8_t>(results + 0x3D) == 0) return 0;
-    return HandleEnt(title_global<uint32_t>(results + 0x30));
-}
-
-// a missile's trace (G_LocationalTrace); when it starts solid: inside a surface with flag 0x800 it counts as no hit
-// (fraction 1), otherwise fraction 0 and the 4 floats at +0x10 = start - end
-void G_MissileTrace(uint32_t results, uint32_t start, uint32_t pass, uint32_t end, uint32_t mask, uint32_t a5) {
-    {
-        AlignedFrame frame(0x18);
-        Call(0x002600C0, {results, start, end, pass, mask, a5, 0});
-    }
-    if (at<uint8_t>(results, 0x3D) == 0) return;
-    if (at<uint32_t>(results, 0x28) & 0x800) {
-        at<uint8_t>(results, 0x3D) = 0;
-        at<float>(results, 0x20) = g(0x0083EB20);
-        return;
-    }
-    at<float>(results, 0x20) = 0.0f;
-    float d[4];
-    for (uint32_t i = 0; i < 4; i++) d[i] = at<float>(start, i * 4) - at<float>(end, i * 4);
-    for (uint32_t i = 0; i < 4; i++) at<float>(results, 0x10 + i * 4) = d[i];
 }
 
 // a bullet's end point with random spread: out = start (+0x24) + forward * range + right * x + up * y, where (x, y)
@@ -9261,47 +9061,6 @@ void G_InitTurretAnimScripts() {
         }
         title_global<uint32_t>(record + 8) = function;
     }
-}
-
-// clears every vehicle slot's physics body (PhysBody_Clear) and in-use word (+0x170); 0x0098537c = the slots
-void Vehicle_ResetPool() {
-    if (title_global<uint16_t>(kVehicleCount) == 0) {
-        title_global<uint32_t>(0x0098537C) = title_global<uint32_t>(kVehicles);
-        return;
-    }
-    int16_t i = 0;
-    do {
-        const uint32_t offset = uint32_t(int32_t(i)) * 0x340;
-        CallReg(&X86Context::edi, title_global<uint32_t>(kVehicles) + offset, 0x002492F0, {});
-        at<uint32_t>(title_global<uint32_t>(kVehicles), offset + 0x170) = 0;
-        i = int16_t(i + 1);
-    } while (int32_t(i) < int32_t(title_global<uint16_t>(kVehicleCount)));
-    title_global<uint32_t>(0x0098537C) = title_global<uint32_t>(kVehicles);
-}
-
-// the script_vehicle_collmap entity (classname +0x260 = 0x0097a798) whose targetname (+0x264, its text at +6) is name,
-// case ignored; 0 when none is
-uint32_t Vehicle_FindCollmap(uint32_t name) {
-    const uint32_t count = title_global<uint32_t>(kEntities - 4);
-    for (uint32_t i = 0; i < count; i++) {
-        const uint32_t ent = title_global<uint32_t>(kEntities + i * 4);
-        if (ent == 0 || at<uint32_t>(ent, 0x260) != title_global<uint32_t>(0x0097A798)) continue;
-        const uint32_t target = at<uint32_t>(ent, 0x264);
-        if (Call(kStricmp, {target != 0 ? target + 6 : 0, name}) == 0) return ent;
-    }
-    return 0;
-}
-
-// the script_vehicle entity a handle names (0 when none); the error texts are only formatted (va), as in the game
-uint32_t Vehicle_FromEntityHandle(uint32_t handle) {
-    const uint32_t ent = HandleEnt(handle);
-    if (ent == 0) {
-        Call(0x002A93D0, {0x0083A110});
-        return 0;
-    }
-    if (at<uint32_t>(ent, 0x260) != title_global<uint32_t>(0x0097A790)) Call(0x002A93D0, {0x0083A158});
-    if (at<uint32_t>(ent, 0x248) == 0) Call(0x002A93D0, {0x0083A130});
-    return ent;
 }
 
 // the file name in path[0..size) after the last '/' or '\\' into dest (*length its length, at most 0xfffe); with
@@ -9543,21 +9302,6 @@ uint32_t HandleToEntRegs(uint32_t handle) {
 uint32_t VehicleDef(uint32_t rec) {
     return title_global<uint32_t>(0x00950A28 + uint32_t(int32_t(at<int16_t>(rec, 0x178))) * 4);
 }
-uint32_t RidingVehicle(uint32_t ent);
-
-// G_ClientInOpenVehicle: 1 when the player rides a vehicle whose def has an open seat (+0x3c set); ecx (the def) and
-// edx (its +0x3c) as the game leaves them
-uint32_t G_ClientInOpenVehicle(uint32_t ent) {
-    X86Context& c = *t_ctx;
-    if (!RidingVehicle(ent)) return 0;
-    if (!HandleToEntRegs(ent + 0x1A0)) return 0;
-    const uint32_t rec = at<uint32_t>(HandleToEntRegs(ent + 0x1A0), 0x248);
-    if (!rec) return 0;
-    c.ecx = VehicleDef(rec);
-    c.edx = at<uint32_t>(c.ecx, 0x3C);
-    return c.edx != 0 ? 1 : 0;
-}
-
 // G_VehicleCountRider: the vehicle record's rider count (+0x2fc of +0x248) up or down by one, unless the entity's
 // rider handle (+0x1a0) names the player (0x0095f534 +4); returns the new count, or that pointer when skipped.
 // ecx and edx as the game leaves them (the handle's generation, the entity it names)
@@ -9825,17 +9569,6 @@ void G_EntityList_Init(uint32_t list) {
     }
 }
 
-// G_GetPlayerTurret: the turret a player uses: the entity its handle +0x1a0 names when the client has the vehicle
-// flag (0x100000 in +0xc0) and that entity is a turret (0x200000 in +0x134), else 0; ecx the entity, edx as the
-// handle call leaves it
-uint32_t G_GetPlayerTurret(uint32_t ent) {
-    X86Context& c = *t_ctx;
-    const uint32_t client = at<uint32_t>(ent, 0x23C);
-    if (!client || !(at<uint32_t>(client, 0xC0) & 0x100000) || !at<uint32_t>(ent, 0x1A0)) return 0;
-    c.ecx = HandleToEntRegs(ent + 0x1A0);
-    return (at<uint32_t>(c.ecx, 0x134) & 0x200000) ? c.ecx : 0;
-}
-
 // G_ClientFreeHeldEntity: the entity a player holds (client +0x5f0) let go: its owner (+0x29c), flags (+0x134) and
 // handle (+0x1a0) cleared, its next think the next level time with think 0x0c, the client's slot cleared. Returns it;
 // ecx 0, edx the client when there was one
@@ -10084,21 +9817,6 @@ DECOMP_FUNC(002482E0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the eleven arguments of G_Trace and G_TraceCapsule on the stack
-DECOMP_FUNC(002601E0) {
-    using decomp::Arg;
-    ctx.eax = decomp::G_Trace(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4), Arg(ctx, 5),
-                              Arg(ctx, 6));
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(002601A0) {
-    using decomp::Arg;
-    ctx.eax = decomp::G_TraceCapsule(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4), Arg(ctx, 5),
-                                     Arg(ctx, 6));
-    decomp::ReturnCdecl(ctx);
-}
-
 // out in edi, the offset and value on the stack; the answer in eax
 DECOMP_FUNC(002F5CB0) {
     ctx.eax = decomp::G_FindEntsByField(ctx.edi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
@@ -10169,12 +9887,6 @@ DECOMP_FUNC(002C9780) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the entity in edx
-DECOMP_FUNC(0024BC00) {
-    decomp::Vehicle_ClearEntityRefs(ctx.edx);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the list in eax (kept)
 DECOMP_FUNC(0024B140) {
     decomp::G_EntityList_Compact(ctx.eax);
@@ -10199,27 +9911,6 @@ DECOMP_FUNC(002F5790) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the seven arguments on the stack
-DECOMP_FUNC(002600C0) {
-    using decomp::Arg;
-    ctx.eax = decomp::G_LocationalTrace(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4), Arg(ctx, 5),
-                                        Arg(ctx, 6));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the entity in eax, the origin on the stack; the blocking entity in eax
-DECOMP_FUNC(00262BE0) {
-    ctx.eax = decomp::G_TestEntityPosition(ctx.eax, decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-// results, start and pass on the stack, the end in edi, the mask in ecx, G_LocationalTrace's sixth argument in eax
-DECOMP_FUNC(00262CE0) {
-    using decomp::Arg;
-    decomp::G_MissileTrace(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), ctx.edi, ctx.ecx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the fire record in edi, the end point in esi, the spread on the stack
 DECOMP_FUNC(00253CB0) {
     decomp::Bullet_RandomSpread(ctx.edi, ctx.esi, decomp::ArgF(ctx, 0), ctx.esp + 4);
@@ -10234,23 +9925,6 @@ DECOMP_FUNC(002511C0) {
 
 DECOMP_FUNC(0024ABB0) {
     decomp::G_InitTurretAnimScripts();
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(0024BC70) {
-    decomp::Vehicle_ResetPool();
-    decomp::ReturnCdecl(ctx);
-}
-
-// the name on the stack; the entity in eax
-DECOMP_FUNC(0024C2C0) {
-    ctx.eax = decomp::Vehicle_FindCollmap(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the handle on the stack; the entity in eax
-DECOMP_FUNC(0024C330) {
-    ctx.eax = decomp::Vehicle_FromEntityHandle(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -10277,11 +9951,6 @@ DECOMP_FUNC(002D7030) {
 DECOMP_FUNC(002C39A0) {
     using decomp::Arg;
     ctx.eax = decomp::G_FindConfigstringIndex(Arg(ctx, 0), Arg(ctx, 1), int32_t(ctx.ebx), Arg(ctx, 2), Arg(ctx, 3));
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(0024BA60) {
-    ctx.eax = decomp::G_ClientInOpenVehicle(ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -10363,12 +10032,6 @@ DECOMP_FUNC(0024E690) {
 // the list in eax (kept)
 DECOMP_FUNC(00028040) {
     decomp::G_EntityList_Init(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the entity in ecx
-DECOMP_FUNC(0024BB30) {
-    ctx.eax = decomp::G_GetPlayerTurret(ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
 

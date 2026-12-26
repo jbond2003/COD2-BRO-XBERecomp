@@ -31,33 +31,6 @@ uint32_t AnimScript_FixupOffset(uint32_t slot, uint32_t& edx) {
     return p;
 }
 
-// a script reference (ecx) cleared to none; this in eax
-uint32_t AnimScriptRef_Construct(uint32_t self) {
-    CallRegs(kSetRef, {{&X86Context::ecx, self}, {&X86Context::esi, self}}, {0});
-    return self;
-}
-
-// Anim_CreateClipState: a clip's state object (0x10 bytes, NAL_AnimState_Init with the clip), allocated in the
-// client's memory context (index, -1 for the current one); the state, or 0
-uint32_t Anim_CreateClipState(uint32_t context, uint32_t clip) {
-    uint8_t saved = 0;
-    if (context != 0xFFFFFFFFu) {
-        saved = title_global<uint8_t>(0x0095F5D0);
-        const uint32_t stack = title_global<uint32_t>(0x0095F638);
-        title_global<uint8_t>(0x0095F5D1) = 0;
-        title_global<uint8_t>(0x0095F5D0) = 1;
-        CallRegs(0x0028F6C0, {{&X86Context::esi, stack}, {&X86Context::edi, context}}, {});
-    }
-    const uint32_t p = Call(kAlloc, {0x10, 4, 0});
-    const uint32_t state = p != 0 ? CallRegs(0x00087AD0, {{&X86Context::ecx, p}}, {clip, 0}) : 0;
-    if (context != 0xFFFFFFFFu) {
-        const uint32_t stack = title_global<uint32_t>(0x0095F638);
-        title_global<uint8_t>(0x0095F5D1) = 0;
-        title_global<uint8_t>(0x0095F5D0) = saved;
-        CallRegs(0x0028C690, {{&X86Context::edx, stack}, {&X86Context::edi, context}}, {});
-    }
-    return state;
-}
 }  // namespace
 
 // the slot on the stack, popped by the callee
@@ -67,18 +40,6 @@ DECOMP_FUNC(0001DB70) {
     ctx.eax = decomp::AnimScript_FixupOffset(ctx.ecx, edx);
     ctx.edx = edx;
     ctx.esp += 8;
-}
-
-// this in ecx
-DECOMP_FUNC(0001DC00) {
-    ctx.eax = decomp::AnimScriptRef_Construct(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the memory context in eax, the clip on the stack
-DECOMP_FUNC(0001DB80) {
-    ctx.eax = decomp::Anim_CreateClipState(ctx.eax, decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
 }
 
 // ---- from core_regs.cpp ----

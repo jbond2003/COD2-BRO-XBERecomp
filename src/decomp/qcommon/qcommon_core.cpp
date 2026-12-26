@@ -105,18 +105,6 @@ uint32_t DeleteIf(uint32_t self, uint32_t flags) {
     return self;
 }
 }  // namespace
-// the case-folded hash of a name: h = rotl(h, 5) ^ c for each character, upper case folded through the C library
-uint32_t AnimScript_HashName(uint32_t name) {
-    uint32_t h = 0;
-    for (uint32_t p = name; at<uint8_t>(p, 0) != 0; p++) {
-        const int32_t c = at<int8_t>(p, 0);
-        int8_t folded = int8_t(c);
-        if (Call(0x001EEF49, {uint32_t(c)}) != 0) folded = int8_t(Call(0x001EED48, {uint32_t(c)}));
-        h = ((h >> 27) | (h << 5)) ^ uint32_t(int32_t(folded));
-    }
-    return h;
-}
-
 // the right-most node of a tree below node (the +8 links until a nil node, flag +0x29)
 uint32_t AnimTree_Rightmost(uint32_t node) {
     while (at<uint8_t>(at<uint32_t>(node, 8), 0x29) == 0) node = at<uint32_t>(node, 8);
@@ -197,12 +185,6 @@ uint32_t AnimMapValue_Copy(uint32_t dst, uint32_t src) {
     return dst;
 }
 }  // namespace
-
-// the name in eax; the hash in eax
-DECOMP_FUNC(0001D830) {
-    ctx.eax = decomp::AnimScript_HashName(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
 
 // the node in eax; the right-most in eax
 DECOMP_FUNC(00022840) {
@@ -2226,33 +2208,6 @@ uint32_t VectorTidy(uint32_t vec) {
     return eax;
 }
 
-// count words set to 0 from p (no stores through a null pointer, which still moves on); ecx and edx the end
-uint32_t ZeroWords(uint32_t p, uint32_t end) {
-    X86Context& c = *t_ctx;
-    for (c.ecx = p; c.ecx != end; c.ecx += 4) {
-        if (c.ecx != 0) at<uint32_t>(c.ecx, 0) = 0;
-    }
-    c.edx = end;
-    return p;
-}
-
-// DynArray_AllocIntsZeroed: count words from the script small heap when they fit its largest class (the class table
-// +0x28, its last entry by the class count +0x24), else from the script heap (4-aligned; a failure traps), all 0
-uint32_t AllocIntsZeroed(uint32_t count, uint32_t trap) {
-    X86Context& c = *t_ctx;
-    const uint32_t heap = title_global<uint32_t>(kSmallHeap);
-    const int32_t last = int32_t(at<uint32_t>(heap, 0x24)) - 1;
-    const uint32_t size = count << 2;
-    const uint32_t limit = uint32_t(int32_t(at<int16_t>(heap, uint32_t(last > 0 ? last : 0) * 2 + 0x28)));
-    uint32_t p = 0;
-    if (size <= limit) p = CallS(kSmallHeapAlloc, {size, 0}, {{kEcx, heap}});
-    if (p == 0) {
-        p = CallS(kHeapAllocIn, {size, 4}, {{kEcx, title_global<uint32_t>(kScriptHeap)}});
-        if (p == 0) x86_trap(c, trap, "int3");
-    }
-    return ZeroWords(p, p + size);
-}
-
 // the array's old data given back to the small heap when it owns it, else to the script heap; eax as that leaves it
 void FreeOld(uint32_t old) {
     const uint32_t heap = title_global<uint32_t>(kSmallHeap);
@@ -2316,19 +2271,6 @@ void ResizeZeroed(uint32_t array, uint32_t n, uint32_t capacity) {
     at<uint32_t>(array, 8) = n;
 }
 
-// a run of 12-byte (or 4-byte) slots from Mem_AlignedAlloc for `capacity`, the first `count` set to 0
-uint32_t AllocAlignedZeroed(uint32_t capacity, uint32_t count, uint32_t stride) {
-    const uint32_t p = CallS(kMemAlignedAlloc, {capacity * stride, 4, 0});
-    X86Context& c = *t_ctx;
-    const uint32_t end = p + count * stride;
-    for (c.ecx = p; c.ecx != end; c.ecx += stride) {
-        if (c.ecx != 0) {
-            for (uint32_t o = 0; o < stride; o += 4) at<uint32_t>(c.ecx, o) = 0;
-        }
-    }
-    c.edx = end;
-    return p;
-}
 }  // namespace
 }  // namespace
 
@@ -2362,18 +2304,6 @@ DECOMP_FUNC(00028AD0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// DynArray_AllocIntsZeroed(count, unused): stdcall
-DECOMP_FUNC(0001B660) {
-    ctx.eax = decomp::AllocIntsZeroed(decomp::Arg(ctx, 0), 0x1B6A3);
-    ctx.esp += 12;
-}
-
-// DynArray_AllocIntsZeroed_2(count): stdcall
-DECOMP_FUNC(0001B6D0) {
-    ctx.eax = decomp::AllocIntsZeroed(decomp::Arg(ctx, 0), 0x1B713);
-    ctx.esp += 8;
-}
-
 // DynArray_Reserve: the array in ecx, the word count on the stack (removed by the function)
 DECOMP_FUNC(00015A10) {
     decomp::Reserve(ctx.ecx, decomp::Arg(ctx, 0));
@@ -2384,12 +2314,6 @@ DECOMP_FUNC(00015A10) {
 DECOMP_FUNC(00015A90) {
     decomp::ResizeZeroed(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     ctx.esp += 12;
-}
-
-// DynArray_AllocAlignedZeroed: the capacity in eax, the count to clear on the stack (removed by the function)
-DECOMP_FUNC(00028530) {
-    ctx.eax = decomp::AllocAlignedZeroed(ctx.eax, decomp::Arg(ctx, 0), 4);
-    ctx.esp += 8;
 }
 
 // ---- from qcommon_containers.cpp ----
@@ -4109,15 +4033,6 @@ DECOMP_FUNC(00042C40) {
     decomp::ReturnCdecl(ctx);
 }
 
-// AlignedAllocator_Alloc: Mem_AlignedAlloc with no flags, 0 for 0 bytes; size and alignment on the stack (removed by
-// the function)
-DECOMP_FUNC(00094120) {
-    using decomp::Arg;
-    const uint32_t size = Arg(ctx, 0);
-    ctx.eax = size == 0 ? 0 : decomp::Call(0x00093950, {size, Arg(ctx, 1), 0});  // Mem_AlignedAlloc
-    ctx.esp += 12;
-}
-
 // the pool on the stack
 DECOMP_FUNC(000CB510) {
     ctx.eax = decomp::HandlePool_Alloc(decomp::Arg(ctx, 0));
@@ -4437,45 +4352,6 @@ float SseLength(float x, float y, float z, uint32_t zero, uint32_t three, uint32
 }
 }  // namespace
 
-// Sphere_Merge: the sphere (centre a, 16 bytes aligned, radius *ra) grown to hold the sphere b, rb: b replaces it when
-// it holds a and is larger, nothing changes when a holds b; else the new radius is half the distance plus both radii
-// (x87) and the centre half of a + b plus the distance's step (the radius difference over the distance) along a to
-// b. eax and edx as the game leaves them
-void Sphere_Merge(X86Context& c, uint32_t a, uint32_t ra, uint32_t b, float rb) {
-    float d[4], sq[4];
-    for (int i = 0; i < 4; i++) d[i] = at<float>(b, i * 4) - at<float>(a, i * 4);
-    for (int i = 0; i < 4; i++) sq[i] = d[i] * d[i];
-    float dist2 = sq[0] + sq[1];
-    dist2 = dist2 + sq[2];
-    const float dr = rb - at<float>(ra, 0);
-    const float dr2 = dr * dr;
-    if (!(dr2 < dist2 || dr2 != dr2 || dist2 != dist2)) {
-        c.eax = b;
-        if (rb > at<float>(ra, 0)) {
-            for (int i = 0; i < 4; i++) at<uint32_t>(a, i * 4) = at<uint32_t>(b, i * 4);
-            c.eax = at<uint32_t>(b, 12);
-            at<float>(ra, 0) = rb;
-        }
-        return;
-    }
-    const double dist = X87(std::sqrt(double(dist2)));
-    double r = X87(dist + double(at<float>(ra, 0)));
-    r = X87(r + double(rb));
-    r = X87(r * double(g(kHalf)));
-    at<float>(ra, 0) = float(r);
-    const float step = float(X87(double(dr) / dist));
-    float av[4], bv[4];
-    for (int i = 0; i < 4; i++) av[i] = at<float>(a, i * 4), bv[i] = at<float>(b, i * 4);
-    c.edx = at<uint32_t>(b, 8);
-    c.eax = at<uint32_t>(b, 12);
-    for (int i = 0; i < 4; i++) {
-        const float sum = bv[i] + av[i];
-        const float along = step * d[i];
-        const float centre = sum + along;
-        at<float>(a, i * 4) = g(kHalf) * centre;
-    }
-}
-
 // Mat34_FromAxisSinCos: the 3x4 rotation matrix (rows of four floats) about the unit axis (16 bytes) by the angle of
 // sine s and cosine co, each term as the game's SSE takes it (t = 1 - co: xx*t + co, xy*t + z*s, xz*t - y*s, ...);
 // each row's fourth float repeats its first. eax the third row, ecx and edx its last two floats
@@ -4643,12 +4519,6 @@ double RayPlaneIntersectFrac(uint32_t p, uint32_t n, uint32_t q, uint32_t dir) {
 
 using decomp::Arg;
 
-// Sphere_Merge: the centre in ecx, the radius's address in edx, the other centre in eax, its radius on the stack
-DECOMP_FUNC(0002A230) {
-    decomp::Sphere_Merge(ctx, ctx.ecx, ctx.edx, ctx.eax, decomp::ArgF(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
 // Mat34_FromAxisSinCos: out, the axis, the sine and the cosine on the stack
 DECOMP_FUNC(000B8ED0) {
     float axis[4];
@@ -4666,12 +4536,6 @@ DECOMP_FUNC(000B9080) {
 // Mat34_RotationBetweenVectors: out, a and b on the stack
 DECOMP_FUNC(000B9180) {
     decomp::Mat34_RotationBetweenVectors(ctx, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2));
-    decomp::ReturnCdecl(ctx);
-}
-
-// Mat44_InverseRigid_2: out and in on the stack
-DECOMP_FUNC(00029E30) {
-    decomp::Mat44_InverseRigid_2(ctx, Arg(ctx, 0), Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
 }
 

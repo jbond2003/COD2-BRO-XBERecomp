@@ -836,19 +836,6 @@ uint32_t UIText_SetScale(uint32_t text, uint32_t x, uint32_t y) {
     return CallReg(&X86Context::esi, text, kLayoutLines, {});
 }
 
-// a picture's width (index 0) or height (index 1): its bounds' max minus min, at the game's precision, left on the
-// x87 stack; eax the min's (the pointer to it). The bounds go where the game's frame has them (0x18 and 0xc below
-// the return address), the calls at the game's depth
-uint32_t UIPicture_GetSize(uint32_t picture, uint32_t index) {
-    const uint32_t entry = t_ctx->esp;
-    t_ctx->esp = entry - 0x20;
-    const uint32_t max = CallEax(kBoundsMax, picture, {entry - 0x18});
-    const uint32_t min = CallEax(kBoundsMin, picture, {entry - 0xC});
-    t_ctx->esp = entry;
-    x87_push(*t_ctx, X87(double(at<float>(max, index * 4)) - double(at<float>(min, index * 4))));
-    return min;
-}
-
 // an element's alignment flags (+0x10, bits 6 and 7): both cleared, then 0x40 for 0, 0x80 for 2 (a short); eax the
 // caller's with its low byte the flags
 uint32_t UIElement_SetAlign(uint32_t element, uint16_t align, uint32_t eax) {
@@ -1293,17 +1280,6 @@ DECOMP_FUNC(00011870) {
     ctx.xmm[0] = {};
     ctx.eax = decomp::UIText_SetScale(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     ctx.esp += 4 + 8;
-}
-
-// ecx the picture; the size on the x87 stack
-DECOMP_FUNC(00011A90) {
-    ctx.eax = decomp::UIPicture_GetSize(ctx.ecx, 0);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00011AC0) {
-    ctx.eax = decomp::UIPicture_GetSize(ctx.ecx, 1);
-    decomp::ReturnCdecl(ctx);
 }
 
 // ecx the element, the alignment (a short) on the stack (ret 4)

@@ -2044,14 +2044,6 @@ uint32_t UIDialog_DeletingDtor(uint32_t dialog, uint32_t flags) {
     return dialog;
 }
 
-// a menu item: its sub-element (+0x10) deleted when it owns it (+0x17)
-uint32_t UIMenuItem_DeletingDtor(uint32_t item, uint32_t flags) {
-    at<uint32_t>(item, 0) = kMenuItemVtable;
-    if (at<uint8_t>(item, 0x17) && at<uint32_t>(item, 0x10)) Delete(at<uint32_t>(item, 0x10));
-    if (flags & 1) Call(kFree, {item});
-    return item;
-}
-
 // an option item (stdcall): its choice strings released (an array at +0x20, its count in the word before it, from the
 // last) and the array freed, its sound (+0x24) stopped while it plays, then a menu item's destruction. eax: the
 // sub-element's delete, else the sound's result with its low byte the owns flag (+0x17). The delete is the game's tail
@@ -2343,25 +2335,6 @@ uint32_t UIMenu_SetSelection(uint32_t menu, int32_t index, uint32_t eax) {
     return eax;
 }
 
-// a menu item made (the item in esi): UIMenuItem's vtable, its text (+0x10, edi) and menu (+4, ecx), the menu's flag
-// from its vtable +0xa4 at +0x14, +0x15 and its hidden flag (+0x16) cleared, its four neighbours (+8 .. +0xe)
-// -1; its text told (vtable +0x40, 1) when there is one, then its colour updated (+0x94), and whether it owns its
-// text (+0x17) set. Returns the item
-uint32_t UIMenuItem_Ctor(uint32_t item, uint32_t text, uint32_t menu, uint8_t owns) {
-    at<uint32_t>(item, 0) = kMenuItemVtable;
-    at<uint32_t>(item, 0x10) = text;
-    at<uint32_t>(item, 4) = menu;
-    const uint32_t flag = VCallEax(menu, 0xA4, at<uint32_t>(menu, 0));
-    at<uint8_t>(item, 0x14) = uint8_t(flag);
-    at<uint8_t>(item, 0x15) = 0;
-    at<uint8_t>(item, 0x16) = 0;
-    for (uint32_t d = 0; d < 4; d++) at<int16_t>(item, 8 + d * 2) = -1;
-    if (text) VCallEax(text, 0x40, 0xFFFFFFFFu, {1});
-    VCallEax(item, 0x94, at<uint32_t>(item, 0));
-    at<uint8_t>(item, 0x17) = owns;
-    return item;
-}
-
 // a button added to the dialog manager's (eax) current dialog (+4: the first, or the second when +0xc is set): the
 // next button (the dialog's items at +4, the count so far +0x34) given its text (vtable +0x30) and shown (+0x20, 0),
 // its callback stored (+0x38, 4 bytes a button), the count raised. eax the show's
@@ -2389,11 +2362,6 @@ DECOMP_FUNC(00013690) {
 
 DECOMP_FUNC(000122E0) {
     ctx.eax = decomp::UIDialog_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
-
-DECOMP_FUNC(00011E70) {
-    ctx.eax = decomp::UIMenuItem_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
     ctx.esp += 4 + 4;
 }
 
@@ -2537,13 +2505,6 @@ DECOMP_FUNC(0030EB40) {
 DECOMP_FUNC(0030F020) {
     ctx.eax = decomp::UIMenu_SetSelection(ctx.ecx, int32_t(decomp::Arg(ctx, 0)), ctx.eax);
     ctx.esp += 4 + 8;
-}
-
-// the item in esi, its text in edi, its menu in ecx, whether it owns the text on the stack (ret 4)
-DECOMP_FUNC(00011BA0) {
-    ctx.eax = decomp::UIMenuItem_Ctor(ctx.esi, ctx.edi, ctx.ecx, uint8_t(decomp::Arg(ctx, 0)));
-    ctx.ecx = (ctx.ecx & ~0xFFu) | (decomp::Arg(ctx, 0) & 0xFF);
-    ctx.esp += 4 + 4;
 }
 
 // the manager in eax, the text and the callback on the stack (ret 8)

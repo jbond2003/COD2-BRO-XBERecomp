@@ -2124,49 +2124,6 @@ uint32_t StreamMem_CountUsed(X86Context& c, uint32_t mem, uint32_t bits) {
     return used;
 }
 
-// Stream_ReadInt and Stream_ReadUInt: four bytes read from the stream (its read at vtable +4) into the game's own
-// stack slot (slot: the caller's ecx pushed there first, so a short read leaves that), byte-swapped when 0x902269 is
-// set. ecx the value and edx as the read and the swap leave them
-uint32_t Stream_ReadInt(X86Context& c, uint32_t stream) {
-    const uint32_t entry = c.esp;
-    const uint32_t slot = entry - 4;
-    at<uint32_t>(slot, 0) = c.ecx;
-    c.esp = slot;
-    CallScratch(at<uint32_t>(at<uint32_t>(stream, 0), 4), {{&X86Context::ecx, stream}}, {slot, 4});
-    c.esp = entry;
-    if (title_global<uint8_t>(kSwapBytes)) {
-        const uint32_t v = at<uint32_t>(slot, 0);
-        c.edx = (c.edx & ~0xFFu) | ((v >> 16) & 0xFF);
-        at<uint32_t>(slot, 0) = __builtin_bswap32(v);
-    }
-    c.ecx = at<uint32_t>(slot, 0);
-    return c.ecx;
-}
-
-// Stream_ReadFloat: as Stream_ReadInt, the four bytes then loaded onto the x87 stack (fld). ecx the bits and edx as
-// the read and the swap leave them; returns eax as the game leaves it (the read's, its low byte the swap flag or,
-// swapped, the value's second byte)
-uint32_t Stream_ReadFloat(X86Context& c, uint32_t stream) {
-    const uint32_t entry = c.esp;
-    const uint32_t slot = entry - 4;
-    at<uint32_t>(slot, 0) = c.ecx;
-    c.esp = slot;
-    const uint32_t vt = at<uint32_t>(stream, 0);
-    uint32_t eax = CallScratch(at<uint32_t>(vt, 4), {{&X86Context::eax, vt}, {&X86Context::ecx, stream}}, {slot, 4});
-    c.esp = entry;
-    if (title_global<uint8_t>(kSwapBytes)) {
-        const uint32_t v = at<uint32_t>(slot, 0);
-        c.edx = (c.edx & ~0xFFu) | ((v >> 16) & 0xFF);
-        eax = (eax & ~0xFFu) | ((v >> 8) & 0xFF);
-        at<uint32_t>(slot, 0) = __builtin_bswap32(v);
-    } else {
-        eax &= ~0xFFu;
-    }
-    c.ecx = at<uint32_t>(slot, 0);
-    x87_push(c, double(std::bit_cast<float>(c.ecx)));
-    return eax;
-}
-
 // Stream_ReadString (buf, len, max): a length read as Stream_ReadInt into the game's own slot (e - 4, the caller's
 // ecx first) and stored at *len, then that many bytes read one at a time (into the game's argument slot for len,
 // e + 8), the first max kept in buf; buf ended with a 0 when there is room. `e` the stack pointer at entry. Returns
@@ -2624,49 +2581,6 @@ constexpr uint32_t kMemContextActivate = 0x0028BC50; // (ecx context; zone recor
 constexpr uint32_t kHeapSetCurrent = 0x00042CA0;
 constexpr uint32_t kHeapMallocTagged = 0x00042C50;  // (tag, size) from the current heap
 
-// Pack_RelocateChain: a chain of words to relocate, from p (in eax) on: each packed word (bits in ebx) says what to
-// add to its own address to make it a pointer, and how far on the next word is (0 ends the chain). The game's two
-// words of locals are its frame's, below the return address
-void Pack_RelocateChain(X86Context& c, uint32_t p, uint32_t bits) {
-    const uint32_t esp0 = c.esp;
-    const uint32_t offset = esp0 - 8, next = esp0 - 4;
-    c.esp = esp0 - 16;  // sub esp, 8; push esi; push edi
-    kernel::W32(esp0 - 12, c.esi);
-    kernel::W32(esp0 - 16, c.edi);
-    const uint32_t esi = c.esi, edi = c.edi;
-    c.edi = 0;
-    do {
-        c.esi = p;
-        kernel::W32(offset, 0);
-        kernel::W32(next, 0);
-        c.edx = at<uint32_t>(p, 0);
-        CallScratch(kDecodeRelocWord, {}, {c.edx, bits, offset, next});
-        at<uint32_t>(p, 0) = kernel::R32(offset) + p;
-        c.eax = kernel::R32(next);
-        p += c.eax;
-    } while (c.eax != 0);
-    c.esp = esp0;
-    c.esi = esi, c.edi = edi;
-}
-
-// Pack_RelocateTable: a pack's relocation table (count +0, the table +4) moved by base: its address relocated, then
-// each chain after the first word (the bits of the packed words) relocated from base on
-void Pack_RelocateTable(X86Context& c, uint32_t table, uint32_t base) {
-    c.ecx = at<uint32_t>(table, 4) + base;
-    at<uint32_t>(table, 4) = c.ecx;
-    const uint32_t bits = at<uint32_t>(c.ecx, 0);
-    c.eax = at<uint32_t>(table, 0);
-    const uint32_t esp0 = c.esp;
-    c.esp = esp0 - 16;  // the game's four pushes, so each chain's locals sit where the game's do
-    for (uint32_t i = 1; i < c.eax; i++) {
-        c.ecx = at<uint32_t>(table, 4);
-        const uint32_t chain = at<uint32_t>(c.ecx, i * 4) + base;
-        CallScratch(kRelocateChain, {{&X86Context::eax, chain}, {&X86Context::ebx, bits}}, {});
-        c.eax = at<uint32_t>(table, 0);
-    }
-    c.esp = esp0;
-}
-
 // MemContext_Push: an id pushed on a memory context's stack (+0x378, count +0x374, 0x80 at most) after a -1 mark;
 // an id not already on the stack, when the context has zones (+0x18), makes the id's zone record current instead
 // (0x0028e550 finds it, 0x0028bc50 activates it); returns what the game leaves in eax
@@ -2708,18 +2622,6 @@ uint32_t MemContext_Push(X86Context& c, uint32_t mc, uint32_t id) {
 }
 }  // namespace
 }  // namespace
-
-// the chain in eax, the bits in ebx
-DECOMP_FUNC(00055AB0) {
-    decomp::Pack_RelocateChain(ctx, ctx.eax, ctx.ebx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the table in ecx, the base on the stack (removed by the function)
-DECOMP_FUNC(00055B00) {
-    decomp::Pack_RelocateTable(ctx, ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 8;
-}
 
 // the memory context in esi, the id in edi
 DECOMP_FUNC(0028F6C0) {
@@ -2813,35 +2715,11 @@ DECOMP_FUNC(0028D480) {
     decomp::ReturnCdecl(ctx);
 }
 
-// Stream_ReadInt: the stream in ecx
-DECOMP_FUNC(000557C0) {
-    ctx.eax = decomp::Stream_ReadInt(ctx, ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// Stream_ReadFloat: the stream in ecx; the float on the x87 stack
-DECOMP_FUNC(00055840) {
-    ctx.eax = decomp::Stream_ReadFloat(ctx, ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// Stream_ReadString: the stream in ecx; buf, len and max on the stack (removed by the function)
-DECOMP_FUNC(00055880) {
-    ctx.eax = decomp::Stream_ReadString(ctx, ctx.ecx, ctx.esp);
-    ctx.esp += 4 + 12;
-}
-
 // MemStream_Read: the stream in ecx; buf and n on the stack (removed by the function)
 DECOMP_FUNC(00055590) {
     using decomp::Arg;
     ctx.eax = decomp::MemStream_Read(ctx, ctx.ecx, Arg(ctx, 0), Arg(ctx, 1), ctx.esp);
     ctx.esp += 4 + 8;
-}
-
-// Stream_ReadUInt: the same code; the stream in ecx
-DECOMP_FUNC(00055800) {
-    ctx.eax = decomp::Stream_ReadInt(ctx, ctx.ecx);
-    decomp::ReturnCdecl(ctx);
 }
 
 // the zone record in esi

@@ -122,35 +122,7 @@ namespace {
 constexpr uint32_t kSetRef = 0x0011D5D0;    // a script reference set to the argument (ecx the slot; ret 4)
 }  // namespace
 
-// clears the script state (esi): its counts and the 0x400 script references from +0x558; this in eax
-uint32_t AnimScriptState_Clear(uint32_t self) {
-    at<uint32_t>(self, 0x80) = 0;
-    at<uint32_t>(self, 0x9C) = 0;
-    at<uint32_t>(self, 0xB8) = 0;
-    at<uint32_t>(self, 0x488) = 0;
-    at<uint32_t>(self, 0x4E0) = 0;
-    at<uint32_t>(self, 0x4E4) = 0;
-    at<uint32_t>(self, 0x524) = 0;
-    for (uint32_t i = 0; i < 0x400; i++)
-        CallRegs(kSetRef, {{&X86Context::ecx, self + 0x558 + i * 4}, {&X86Context::ebx, self + 0x558 + i * 4},
-                           {&X86Context::ebp, 0x400 - i}, {&X86Context::edi, 0}},
-                 {0});
-    at<uint32_t>(self, 0x21F0) = 0;
-    at<uint32_t>(self, 0x220C) = 0;
-    at<uint32_t>(self, 0x2228) = 0;
-    at<uint32_t>(self, 0x25F8) = 0;
-    at<uint32_t>(self, 0x2650) = 0;
-    at<uint32_t>(self, 0x2654) = 0;
-    at<uint32_t>(self, 0x2694) = 0;
-    return self;
-}
 }  // namespace
-
-// this in esi; this in eax
-DECOMP_FUNC(0001D1B0) {
-    ctx.eax = decomp::AnimScriptState_Clear(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from cg_com_small3.cpp ----
 // Small client game, view, rumble, cvar, string and common helpers, decompiled from drafts of tools/decomp/draft.py and checked against the original with made-up cases
@@ -799,15 +771,6 @@ uint32_t ClearBinding(uint32_t key) {
 }
 }  // namespace
 
-// a model's client skeleton (+0x20) made when it has none: (bone count +0x2f) * 64 + 0x30 bytes of hunk (0x42c20,
-// tagged for cl_cgame.cpp line 0x236) given to the object (0x240c00); eax the skeleton or the call's result
-uint32_t CL_DObjCreateSkeleton(uint32_t obj) {
-    if (at<uint32_t>(obj, 0x20) != 0) return at<uint32_t>(obj, 0x20);
-    const uint32_t size = (uint32_t(at<uint8_t>(obj, 0x2F)) << 6) + 0x30;
-    const uint32_t mem = Call(0x00042C20, {size, 0x0083534C, 0x00835354, 0x236});
-    return Call(0x00240C00, {obj, mem});
-}
-
 // a button's display name (eax): "t:" names copied without the prefix into `out` (ecx, "%s") and `out` returned;
 // otherwise the name's entry in the 19 button names (0x8d5a98: name, value) or 0
 uint32_t Key_TranslateButtonName(uint32_t name, uint32_t out) {
@@ -912,22 +875,6 @@ uint32_t SCR_UpdateLoadingSubtitle(uint32_t slot) {
     if (!(title_global<float>(0x0092708C) > title_global<float>(0x00926E24))) return screen;
     kernel::W32(slot, 0x00926E30);
     return CallEax(0x0032F650, 0, {0x00926E30});
-}
-
-// the bone matrix of the bone `name` (esi) of `obj` (edi): its index (0x23aea0), 0 when not found; the object's
-// skeleton made when it has none (as CL_DObjCreateSkeleton, line 0x21c); the matrix at skeleton + 0x30 + (the
-// object's bone base +0x60 + index) * 64, or index * 64 with no skeleton
-uint32_t CL_DObjGetBoneMatrix(uint32_t obj, uint32_t name) {
-    const uint32_t index = CallRegs(0x0023AEA0, {{&X86Context::eax, obj}, {&X86Context::esi, name}, {&X86Context::edi, obj}}, {});
-    if (int32_t(index) < 0) return 0;
-    if (at<uint32_t>(obj, 0x20) == 0) {
-        const uint32_t size = (uint32_t(at<uint8_t>(obj, 0x2F)) << 6) + 0x30;
-        const uint32_t mem = Call(0x00042C20, {size, 0x0083534C, 0x00835354, 0x21C});
-        Call(0x00240C00, {obj, mem});
-    }
-    const uint32_t skel = at<uint32_t>(obj, 0x20);
-    if (skel == 0) return index << 6;
-    return (uint32_t(at<uint8_t>(obj, 0x60)) << 6) + skel + 0x30 + (index << 6);
 }
 
 // every key's down state (0x934258, 8 bytes a key) cleared and the down count (0x92eff0) counted back to 0; a held key
@@ -1168,12 +1115,6 @@ void CL_JoystickMove(uint32_t cmd) {
 }
 }  // namespace
 
-// cdecl: (unused, the object)
-DECOMP_FUNC(0027F8E0) {
-    ctx.eax = decomp::CL_DObjCreateSkeleton(decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
-
 // the name in eax, the output in ecx
 DECOMP_FUNC(00292EE0) {
     ctx.eax = decomp::Key_TranslateButtonName(ctx.eax, ctx.ecx);
@@ -1216,12 +1157,6 @@ DECOMP_FUNC(00331030) {
 // cdecl: the milliseconds
 DECOMP_FUNC(00331F70) {
     ctx.eax = decomp::SCR_UpdateLoadingSubtitle(ctx.esp + 4);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the bone name in eax, the object in edi
-DECOMP_FUNC(0027FA50) {
-    ctx.eax = decomp::CL_DObjGetBoneMatrix(ctx.edi, ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -2133,32 +2068,6 @@ uint32_t IN_PadUpdate() {
     return eax;
 }
 
-// IN_SetRumbleMotor (stdcall: pad, motor, level): a motor's target speed (level times [0x0083eeec]; motor 1 the
-// first word pair, any other the second) set; when the port's feedback is not pending, its current speeds are read
-// back and, when this motor's differs from its target, the feedback is sent with both targets
-uint32_t IN_SetRumbleMotor(uint32_t pad, uint32_t motor, float level) {
-    const uint32_t slot = kRumble + ((motor != 1 ? 1u : 0u) + pad * 2) * 4;
-    x87_push(*t_ctx, X87(double(level) * double(g(0x0083EEEC))));
-    uint32_t eax = Call(0x001F0BF4, {});  // _ftol
-    at<uint16_t>(slot, 2) = uint16_t(eax);
-    const uint32_t fb = kFeedback + pad * 0x46;
-    if (at<uint32_t>(fb, 0) != 0) return eax;
-    const uint16_t cur0 = at<uint16_t>(fb, 0x42), cur1 = at<uint16_t>(fb, 0x44);
-    at<uint16_t>(kRumble, pad * 8) = cur0;
-    at<uint16_t>(kRumble, pad * 8 + 4) = cur1;
-    const uint16_t now = at<uint16_t>(slot, 0);
-    eax = (eax & 0xFFFF0000u) | now;
-    if (now == at<uint16_t>(slot, 2)) return eax;
-    ClearFeedback(fb);
-    const uint16_t t0 = at<uint16_t>(kRumble, pad * 8 + 2), t1 = at<uint16_t>(kRumble, pad * 8 + 6);
-    eax = t1;
-    const uint32_t h = at<uint32_t>(kPads, pad * 0x58 + 0x4C);
-    at<uint16_t>(fb, 0x42) = t0;
-    at<uint16_t>(fb, 0x44) = t1;
-    if (h != 0) eax = Call(kXInputSetState, {h, fb});
-    return eax;
-}
-
 // IN_PadStopAllRumble: every port's feedback not pending is cleared and sent (stopping its motors)
 uint32_t IN_PadStopAllRumble(uint32_t eax) {
     for (uint32_t i = 0; i < 4; i++) {
@@ -2248,12 +2157,6 @@ DECOMP_FUNC(00056720) {
 DECOMP_FUNC(000569C0) {
     ctx.eax = decomp::IN_PadGetStick(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3));
     ctx.esp += 4 + 0x10;
-}
-
-// stdcall (pad, motor, level)
-DECOMP_FUNC(00056A30) {
-    ctx.eax = decomp::IN_SetRumbleMotor(Arg(ctx, 0), Arg(ctx, 1), ArgF(ctx, 2));
-    ctx.esp += 4 + 0xC;
 }
 
 DECOMP_FUNC(00056AE0) {
@@ -2430,53 +2333,10 @@ DECOMP_FUNC(002CD690) {
 namespace decomp {
 namespace {
 
-// a call into recompiled code from the game's esp: every register as the game has it and left as the callee leaves it
-uint32_t Raw_cl_rumble(uint32_t fn) {
-    X86Context& c = *t_ctx;
-    const uint32_t esp = c.esp;
-    c.esp -= 4;
-    kernel::W32(c.esp, 0xFFFFFFF0u);  // calls return through the host stack
-    {
-        X86GuestFp guest_fp(c);
-        x86_icall(c, kernel::g_base, fn);
-    }
-    c.esp = esp;
-    return c.eax;
-}
-
 constexpr uint32_t kRand = 0x001EFCC0;  // the C library's rand
 }  // namespace
 
-// PadRumble_Construct (ecx the state): motors at +0xc, 0x10 bytes each. Returns the state
-void PadRumble_Construct(X86Context& c) {
-    const uint32_t esp0 = c.esp, ebp0 = c.ebp, esi0 = c.esi, edi0 = c.edi;
-    c.ebp = c.ecx;
-    c.esi = c.ebp + 0xC;
-    c.esp = esp0 - 0xC;
-    for (c.edi = 2; c.edi != 0; c.edi--) {
-        Raw_cl_rumble(kRand);
-        c.eax &= 0x80003FFFu;
-        if (int32_t(c.eax) < 0) {
-            c.eax = ((c.eax - 1) | 0xFFFFC000u) + 1;  // the sign kept, as the remainder of a signed division
-        }
-        c.xmm[0].f[0] = float(int32_t(c.eax));
-        kernel::G<float>(c.esi) = c.xmm[0].f[0];
-        c.xmm[0].u[0] = Bits(g(0x0083EB20));  // movss from memory: the upper lanes cleared
-        c.xmm[0].u[1] = c.xmm[0].u[2] = c.xmm[0].u[3] = 0;
-        kernel::G<float>(c.esi + 8) = c.xmm[0].f[0];
-        c.xmm[0].u[0] = c.xmm[0].u[1] = c.xmm[0].u[2] = c.xmm[0].u[3] = 0;
-        kernel::W32(c.esi + 4, 3);
-        kernel::G<float>(c.esi + 0xC) = c.xmm[0].f[0];
-        c.esi += 0x10;
-    }
-    c.eax = c.ebp;
-    c.ebp = ebp0, c.esi = esi0, c.edi = edi0;
-    c.esp = esp0 + 4;
-}
 }  // namespace
-
-// ecx the state
-DECOMP_FUNC(0001ECC0) { decomp::PadRumble_Construct(ctx); }
 
 // ---- from cl_scr.cpp ----
 // The client's pause, loading screen and server command helpers, decompiled: pausing for the pause menu and dialogs,

@@ -117,40 +117,6 @@ void CG_SetLightingOrigin(uint32_t cent, uint32_t re) {
     }
 }
 
-// Q3's CG_AdjustPositionForMover: in moved to out by what the mover (an entity handle; a mover, type 4, or script
-// mover, type 7) moved from from_time to to_time, and what it turned to delta_angles (when given; else zero); out is
-// in when the handle is no such entity
-void CG_AdjustPositionForMover(uint32_t out, uint32_t in, uint32_t mover, int32_t from_time, int32_t to_time,
-                               uint32_t delta_angles) {
-    if (delta_angles != 0) {
-        at<float>(delta_angles, 8) = 0.0f;
-        at<float>(delta_angles, 4) = 0.0f;
-        at<float>(delta_angles, 0) = 0.0f;
-    }
-    const uint32_t index = mover & 0xFFF;
-    uint32_t cent = 0;
-    if (index < 0x540 && (mover >> 12) == title_global<uint32_t>(kEntities + 4 + index * 8))
-        cent = title_global<uint32_t>(kEntities + index * 8);
-    if (cent == 0 || (at<uint8_t>(cent, 0) != 4 && at<uint8_t>(cent, 0) != 7)) {
-        CopyVec3(out, in);
-        return;
-    }
-    GuestArray<float, 16> v({});  // origin then, angles then, origin now, angles now: 4 floats each
-    EvaluateTrajectory(from_time, cent + 0x14, v.addr());
-    EvaluateTrajectory(from_time, cent + 0x38, v.addr() + 0x10);
-    EvaluateTrajectory(to_time, cent + 0x14, v.addr() + 0x20);
-    EvaluateTrajectory(to_time, cent + 0x38, v.addr() + 0x30);
-    float moved[3], turned[3];
-    for (uint32_t i = 0; i < 3; i++) {
-        moved[i] = at<float>(v.addr(), 0x20 + i * 4) - at<float>(v.addr(), i * 4);
-        turned[i] = at<float>(v.addr(), 0x30 + i * 4) - at<float>(v.addr(), 0x10 + i * 4);
-    }
-    for (uint32_t i = 0; i < 3; i++) at<float>(out, i * 4) = at<float>(in, i * 4) + moved[i];
-    if (delta_angles != 0) {
-        for (uint32_t i = 0; i < 3; i++) at<float>(delta_angles, i * 4) = turned[i];
-    }
-}
-
 // Q3's CG_CalcEntityLerpPositions: the origin (+0x60) from the position trajectory (+0x14; type 1: the interpolated
 // origin +0x140), moved with its mover from the snapshot's time to now (not for the player); the angles (+0x70) from
 // the angle trajectory (+0x38; type 1: between the previous +0x44 and next +0x50 angles by cg.frameInterpolation,
@@ -596,33 +562,6 @@ void CG_CheckPlayerstateEvents(uint32_t flags, uint32_t old_flags, uint32_t ops,
     } while (i != at<uint32_t>(ps, 0));
 }
 
-// a tracer local entity (le): a streak from its trajectory's position (+0x10) now along its direction (+0x28),
-// length 0x0083ed04 and width 0x00830f60 for kind 0x20 (+0xa), else the cvars 0x0094ca78 and 0x0094bb78 (nothing
-// when either is below 0x0083f02c)
-void CG_AddTracerLocalEntity(uint32_t le) {
-    float length, width;
-    if (at<uint16_t>(le, 0x0A) == 0x20) {
-        length = g(0x0083ED04);
-        width = g(0x00830F60);
-    } else {
-        length = g(0x0094CA78);
-        width = g(0x0094BB78);
-        const float least = g(0x0083F02C);
-        if (least > length || least > width) return;
-    }
-    GuestArray<float, 12> v({});  // start +0, direction +0x10, end +0x20
-    EvaluateTrajectory(title_global<int32_t>(kTime), le + 0x10, v.addr());
-    CallRegs(0x002975C0, {{&X86Context::esi, le + 0x28}, {&X86Context::edi, v.addr() + 0x10}}, {});  // VectorNormalize2
-    for (uint32_t i = 0; i < 3; i++) {
-        const float d = at<float>(v.addr(), 0x10 + i * 4) * length;
-        at<float>(v.addr(), 0x20 + i * 4) = d + at<float>(v.addr(), i * 4);
-    }
-    // CG_Tracer(edx start, ecx end, width)
-    CallRegs(0x0027D850,
-             {{&X86Context::eax, Bits(width)}, {&X86Context::ecx, v.addr() + 0x20}, {&X86Context::edx, v.addr()}},
-             {Bits(width)});
-}
-
 // Q3's CG_AddLocalEntities: each active local entity (the list at 0x0095f748) that has ended (+0xc) goes back on the
 // free list (0x0094c9d8); the others are added by kind (+8): 0 a model (refEntity +0x3c), 1 culled by distance, 2 a
 // tracer
@@ -654,23 +593,6 @@ void CG_AddLocalEntities() {
 }
 void CG_BuildSolidList();
 void CG_ExecuteNewServerCommands(int32_t latest);
-void CG_DObjEnsureSkeleton(uint32_t obj);
-
-// the tag's matrix of a DObj drawn in the view model's space: the tag's bone matrix times the gun's axis and origin
-// (0x972fe4.., origin 0x972fd8) into out; 0 when the DObj has no such tag
-uint32_t CG_DObjGetTagMatrix(uint32_t tag, uint32_t obj, uint32_t out) {
-    const int32_t bone = int32_t(CallRegs(0x0023AEA0, {{&X86Context::eax, obj}, {&X86Context::esi, tag}}, {}));
-    if (bone < 0) return 0;
-    CG_DObjEnsureSkeleton(obj);
-    uint32_t bones = at<uint32_t>(obj, 0x20);
-    if (bones != 0) bones = uint32_t(at<uint8_t>(obj, 0x60)) * 64 + bones + 0x30;
-    GuestArray<float, 12> axis({});
-    for (uint32_t i = 0; i < 9; i++) at<float>(axis.addr(), i * 4) = g(0x00972FE4 + i * 4);
-    for (uint32_t i = 0; i < 3; i++) at<float>(axis.addr(), 0x24 + i * 4) = g(0x00972FD8 + i * 4);
-    CallRegs(0x00295060, {{&X86Context::eax, axis.addr()}, {&X86Context::ecx, uint32_t(bone) * 64 + bones},
-                          {&X86Context::edx, out}}, {});
-    return 1;
-}
 namespace {
 
 // the game's stack depth for the life of the scope (its pushes, or a call's return address), so that the calls made
@@ -1313,14 +1235,6 @@ DECOMP_FUNC(0027BC90) {
     decomp::ReturnCdecl(ctx);
 }
 
-// out in esi; in, the mover, the two times and the angles' change on the stack
-DECOMP_FUNC(0027FAC0) {
-    using decomp::Arg;
-    decomp::CG_AdjustPositionForMover(ctx.esi, Arg(ctx, 0), Arg(ctx, 1), int32_t(Arg(ctx, 2)), int32_t(Arg(ctx, 3)),
-                                      Arg(ctx, 4));
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(002821E0) {
     decomp::CG_CalcEntityLerpPositions(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
@@ -1397,12 +1311,6 @@ DECOMP_FUNC(0028A440) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the local entity in eax
-DECOMP_FUNC(0027EF60) {
-    decomp::CG_AddTracerLocalEntity(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(00282040) {
     decomp::CG_AddLocalEntities();
     decomp::ReturnCdecl(ctx);
@@ -1417,12 +1325,6 @@ DECOMP_FUNC(00284D00) {
 // the cent in esi
 DECOMP_FUNC(00288510) {
     decomp::CG_UpdateFlashSound(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the tag in eax, the DObj in edi, out on the stack; the answer in eax
-DECOMP_FUNC(0027F920) {
-    ctx.eax = decomp::CG_DObjGetTagMatrix(ctx.eax, ctx.edi, decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
 

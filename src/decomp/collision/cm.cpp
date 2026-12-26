@@ -85,13 +85,6 @@ uint32_t DeleteIf(uint32_t self, uint32_t flags) {
 }
 }  // namespace
 
-// the weights' deleting destructor: frees the weights (+8); this in eax
-uint32_t AnimWeights_DeletingDtor(uint32_t self, uint32_t flags) {
-    at<uint32_t>(self, 0) = 0x00832758;
-    CallRegs(kFreeAligned, {{&X86Context::esi, self}}, {at<uint32_t>(self, 8)});
-    return DeleteIf(self, flags);
-}
-
 // the entry (0x50 bytes) of the table (ecx: count, entries) whose +0x48 is key (edi), or 0
 uint32_t AnimScript_FindEntry(uint32_t table, uint32_t key) {
     const uint32_t count = at<uint32_t>(table, 0);
@@ -101,51 +94,11 @@ uint32_t AnimScript_FindEntry(uint32_t table, uint32_t key) {
     return 0;
 }
 
-// the script object (esi): four empty short strings, two empty lists (0x00021a00 and 0x00021ee0, each its own
-// sentinel) and the rest cleared, then 0x002c5ac0; this in eax
-uint32_t AnimScriptObject_Construct(uint32_t self) {
-    for (uint32_t s = 0; s < 4; s++) {
-        at<uint32_t>(self, 0x1C + s * 0x1C) = 0x0F;
-        at<uint32_t>(self, 0x18 + s * 0x1C) = 0;
-        at<uint8_t>(self, 0x08 + s * 0x1C) = 0;
-    }
-    uint32_t list = CallRegs(0x00021A00, {{&X86Context::esi, self}, {&X86Context::ebx, 0}}, {});
-    at<uint32_t>(self, 0x7C) = list;
-    at<uint8_t>(list, 0x65) = 1;
-    at<uint32_t>(at<uint32_t>(self, 0x7C), 4) = at<uint32_t>(self, 0x7C);
-    at<uint32_t>(at<uint32_t>(self, 0x7C), 0) = at<uint32_t>(self, 0x7C);
-    at<uint32_t>(at<uint32_t>(self, 0x7C), 8) = at<uint32_t>(self, 0x7C);
-    at<uint32_t>(self, 0x80) = 0;
-    at<uint32_t>(self, 0x8C) = 0;
-    at<uint32_t>(self, 0x90) = 0;
-    at<uint32_t>(self, 0x94) = 0;
-    list = CallRegs(0x00021EE0, {{&X86Context::esi, self}, {&X86Context::ebx, 0}}, {});
-    at<uint32_t>(self, 0x9C) = list;
-    at<uint8_t>(list, 0x2D) = 1;
-    at<uint32_t>(at<uint32_t>(self, 0x9C), 4) = at<uint32_t>(self, 0x9C);
-    at<uint32_t>(at<uint32_t>(self, 0x9C), 0) = at<uint32_t>(self, 0x9C);
-    at<uint32_t>(at<uint32_t>(self, 0x9C), 8) = at<uint32_t>(self, 0x9C);
-    at<uint32_t>(self, 0xA0) = 0;
-    CallRegs(0x002C5AC0, {{&X86Context::ebx, self}, {&X86Context::esi, self}}, {0});
-    return self;
-}
 }  // namespace
-
-// this in ecx, the flags popped by the callee
-DECOMP_FUNC(0001CE00) {
-    ctx.eax = decomp::AnimWeights_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 8;
-}
 
 // the table in ecx, the key in edi; the entry in eax
 DECOMP_FUNC(0001CFC0) {
     ctx.eax = decomp::AnimScript_FindEntry(ctx.ecx, ctx.edi);
-    decomp::ReturnCdecl(ctx);
-}
-
-// this in esi; this in eax
-DECOMP_FUNC(0001D930) {
-    ctx.eax = decomp::AnimScriptObject_Construct(ctx.esi);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -1004,53 +957,6 @@ uint32_t CM_SphereBlocksSight(uint32_t origin, uint32_t start, uint32_t work, fl
     return double(at<float>(work, 0x120)) > sum ? 0 : 1;
 }
 
-// the next node of a tree's box walk (Q3 style bounding box tree, stack of triples {node, count, axis} at 0x0090a020,
-// depth 0x0090a620): triples popped until one whose node's split plane (rows at tree +0x34, indexed by tree +0x3c
-// flags & 0x3f, component axis) the box straddles; the node's remaining siblings (counts from the byte pairs at tree
-// +0x4c) and the side the box reaches pushed back with the next axis; returns the node, 0xffff when the stack runs
-// empty, in ax over what eax held (the game's register garbage, passed in and out)
-uint32_t CM_BoxTreeStack_Next(uint32_t tree, uint32_t mins, uint32_t maxs, uint32_t eax, uint32_t ebx, uint32_t ebp) {
-    uint16_t si = title_global<uint16_t>(0x0090A620);
-    auto slot = [](uint16_t i) -> uint16_t& { return title_global<uint16_t>(0x0090A020 + uint32_t(i) * 2); };
-    while (si) {
-        si--;
-        const uint16_t axis = slot(si);
-        si--;
-        const uint16_t count = slot(si);
-        si--;
-        const uint16_t node = slot(si);
-        const uint32_t pairs = at<uint32_t>(tree, 0x4C);
-        const uint16_t before = at<uint8_t>(pairs, node * 2u);
-        const uint16_t after = at<uint8_t>(pairs, node * 2u + 1);
-        const uint32_t plane =
-            at<uint32_t>(tree, 0x34) + ((at<uint32_t>(at<uint32_t>(tree, 0x3C), node * 4u) & 0x3F) << 4);
-        const uint16_t rest = uint16_t(count - before - after - 1);
-        const uint16_t next_axis = uint16_t((axis + 1) % 3);
-        if (rest) {
-            slot(si++) = uint16_t(after + before + node + 1);
-            slot(si++) = rest;
-            slot(si++) = next_axis;
-        }
-        if (at<float>(plane, axis * 4u) > at<float>(mins, axis * 4u) && before) {
-            slot(si++) = uint16_t(node + 1);
-            slot(si++) = before;
-            slot(si++) = next_axis;
-        }
-        eax = axis;
-        if (at<float>(maxs, axis * 4u) > at<float>(plane, axis * 4u)) {
-            title_global<uint16_t>(0x0090A620) = si;
-            if (after) {
-                const uint32_t first = ((ebx & 0xFFFF0000u) | before) + ((ebp & 0xFFFF0000u) | node) + 1;
-                eax = CallEax(kBoxTreeStackPush, first, {first, after, next_axis});
-                eax = (first & 0xFFFF0000u) | (eax & 0xFFFFu);
-            }
-            return (eax & 0xFFFF0000u) | node;
-        }
-    }
-    title_global<uint16_t>(0x0090A620) = si;
-    return eax | 0xFFFFu;
-}
-
 // the vertical cylinder version: radius the trace's (+0x164) plus the extra, half height +0x168 - radius + height; a
 // start inside the circle blocks (0) when also within the half height of the origin, else not (1); outside, the 2D
 // quadratic as CM_SphereBlocksSight (the difference normalized with its z cleared, in the game's frame), and a hit
@@ -1151,40 +1057,6 @@ void CM_DetachPointOwners(uint32_t object) {
         const uint32_t origin = at<uint32_t>(point, 0x124) + 0x70;
         for (uint32_t k = 0; k < 4; k++) at<float>(origin, k * 4) = at<float>(origin, k * 4) + off[k];
     }
-}
-
-// the segment from start along delta against the listed brushes (0x008fcee0, count 0x008fcee4; CM_ClipSegmentToBrush,
-// 0x002cc0e0) and the front-facing listed triangles (0x008fd3f0, count 0x008fd3f4, records {a, c, b, plane}; the
-// plane . delta below 0; CM_RayHitsTriangle), the fraction (from 1) lowered by each hit; whether any hit (al, over
-// the delta's address); the end point in the game's frame, which the brush clip reads
-uint32_t CM_RayHitsListedObjects(uint32_t fraction, uint32_t start, uint32_t delta) {
-    KeepEsp keep;
-    const uint32_t base = ((t_ctx->esp - 4) & ~15u) - 0x30;
-    t_ctx->esp = base;
-    const uint32_t end = base + 0x20;
-    at<float>(fraction, 0) = g(0x0083EB20);
-    for (uint32_t k = 0; k < 4; k++) at<float>(end, k * 4) = at<float>(start, k * 4) + at<float>(delta, k * 4);
-    uint8_t hit = 0;
-    const uint32_t brushes = title_global<uint32_t>(0x008FCEE0);
-    const uint32_t brushes_end = brushes + title_global<uint32_t>(0x008FCEE4) * 4;
-    for (uint32_t b = brushes; b != brushes_end; b += 4) {
-        if (Call(kClipSegmentToBrush, {start, end, at<uint32_t>(b, 0), fraction}) & 0xFF) hit = 1;
-    }
-    const uint32_t tris = title_global<uint32_t>(0x008FD3F0);
-    const uint32_t tris_end = tris + (title_global<uint32_t>(0x008FD3F4) << 4);
-    for (uint32_t r = tris; r != tris_end; r += 16) {
-        const uint32_t plane = at<uint32_t>(r, 0x0C);
-        const float px = at<float>(delta, 0) * at<float>(plane, 0);
-        const float py = at<float>(delta, 4) * at<float>(plane, 4);
-        const float pz = at<float>(delta, 8) * at<float>(plane, 8);
-        const float pxy = px + py;
-        const float dot = pxy + pz;
-        if (!(0.0f > dot)) continue;
-        const uint32_t got = CallRegs(kRayHitsTriangle, {{&X86Context::eax, at<uint32_t>(r, 0)}, {&X86Context::ecx, at<uint32_t>(r, 4)}},
-                                      {start, delta, at<uint32_t>(r, 8), at<uint32_t>(fraction, 0), fraction});
-        hit = hit | uint8_t(got);
-    }
-    return (delta & ~0xFFu) | hit;
 }
 
 // Q3's CM_BoxLeafnums with a one-leaf cache (cache +0x120 center, its w +0x12c the radius, +0x130 the leaf, +0x140 the
@@ -5017,13 +4889,6 @@ DECOMP_FUNC(002D3F40) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the tree in ecx; the mins and maxs on the stack, which it pops
-DECOMP_FUNC(0001BF40) {
-    ctx.eax = decomp::CM_BoxTreeStack_Next(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.eax, ctx.ebx, ctx.ebp);
-    decomp::ReturnCdecl(ctx);
-    ctx.esp += 8;
-}
-
 // the trace work in edi; the origin, the height and the extra radius on the stack
 DECOMP_FUNC(002D4050) {
     ctx.eax = decomp::CM_VerticalCylinderBlocksSight(ctx.edi, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1), decomp::ArgF(ctx, 2));
@@ -5039,12 +4904,6 @@ DECOMP_FUNC(002C1AE0) {
 // the object in eax
 DECOMP_FUNC(0002AB10) {
     decomp::CM_DetachPointOwners(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the fraction out in edi; the start and the delta on the stack
-DECOMP_FUNC(00227160) {
-    ctx.eax = decomp::CM_RayHitsListedObjects(ctx.edi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -6076,15 +5935,6 @@ void Align4(uint32_t cursor, uint32_t& reg, uint32_t& low) {
     }
 }
 
-// the same, rounding up to 16
-void Align16Reg(uint32_t cursor, uint32_t& reg, uint32_t& low) {
-    while (at<uint8_t>(cursor, 0) & 0x0F) {
-        reg = at<uint32_t>(cursor, 0) + 1;
-        low = (low & ~0xFFu) | (reg & 0xFF);
-        at<uint32_t>(cursor, 0) = reg;
-    }
-}
-
 // the array at the cursor (aligned to 16) as a pointer from base into the field; the cursor moves past count entries of
 // 1 << shift bytes, the count read only once the pointer is written
 void Place(uint32_t cursor, uint32_t base, uint32_t field, uint32_t count, uint32_t shift) {
@@ -6148,76 +5998,6 @@ void Dcg_RelocateModel(uint32_t cursor, uint32_t model, uint32_t base, uint32_t&
     Align4(cursor, edx, ecx);
 }
 
-// Dcg_RelocateModels: the list's models (+0 count of 0x50 bytes at +4), each relocated, then the cursor aligned to
-// 4; the base's stack slot ends as the last model's offset past it, the registers as the game leaves them
-void Dcg_RelocateModels(uint32_t cursor, uint32_t list, uint32_t base, uint32_t base_slot, uint32_t& eax,
-                        uint32_t& ecx, uint32_t& edx) {
-    Align16Reg(cursor, ecx, eax);
-    eax = at<uint32_t>(cursor, 0) + base;
-    at<uint32_t>(list, 4) = eax;
-    eax = at<uint32_t>(list, 0);
-    ecx = (eax * 5) << 4;
-    edx = at<uint32_t>(cursor, 0) + ecx;
-    at<uint32_t>(cursor, 0) = edx;
-    eax = at<uint32_t>(list, 0);
-    if (eax != 0) {
-        uint32_t i = 0;
-        eax = 0;
-        do {
-            if (i != 0) eax = at<uint32_t>(base_slot, 0);
-            edx = at<uint32_t>(list, 4) + eax;
-            eax += 0x50;
-            at<uint32_t>(base_slot, 0) = eax;
-            i++;
-            Dcg_RelocateModel(cursor, edx, base, ecx, edx);
-            eax = cursor;
-        } while (i < at<uint32_t>(list, 0));
-    }
-    Align4(cursor, ecx, eax);
-}
-
-// CM_WorldTree_Fixup: the tree's meshes (+0x30 count of 0x50 bytes at +0x34, each fixed up), its brushes (+0x38
-// count of 0x40 bytes at +0x3c, each brush's planes), its node lists, then the cursor aligned to 4
-void CM_WorldTree_Fixup(uint32_t cursor, uint32_t tree, uint32_t base, uint32_t& eax, uint32_t& ecx,
-                        uint32_t& edx) {
-    Align16Reg(cursor, ecx, eax);
-    at<uint32_t>(tree, 0x34) = at<uint32_t>(cursor, 0) + base;
-    eax = at<uint32_t>(tree, 0x30);
-    ecx = (eax * 5) << 4;
-    at<uint32_t>(cursor, 0) = at<uint32_t>(cursor, 0) + ecx;
-    if (at<uint32_t>(tree, 0x30) != 0) {
-        uint32_t i = 0;
-        uint32_t offset = 0;
-        do {
-            const uint32_t mesh = at<uint32_t>(tree, 0x34) + offset;
-            i++;
-            offset += 0x50;
-            CM_WorldMesh_Fixup(cursor, mesh, base, ecx, edx);
-        } while (i < at<uint32_t>(tree, 0x30));
-        eax = cursor;
-    }
-    edx = base;
-    Align16Reg(cursor, ecx, eax);
-    at<uint32_t>(tree, 0x3C) = at<uint32_t>(cursor, 0) + base;
-    ecx = at<uint32_t>(tree, 0x38);
-    at<uint32_t>(cursor, 0) = at<uint32_t>(cursor, 0) + (ecx << 6);
-    ecx = 0;
-    if (at<uint32_t>(tree, 0x38) != 0) {
-        uint32_t offset = 0;
-        do {
-            const uint32_t brush = at<uint32_t>(tree, 0x3C) + offset;
-            ecx++;
-            offset += 0x40;
-            Align16(cursor);
-            at<uint32_t>(brush, 0x34) = at<uint32_t>(cursor, 0) + base;
-            at<uint32_t>(cursor, 0) = at<uint32_t>(cursor, 0) + (at<uint32_t>(brush, 0x30) << 4);
-        } while (ecx < at<uint32_t>(tree, 0x38));
-    }
-    eax = cursor;
-    ecx = tree;
-    edx = CM_WorldTreeNodes_Fixup(cursor, tree, base);
-    Align4(cursor, ecx, eax);
-}
 }  // namespace
 
 // the cursor in eax, the mesh in ecx, the base in edx
@@ -6236,18 +6016,6 @@ DECOMP_FUNC(0001CE30) {
 DECOMP_FUNC(0001CED0) {
     decomp::Dcg_RelocateModel(ctx.eax, ctx.edx, ctx.ebx, ctx.ecx, ctx.edx);
     decomp::ReturnCdecl(ctx);
-}
-
-// the cursor in esi, the list in edi, the base popped by the callee
-DECOMP_FUNC(0001CF50) {
-    decomp::Dcg_RelocateModels(ctx.esi, ctx.edi, decomp::Arg(ctx, 0), ctx.esp + 4, ctx.eax, ctx.ecx, ctx.edx);
-    ctx.esp += 8;
-}
-
-// the cursor in esi, the tree and the base popped by the callee
-DECOMP_FUNC(0001CFF0) {
-    decomp::CM_WorldTree_Fixup(ctx.esi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.eax, ctx.ecx, ctx.edx);
-    ctx.esp += 12;
 }
 
 // ---- from cm_sight.cpp ----

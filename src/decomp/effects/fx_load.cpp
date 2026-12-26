@@ -94,13 +94,6 @@ void FxSystem_SetParamFloat(uint32_t system, uint32_t index, uint32_t value) {
     ctx.ecx = table;
 }
 
-// a vertex format (ecx: its bits +0) given more bits, and its layout worked out again (0xa07f0)
-uint32_t FxVertexFormat_Add(uint32_t format, uint32_t bits) {
-    const uint32_t v = at<uint32_t>(format, 0) | bits;
-    at<uint32_t>(format, 0) = v;
-    return CallRegs(0x000A07F0, {{&X86Context::eax, bits}, {&X86Context::ecx, format}, {&X86Context::edx, v}}, {});
-}
-
 // an element list (ecx) emptied: data, capacity and count words, and +8; eax the list, ecx 0
 void FxElementList_Init(uint32_t list) {
     X86Context& ctx = *t_ctx;
@@ -110,13 +103,6 @@ void FxElementList_Init(uint32_t list) {
     at<uint32_t>(list, 8) = 0;
     ctx.eax = list;
     ctx.ecx = 0;
-}
-
-// a vertex format (ecx) with no bits, its layout worked out (0xa07f0); eax the format
-void FxVertexFormat_Init(uint32_t format) {
-    StackDepth push_esi(4);
-    at<uint32_t>(format, 0) = 0;
-    CallRegs(0x000A07F0, {{&X86Context::ecx, format}, {&X86Context::esi, format}}, {});
 }
 
 // the simple shader's name: the string `out` given the text at 0x7c6718 (0x11060); eax `out`
@@ -523,55 +509,6 @@ uint32_t FxConstVector_New(uint32_t v) {
     return p;
 }
 
-// `count` systems (0xd0 bytes each) from the allocator (0x8bb760, its table +4) with an alignment, each one's bounds
-// set up (0x97500); eax the block
-uint32_t FxSystems_New(uint32_t count, uint32_t align) {
-    StackDepth pushes(8);  // ebx, edi
-    const uint32_t alloc = title_global<uint32_t>(0x008BB760);
-    const uint32_t block = CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 4),
-                                    {{&X86Context::eax, at<uint32_t>(alloc, 0)}, {&X86Context::ecx, alloc},
-                                     {&X86Context::edx, count * 0xD0}, {&X86Context::edi, count}},
-                                    {count * 0xD0, align});
-    if (int32_t(count) <= 0) return block;
-    StackDepth push_esi(4);
-    uint32_t p = block;
-    for (uint32_t i = count; i != 0; i--, p += 0xD0)
-        if (p != 0) CallRegs(0x00097500, {{&X86Context::ecx, p}, {&X86Context::ebx, block}, {&X86Context::esi, p},
-                                          {&X86Context::edi, i}},
-                             {});
-    return block;
-}
-
-// an array of `capacity` 16-byte entries from the allocator (its table +4, the allocator's flag 0x909948 off around
-// it), the first `count` given kind 3 (+0) and 0 (+4); eax the array or 0, ecx and edx its used end
-uint32_t FxArray16_New(uint32_t capacity, uint32_t count) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t alloc = title_global<uint32_t>(0x008BB760);
-    const uint32_t flag = title_global<uint32_t>(0x00909948);
-    uint32_t p;
-    {
-        StackDepth push_esi(4);
-        title_global<uint32_t>(0x00909948) = 0;
-        p = CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 4), {{&X86Context::eax, at<uint32_t>(alloc, 0)},
-                                                              {&X86Context::ecx, alloc},
-                                                              {&X86Context::edx, capacity << 4},
-                                                              {&X86Context::esi, flag}},
-                     {capacity << 4, 4});
-        title_global<uint32_t>(0x00909948) = flag;
-    }
-    if (p == 0) return 0;
-    const uint32_t end = (count << 4) + p;
-    uint32_t e = p;
-    for (; e != end; e += 0x10)
-        if (e != 0) {
-            at<uint32_t>(e, 0) = 3;
-            at<uint32_t>(e, 4) = 0;
-        }
-    ctx.ecx = e;
-    ctx.edx = end;
-    return p;
-}
-
 // whether a value (always the first one) equals a constant's (ecx) lanes from +4, for up to `most` of `count`
 // lanes; 1 or 0. ecx the lane's address, edx its index, xmm0 the value
 uint32_t FxConst_WithinN(uint32_t constant, uint32_t count, uint32_t value, int32_t most) {
@@ -975,50 +912,6 @@ void FxOp53_Init(uint32_t op, uint32_t src) {
     } else {
         at<uint32_t>(op, 4) = 0x53;
     }
-    ctx.eax = op;
-}
-
-// the grid op (ecx, table 0x7c8220) set up as a 0x53 op (0x9ef00), then its columns (source +0x30) and cells less one
-// (columns times rows +0x34) as floats (+0x40, +0x44), one over each (+0x48, +0x4c), its +8 lanes again to +0x10
-// (through a 16-byte aligned local) and its kind 0x153, or 0x953 when the source's +0x24 is set; eax the op
-void FxOpGrid_Init(uint32_t op, uint32_t src) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp, saved_ebp = ctx.ebp;
-    kernel::W32(entry - 4, saved_ebp);
-    const uint32_t A = (entry - 4) & ~15u, L = A - 0x10;
-    kernel::W32(A - 0x1C, ctx.esi);
-    kernel::W32(A - 0x20, ctx.edi);
-    ctx.ebp = entry - 4;
-    ctx.esp = A - 0x20;
-    CallRegs(0x0009EF00, {{&X86Context::ecx, op}, {&X86Context::esi, op}, {&X86Context::edi, src}}, {src});
-    ctx.esp = entry;
-    ctx.ebp = saved_ebp;
-    at<uint32_t>(op, 0) = 0x007C8220;
-    const int32_t cols = int32_t(at<uint32_t>(src, 0x30)), rows = int32_t(at<uint32_t>(src, 0x34));
-    ctx.xmm[0].f[0] = float(cols);
-    at<float>(op, 0x40) = ctx.xmm[0].f[0];
-    const uint32_t cells = at<uint32_t>(src, 0x34) * at<uint32_t>(src, 0x30) - 1;
-    ctx.xmm[0].f[0] = float(int32_t(cells));
-    at<float>(op, 0x44) = ctx.xmm[0].f[0];
-    ctx.xmm[1].f[0] = float(cols);
-    const float one = g(0x0083EB20);
-    float inv = one;
-    inv = inv / ctx.xmm[1].f[0];
-    ctx.xmm[2].f[0] = inv;
-    ctx.xmm[2].u[1] = ctx.xmm[2].u[2] = ctx.xmm[2].u[3] = 0;
-    at<float>(op, 0x48) = inv;
-    ctx.xmm[1].f[0] = float(rows);
-    float inv2 = one;
-    inv2 = inv2 / ctx.xmm[1].f[0];
-    at<float>(op, 0x4C) = inv2;
-    for (uint32_t i = 0; i < 4; i++) {
-        ctx.xmm[0].u[i] = at<uint32_t>(src, 8 + i * 4);
-        kernel::W32(L + i * 4, ctx.xmm[0].u[i]);
-    }
-    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(op, 0x10 + i) = kernel::R32(L + i);
-    ctx.edx = kernel::R32(L + 8);
-    ctx.ecx = at<uint32_t>(src, 0x24);
-    at<uint32_t>(op, 4) = ctx.ecx != 0 ? 0x953 : 0x153;
     ctx.eax = op;
 }
 
@@ -1651,45 +1544,6 @@ uint32_t FxAction_Compact(uint32_t action) {
     return eax;
 }
 
-// a pointer vector (ecx: data +0, capacity and count words +4, +6) given room for `capacity`: a new block from the
-// allocator (its table +4, the allocator's flag 0x909948 off around it) with the pointers copied and the old block
-// given back; 1, or 0 when out of memory
-uint32_t apsPtrVector_Reserve(uint32_t vec, uint32_t capacity) {
-    StackDepth push_esi(4);
-    if (!(int32_t(capacity) > int32_t(at<int16_t>(vec, 4)))) return 1;
-    StackDepth pushes(12);  // ebx, ebp, edi
-    const int32_t count = int32_t(at<int16_t>(vec, 6));
-    const uint32_t flag = title_global<uint32_t>(0x00909948);
-    title_global<uint32_t>(0x00909948) = 0;
-    const uint32_t alloc = title_global<uint32_t>(0x008BB760);
-    const uint32_t p = CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 4),
-                                {{&X86Context::eax, capacity << 2}, {&X86Context::ecx, alloc},
-                                 {&X86Context::edx, at<uint32_t>(alloc, 0)}, {&X86Context::ebx, uint32_t(count)},
-                                 {&X86Context::ebp, flag}, {&X86Context::esi, vec}},
-                                {capacity << 2, 4});
-    title_global<uint32_t>(0x00909948) = flag;
-    if (p == 0) return 0;
-    for (int32_t i = 0; i < count; i++) at<uint32_t>(p, uint32_t(i) * 4) = at<uint32_t>(at<uint32_t>(vec, 0), uint32_t(i) * 4);
-    if (at<uint32_t>(vec, 0) != 0) {
-        const uint32_t f2 = title_global<uint32_t>(0x00909948);
-        const uint32_t a2 = title_global<uint32_t>(0x008BB760);
-        title_global<uint32_t>(0x00909948) = 0;
-        CallRegs(at<uint32_t>(at<uint32_t>(a2, 0), 8), {{&X86Context::eax, at<uint32_t>(a2, 0)}, {&X86Context::ecx, a2},
-                                                       {&X86Context::edx, at<uint32_t>(vec, 0)},
-                                                       {&X86Context::ebx, uint32_t(count)}, {&X86Context::ebp, f2},
-                                                       {&X86Context::esi, vec}, {&X86Context::edi, p}},
-                 {at<uint32_t>(vec, 0)});
-        title_global<uint32_t>(0x00909948) = f2;
-        at<uint32_t>(vec, 0) = 0;
-        at<uint16_t>(vec, 4) = 0;
-        at<uint16_t>(vec, 6) = 0;
-    }
-    at<uint16_t>(vec, 4) = uint16_t(capacity);
-    at<uint32_t>(vec, 0) = p;
-    at<uint16_t>(vec, 6) = uint16_t(count);
-    return 1;
-}
-
 // a vector turned by a matrix's three rows (through 16-byte aligned locals): row 0 times x plus row 1 times y plus
 // row 2 times z, its fourth lane replaced by the first of 0x7c6c70, into `out`; eax `out`, ecx and edx the third
 // row's last two values
@@ -1771,54 +1625,6 @@ uint32_t FxEffect_SetStage(uint32_t effect, uint32_t index, uint32_t count, uint
     }
     at<uint32_t>(at<uint32_t>(effect, 0x50) + off, 0x14) = list;
     return CallRegs(0x00096630, {{&X86Context::ecx, effect}, {&X86Context::esi, off}, {&X86Context::edi, effect}}, {});
-}
-
-// an array of 16-byte entries (ecx: data +0, capacity and count words +4, +6) given room for `capacity`: a new array
-// (0x29a40 with the count) with the entries copied and the old data given back to the allocator (its table +8, the
-// allocator's flag 0x909948 off around it); 1, or 0 when out of memory. ecx the array when nothing was needed, else
-// the count (kept in the slot of the pushed ecx)
-uint32_t FxArray16_Reserve(uint32_t array, uint32_t capacity) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp;
-    StackDepth pushes(8);  // ecx (the local), esi
-    kernel::W32(entry - 4, array);
-    if (!(int32_t(capacity) > int32_t(at<int16_t>(array, 4)))) {
-        ctx.ecx = kernel::R32(entry - 4);
-        return 1;
-    }
-    StackDepth pushes2(8);  // ebx, edi
-    const uint32_t count = uint32_t(int32_t(at<int16_t>(array, 6)));
-    kernel::W32(entry - 4, count);
-    const uint32_t p = CallRegs(0x00029A40, {{&X86Context::eax, capacity}, {&X86Context::ecx, array},
-                                             {&X86Context::ebx, count}, {&X86Context::esi, array}},
-                                {capacity, count});
-    if (p == 0) {
-        ctx.ecx = kernel::R32(entry - 4);
-        return 0;
-    }
-    StackDepth push_ebp(4);
-    for (uint32_t i = 0; int32_t(i) < int32_t(count); i++)
-        for (uint32_t k = 0; k < 16; k += 4) at<uint32_t>(p, i * 16 + k) = at<uint32_t>(at<uint32_t>(array, 0), i * 16 + k);
-    if (at<uint32_t>(array, 0) != 0) {
-        const uint32_t flag = title_global<uint32_t>(0x00909948);
-        const uint32_t alloc = title_global<uint32_t>(0x008BB760);
-        title_global<uint32_t>(0x00909948) = 0;
-        CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 8), {{&X86Context::eax, at<uint32_t>(array, 0)},
-                                                          {&X86Context::ecx, alloc},
-                                                          {&X86Context::edx, at<uint32_t>(alloc, 0)},
-                                                          {&X86Context::ebx, count}, {&X86Context::ebp, flag},
-                                                          {&X86Context::esi, array}, {&X86Context::edi, p}},
-                 {at<uint32_t>(array, 0)});
-        title_global<uint32_t>(0x00909948) = flag;
-        at<uint32_t>(array, 0) = 0;
-        at<uint16_t>(array, 4) = 0;
-        at<uint16_t>(array, 6) = 0;
-    }
-    at<uint32_t>(array, 0) = p;
-    at<uint16_t>(array, 6) = uint16_t(count);
-    at<uint16_t>(array, 4) = uint16_t(capacity);
-    ctx.ecx = kernel::R32(entry - 4);
-    return 1;
 }
 
 // an effect's (ecx) view depth, on the x87 stack: its position (+0x50) through the view matrix (0x90259c, rows
@@ -2510,64 +2316,6 @@ void FxSphereSurfaceDomain_Generate(uint32_t domain, uint32_t out) {
     ctx.edx = at<uint32_t>(domain, 0x1C);
 }
 
-// a 16-byte item (`item`) pushed on an array of them (ecx: data +0, capacity word +4, count word +6); a full array
-// first moved to a new block (0x29a40 with the new capacity, the count +4 above 3 or +1, and the count +1; the
-// items copied, a stack counter running down; the old block given back with the allocator's flag 0x909948 off
-// around it). 1, or 0 when out of memory
-uint32_t FxArray16_Push(uint32_t array, uint32_t item) {
-    const uint32_t entry = t_ctx->esp;
-    StackDepth frame(0xC);  // 8 of locals, esi
-    const int16_t count16 = at<int16_t>(array, 6);
-    if (count16 < at<int16_t>(array, 4)) {
-        const uint32_t d = at<uint32_t>(array, 0) + uint32_t(int32_t(count16)) * 16;
-        for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(d, i) = at<uint32_t>(item, i);
-        at<uint16_t>(array, 6) = uint16_t(at<uint16_t>(array, 6) + 1);
-        return 1;
-    }
-    StackDepth push_ebx(4);
-    const int32_t count = count16;
-    const uint32_t cap = count > 3 ? uint32_t(count + 4) : uint32_t(count + 1);
-    kernel::W32(entry - 8, cap);
-    StackDepth push_edi(4);
-    const uint32_t data = CallRegs(0x00029A40, {{&X86Context::eax, cap}, {&X86Context::ecx, array},
-                                                {&X86Context::edx, uint32_t(count + 1)},
-                                                {&X86Context::ebx, uint32_t(count)}, {&X86Context::esi, array}},
-                                   {cap, uint32_t(count + 1)});
-    if (data == 0) return 0;
-    StackDepth push_ebp(4);
-    if (count > 0) {
-        kernel::W32(entry - 4, uint32_t(count));
-        for (uint32_t off = 0; kernel::R32(entry - 4) != 0; off += 16) {
-            const uint32_t s = at<uint32_t>(array, 0) + off;
-            for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(off + data, i) = at<uint32_t>(s, i);
-            kernel::W32(entry - 4, kernel::R32(entry - 4) - 1);
-        }
-    }
-    if (at<uint32_t>(array, 0) != 0) {
-        const uint32_t alloc = title_global<uint32_t>(0x008BB760);
-        const uint32_t flag = title_global<uint32_t>(0x00909948);
-        title_global<uint32_t>(0x00909948) = 0;
-        CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 8), {{&X86Context::eax, at<uint32_t>(array, 0)},
-                                                          {&X86Context::ecx, alloc},
-                                                          {&X86Context::edx, at<uint32_t>(alloc, 0)},
-                                                          {&X86Context::ebx, uint32_t(count)},
-                                                          {&X86Context::ebp, flag}, {&X86Context::esi, array},
-                                                          {&X86Context::edi, data}},
-                 {at<uint32_t>(array, 0)});
-        title_global<uint32_t>(0x00909948) = flag;
-        at<uint32_t>(array, 0) = 0;
-        at<uint16_t>(array, 4) = 0;
-        at<uint16_t>(array, 6) = 0;
-    }
-    at<uint16_t>(array, 6) = uint16_t(count);
-    at<uint32_t>(array, 0) = data;
-    at<uint16_t>(array, 4) = uint16_t(kernel::R32(entry - 8));
-    const uint32_t d = uint32_t(int32_t(int16_t(count))) * 16 + data;
-    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(d, i) = at<uint32_t>(item, i);
-    at<uint16_t>(array, 6) = uint16_t(at<uint16_t>(array, 6) + 1);
-    return 1;
-}
-
 // the inverse of a rigid 4x4 matrix (`m`: three axis rows, then the origin) into `out`: the 3x3 part transposed (by
 // shufps, the fourth lanes of each new row repeating its third), and the new origin the transposed rows times the
 // origin's x, y, z summed (z, y and x products; x + y, then + z), its signs flipped (0x7c8700), all through 16-byte
@@ -2797,90 +2545,6 @@ uint32_t FxNode_ComputeObjectLights(uint32_t out, uint32_t lights, uint32_t axis
     ctx.esp = entry;
     ctx.ebp = saved_ebp;
     return at<uint32_t>(set, 0x68);
-}
-
-// a draw node (`node`) set up for an op (ecx): its texture (+0x70 `a`, +0x74 `b`, +0x78 `c`'s +4; all 0 unless all
-// three are set), its sphere (+0x50 from `sphere`), its matrix (+0x10, from `matrix` or the identity 0x1c140), its
-// colour (+0x60: the op's +0x20, times 0x9e420 of `scale` for an op of kind (+0x34) 3), and its flags (+0x7c) given 2
-// for an op flagged 0x800 (+4), 1 when the op's table +0x10 says so, 8 for an op not of kind 1 or 2 whose sphere's
-// far edge (radius plus the view depth, 0x9cf00, stored as a float in a local) lies beyond the scene's limit
-// (0x90259c +0x388). The depth is left on the x87 stack; eax the flags
-uint32_t FxOp_SetupNode(uint32_t op, uint32_t node, uint32_t a, uint32_t b, uint32_t c, uint32_t sphere,
-                        uint32_t matrix, uint32_t scale) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp, saved_ebp = ctx.ebp;
-    kernel::W32(entry - 4, saved_ebp);
-    const uint32_t A = (entry - 4) & ~15u, E = A - 0x30;
-    kernel::W32(A - 0x28, ctx.ebx);
-    kernel::W32(A - 0x2C, ctx.esi);
-    kernel::W32(A - 0x30, ctx.edi);
-    ctx.ebp = entry - 4;
-    ctx.esp = E;
-    const uint32_t c4 = at<uint32_t>(c, 4);
-    kernel::W32(E + 0x18, op);
-    if (b != 0 && a != 0 && c4 != 0) {
-        at<uint32_t>(node, 0x74) = b;
-        at<uint32_t>(node, 0x70) = a;
-        at<uint32_t>(node, 0x78) = c4;
-    } else {
-        at<uint32_t>(node, 0x74) = 0;
-        at<uint32_t>(node, 0x70) = 0;
-        at<uint32_t>(node, 0x78) = 0;
-    }
-    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(node, 0x50 + i) = at<uint32_t>(sphere, i);
-    uint32_t esi = matrix, edi = 0;
-    if (matrix != 0) {
-        for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(node, 0x10 + i) = at<uint32_t>(matrix, i);
-        esi = matrix + 0x40;
-        edi = node + 0x50;
-    } else {
-        CallRegs(0x0001C140, {{&X86Context::eax, at<uint32_t>(sphere, 0xC)}, {&X86Context::ecx, node + 0x10},
-                              {&X86Context::edx, op}, {&X86Context::ebx, node}, {&X86Context::esi, 0},
-                              {&X86Context::edi, 0}},
-                 {node + 0x10});
-    }
-    if (scale != 0 && at<uint32_t>(op, 0x34) == 3) {
-        const uint32_t r = CallRegs(0x0009E420, {{&X86Context::eax, scale}, {&X86Context::edx, E + 0x20},
-                                                 {&X86Context::ebx, node}, {&X86Context::esi, esi},
-                                                 {&X86Context::edi, edi}},
-                                    {E + 0x20, scale});
-        const X86Xmm colour = PsLoad(op + 0x20);
-        const X86Xmm v = PsMul(PsLoad(r), colour);
-        for (uint32_t i = 0; i < 4; i++) kernel::W32(E + 0x20 + i * 4, v.u[i]);
-        for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(node, 0x60 + i) = kernel::R32(E + 0x20 + i);
-        ctx.xmm[0] = colour;
-        ctx.xmm[1] = v;
-    } else {
-        for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(node, 0x60 + i) = at<uint32_t>(op, 0x20 + i);
-    }
-    uint32_t flags = 0;
-    if (at<uint32_t>(op, 4) & 0x800) {
-        flags = 2;
-    } else {
-        const uint32_t table = at<uint32_t>(op, 0);
-        if (CallRegs(at<uint32_t>(table, 0x10), {{&X86Context::eax, table}, {&X86Context::ecx, op},
-                                                 {&X86Context::edx, op}, {&X86Context::ebx, node},
-                                                 {&X86Context::esi, 0}, {&X86Context::edi, edi}},
-                     {}) != 0)
-            flags = 1;
-    }
-    CallRegs(0x0009CF00, {{&X86Context::ecx, node}, {&X86Context::ebx, node}, {&X86Context::esi, flags},
-                          {&X86Context::edi, edi}},
-             {});
-    const float depth = float(X87_ST(0));
-    kernel::W32(E + 0x1C, std::bit_cast<uint32_t>(depth));
-    const int32_t kind = int32_t(at<uint32_t>(op, 0x34));
-    if (kind <= 0 || kind > 2) {
-        float far = at<float>(sphere, 0xC);
-        far = far + std::bit_cast<float>(kernel::R32(E + 0x1C));
-        ctx.xmm[0] = SsScalar(std::bit_cast<uint32_t>(far));
-        if (far > at<float>(title_global<uint32_t>(0x0090259C), 0x388)) flags |= 8;
-    }
-    const uint32_t r = at<uint32_t>(node, 0x7C) | flags;
-    at<uint32_t>(node, 0x7C) = r;
-    ctx.esp = entry;
-    ctx.ebp = saved_ebp;
-    return r;
 }
 
 // the 0x31 and 0x1d5 ops' AddToList: when the sphere (copied to a 16-byte aligned local) is in view (0x29200), a node
@@ -4083,23 +3747,9 @@ DECOMP_FUNC(00094920) {
     ctx.esp += 4 + 8;
 }
 
-// the format in ecx, the bits on the stack (ret 4)
-DECOMP_FUNC(000A0860) {
-    ctx.eax = decomp::FxVertexFormat_Add(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
-
 // the list in ecx
 DECOMP_FUNC(0009CA70) {
     decomp::FxElementList_Init(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the format in ecx; eax the format
-DECOMP_FUNC(000A0840) {
-    const uint32_t format = ctx.ecx;
-    decomp::FxVertexFormat_Init(format);
-    ctx.eax = format;
     decomp::ReturnCdecl(ctx);
 }
 
@@ -4244,24 +3894,6 @@ DECOMP_FUNC(0009E910) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the FxOp15b shaders made
-DECOMP_FUNC(0009EA50) {
-    ctx.eax = decomp::FxOp_InitShaders(0x00909FE0, 0x008BBFE0, 0x008BCC74, 0x00909FDC, 0x008BCD68);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the FxOp5b shaders made
-DECOMP_FUNC(0009EB90) {
-    ctx.eax = decomp::FxOp_InitShaders(0x00909FF0, 0x008BBFE0, 0x008BCE84, 0x00909FEC, 0x008BCF78);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the FxOpGrid shaders made
-DECOMP_FUNC(0009ECE0) {
-    ctx.eax = decomp::FxOp_InitShaders(0x0090A000, 0x008BBFE0, 0x008BD094, 0x00909FFC, 0x008BD188);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the FxOp53 shaders made
 DECOMP_FUNC(0009EED0) {
     ctx.eax = decomp::FxOp_InitShaders(0x0090A00C, 0x008BBFE0, 0x008BD274, 0x0090A014, 0x008BD368);
@@ -4303,12 +3935,6 @@ DECOMP_FUNC(0009E800) {
 // the FxOpd5 op in ecx, the source on the stack (ret 4)
 DECOMP_FUNC(0009E940) {
     decomp::FxOp_InitKind(ctx.ecx, decomp::Arg(ctx, 0), 0x0009EF00, 0x007C7AA0, 0xD5, 0x8D5);
-    ctx.esp += 4 + 4;
-}
-
-// the FxOp15b op in ecx, the source on the stack (ret 4)
-DECOMP_FUNC(0009EA80) {
-    decomp::FxOp_InitKind(ctx.ecx, decomp::Arg(ctx, 0), 0x0009ED10, 0x007C7D20, 0x15B, 0x95B);
     ctx.esp += 4 + 4;
 }
 
@@ -4425,18 +4051,6 @@ DECOMP_FUNC(0009A400) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the count and the alignment on the stack
-DECOMP_FUNC(0009F1D0) {
-    ctx.eax = decomp::FxSystems_New(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the capacity and the count on the stack (ret 8)
-DECOMP_FUNC(00029A40) {
-    ctx.eax = decomp::FxArray16_New(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    ctx.esp += 4 + 8;
-}
-
 // the constant in ecx, the count and the value on the stack (ret 8); one lane
 DECOMP_FUNC(00099560) {
     ctx.eax = decomp::FxConst_WithinN(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), 1);
@@ -4528,12 +4142,6 @@ DECOMP_FUNC(000A5340) {
 // the op in ecx, the source on the stack (ret 4)
 DECOMP_FUNC(0009EF00) {
     decomp::FxOp53_Init(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
-
-// the op in ecx, the source on the stack (ret 4)
-DECOMP_FUNC(0009ED10) {
-    decomp::FxOpGrid_Init(ctx.ecx, decomp::Arg(ctx, 0));
     ctx.esp += 4 + 4;
 }
 
@@ -4675,12 +4283,6 @@ DECOMP_FUNC(0009C3C0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the vector in ecx, the capacity on the stack (ret 4)
-DECOMP_FUNC(0009F4C0) {
-    ctx.eax = decomp::apsPtrVector_Reserve(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
-
 // the output, the matrix and the vector on the stack
 DECOMP_FUNC(0009E0C0) {
     decomp::FxMatrix_RotateVector(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
@@ -4694,12 +4296,6 @@ DECOMP_FUNC(00096AF0) {
                                         decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5),
                                         decomp::Arg(ctx, 6));
     ctx.esp += 4 + 0x1C;
-}
-
-// the array in ecx, the capacity on the stack (ret 4)
-DECOMP_FUNC(00029760) {
-    ctx.eax = decomp::FxArray16_Reserve(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
 }
 
 // the effect in ecx; the depth on the x87 stack
@@ -4780,12 +4376,6 @@ DECOMP_FUNC(000A58B0) {
     ctx.esp += 4 + 8;
 }
 
-// the array in ecx, the item on the stack (ret 4)
-DECOMP_FUNC(00029820) {
-    ctx.eax = decomp::FxArray16_Push(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
-
 // cdecl: the output and the matrix
 DECOMP_FUNC(0009FF50) {
     decomp::FxMatrix_RigidInverse(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
@@ -4809,14 +4399,6 @@ DECOMP_FUNC(0009DC30) {
     ctx.eax = decomp::FxNode_ComputeObjectLights(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
                                                  decomp::Arg(ctx, 3), decomp::Arg(ctx, 4));
     decomp::ReturnCdecl(ctx);
-}
-
-// the op in ecx; seven arguments on the stack (ret 0x1c); the depth left on the x87 stack
-DECOMP_FUNC(0009EF90) {
-    ctx.eax = decomp::FxOp_SetupNode(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
-                                     decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5),
-                                     decomp::Arg(ctx, 6));
-    ctx.esp += 4 + 0x1C;
 }
 
 // the op in ecx; six arguments, the fourth the sphere, on the stack (ret 0x18)

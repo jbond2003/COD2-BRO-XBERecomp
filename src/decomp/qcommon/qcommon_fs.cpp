@@ -5370,40 +5370,6 @@ constexpr uint32_t kUndefWord2 = 0x00922EB4;
 constexpr uint32_t kUndefFloat = 0x00922EAC;
 constexpr uint32_t kUndefFloat2 = 0x00922EB8;
 
-void LoadFloat(uint32_t va) {
-    X86Context& c = *t_ctx;
-    c.xmm[0].u[0] = title_global<uint32_t>(va);
-    c.xmm[0].u[1] = c.xmm[0].u[2] = c.xmm[0].u[3] = 0;
-}
-
-// DynArray_Alloc24_FillUndefined_2: count 24-byte slots, each three undefined words, two undefined floats and an
-// undefined word
-uint32_t Alloc24Fill2(uint32_t count, uint32_t entry) {
-    X86Context& c = *t_ctx;
-    const uint32_t size = count * 24;
-    uint32_t p;
-    {
-        GameEsp game(entry - 4);
-        p = CallScratch(kScrAlloc, {}, {size, 4});
-    }
-    c.edx = p + size;
-    if (p == c.edx) return p;
-    for (c.ecx = p + 8;; c.ecx += 0x18) {
-        const uint32_t slot = c.ecx - 8;
-        if (slot == c.edx) break;
-        if (slot) {
-            at<uint32_t>(slot, 0) = title_global<uint32_t>(kUndefWord2);
-            at<uint32_t>(slot, 4) = title_global<uint32_t>(kUndefWord2);
-            at<uint32_t>(slot, 8) = title_global<uint32_t>(kUndefWord2);
-            LoadFloat(kUndefFloat);
-            at<uint32_t>(slot, 0xC) = c.xmm[0].u[0];
-            at<uint32_t>(slot, 0x10) = c.xmm[0].u[0];
-            at<uint32_t>(slot, 0x14) = title_global<uint32_t>(kUndefWord);
-        }
-    }
-    return p;
-}
-
 // DynArray_PushBack12_2, DynArray_PushBack24, DynArray_PushBack24_2: a slot of n words copied in at the end (eax, ecx
 // as the game leaves them: the slot's last word, the new capacity when it grew or else the array)
 void PushBackWords(uint32_t array, uint32_t value, uint32_t n, uint32_t alloc, uint32_t entry) {
@@ -5472,11 +5438,6 @@ uint32_t NameMap_Insert(uint32_t value, uint32_t name, uint32_t entry) {
                        {len, pair});
 }
 }  // namespace
-DECOMP_FUNC(001E4570) {
-    ctx.eax = decomp::Alloc24Fill2(decomp::Arg(ctx, 0), ctx.esp);
-    ctx.esp += 12;
-}
-
 DECOMP_FUNC(0017BE80) {
     decomp::PushBackWords(ctx.ecx, decomp::Arg(ctx, 0), 6, 0x0017AB70, ctx.esp);
     ctx.esp += 8;

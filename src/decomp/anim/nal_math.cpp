@@ -520,16 +520,6 @@ DECOMP_FUNC(0001CBE0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// out, a and b on the stack; out in eax
-DECOMP_FUNC(0001CAE0) {
-    const uint32_t out = decomp::Arg(ctx, 0);
-    decomp::AnimTransform_Multiply(out, decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
-    ctx.eax = out;
-    ctx.ecx = out;
-    ctx.edx = decomp::at<uint32_t>(out, 0x0C);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the matrix in ecx; out and b popped by the callee; out in eax
 DECOMP_FUNC(0001C5B0) {
     const uint32_t out = decomp::Arg(ctx, 0);

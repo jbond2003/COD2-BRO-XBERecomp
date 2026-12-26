@@ -1559,38 +1559,7 @@ uint32_t G_EntHandleToEnt(uint32_t handle);
 uint32_t HandleToEntRegs(uint32_t handle);
 uint32_t VehicleDef(uint32_t rec);
 
-// the client of a player entity (+0x23c) has the vehicle flag (0x100000 in +0xc0) without 0x400000, and the entity
-// it rides (its handle at +0x1a0) is a vehicle (+0x248)
-uint32_t RidingVehicle(uint32_t ent) {
-    const uint32_t client = at<uint32_t>(ent, 0x23C);
-    if (!client) return 0;
-    const uint32_t flags = at<uint32_t>(client, 0xC0);
-    if (!(flags & 0x100000) || (flags & 0x400000)) return 0;
-    return 1;
-}
-
-// G_ClientInVehicle: 1 when the player rides a vehicle whose def is not of type 5 and has no open seat (+0x3c 0);
-// ecx and edx as the game leaves them
-uint32_t G_ClientInVehicle(uint32_t ent) {
-    X86Context& c = *t_ctx;
-    if (!RidingVehicle(ent)) return 0;
-    if (at<uint32_t>(ent, 0x1A0) == 0) return 0;
-    const uint32_t veh = HandleToEntRegs(ent + 0x1A0);
-    const uint32_t rec = at<uint32_t>(veh, 0x248);
-    if (!rec) return 0;
-    const uint32_t def = VehicleDef(rec);
-    if (at<uint16_t>(def, 0x20) == 5) return 0;
-    c.ecx = at<uint32_t>(def, 0x3C);
-    if (c.ecx) return 0;
-    return 1;
-}
 }  // namespace
-
-// the entity in ecx
-DECOMP_FUNC(0024BAD0) {
-    ctx.eax = decomp::G_ClientInVehicle(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from g_vehicle.cpp ----
 // The server game's vehicles: the vehicle slots (0x0095f694, 0x340 bytes each, g_vehicleSlotCount a word at
