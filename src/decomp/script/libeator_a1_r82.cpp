@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -1699,14 +1700,14 @@ loc_00590B3E:
     W32(c.eax, c.xmm[0].u[0]);  // 00590BF1 movss [eax], xmm0
     CallAt(c, R32(0x922C30u), 0x00590BFB);  // 00590BF5 call [0x00922C30]
     c.xmm[0].f[0] = float(int32_t(c.eax));  // 00590BFB cvtsi2ss xmm0, eax
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83ECA4u);  // 00590BFF mulss xmm0, [0x0083ECA4]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83ECA4u));  // 00590BFF mulss xmm0, [0x0083ECA4]
     W32(c.esp + 0x2Cu, c.xmm[0].u[0]);  // 00590C07 movss [esp+0x2C], xmm0
     c.ebp = R32(c.esp + 0x2Cu);  // 00590C0D mov ebp, [esp+0x2C]
     Push(c, c.esi);  // 00590C11 push esi
     W32(c.esp + 0x1Cu, c.ebp);  // 00590C12 mov [esp+0x1C], ebp
     CallAt(c, R32(0x922C30u), 0x00590C1C);  // 00590C16 call [0x00922C30]
     c.xmm[0].f[0] = float(int32_t(c.eax));  // 00590C1C cvtsi2ss xmm0, eax
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EC3Cu);  // 00590C20 mulss xmm0, [0x0083EC3C]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EC3Cu));  // 00590C20 mulss xmm0, [0x0083EC3C]
     c.esp = c.esp + 0x8u;  // 00590C28 add esp, 0x08
     W32(c.esp + 0x28u, c.xmm[0].u[0]);  // 00590C2B movss [esp+0x28], xmm0
     c.ebx = R32(c.esp + 0x28u);  // 00590C31 mov ebx, [esp+0x28]

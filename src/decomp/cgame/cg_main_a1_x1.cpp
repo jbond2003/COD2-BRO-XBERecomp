@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -166,7 +167,7 @@ void HudElem_SetTimerKind(X86Context& c) {
     uint32_t ua = 0, ub = 0;
     x87_push(c, double(F(c.esp + 0x8u)));  // 002FB500 fld [esp+0x08]
     Push(c, c.ebx);  // 002FB504 push ebx
-    { uint32_t ea = (uint32_t)(0x83EB9Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 002FB505 fmul [0x0083EB9C]
+    { uint32_t ea = (uint32_t)(0x83EB9Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002FB505 fmul [0x0083EB9C]
     Push(c, c.ebp);  // 002FB50B push ebp
     c.ebp = R32(c.esp + 0xCu);  // 002FB50C mov ebp, [esp+0x0C]
     Push(c, c.esi);  // 002FB510 push esi
@@ -187,7 +188,7 @@ void HudElem_SetTimerKind(X86Context& c) {
     if (c.ebp == 0x5u) goto loc_002FB55E;  // 002FB53F jz 0x002FB55E
     { uint32_t ea = (uint32_t)(c.esp + 0x14u); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }  // 002FB541 fild [esp+0x14]
     c.esp = c.esp - 0x8u;  // 002FB545 sub esp, 0x08
-    { uint32_t ea = (uint32_t)(0x83EB4Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 002FB548 fmul [0x0083EB4C]
+    { uint32_t ea = (uint32_t)(0x83EB4Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002FB548 fmul [0x0083EB4C]
     { uint32_t ea = (uint32_t)(c.esp); kernel::G<double>(ea) = ST(c, 0); x87_pop(c); }  // 002FB54E fstp [esp]
     Push(c, 0x8323F4u);  // 002FB551 push 0x8323F4
     CallAt(c, 0x002A93D0, 0x002FB55B);  // 002FB556 call 0x002A93D0

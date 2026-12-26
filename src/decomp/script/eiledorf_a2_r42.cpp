@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -380,7 +381,7 @@ void BroLvl_eilendorf_BoatDrones(X86Context& c) {
     c.ecx = c.esp + 0x4Cu;  // 00748C19 lea ecx, [esp+0x4C]
     W32(c.esp + 0x48u, c.eax);  // 00748C1D mov [esp+0x48], eax
     LoadSS(c, 0, R32(c.esp + 0x48u));  // 00748C21 movss xmm0, dword ptr [esp+0x48]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x7E5BF0u);  // 00748C27 addss xmm0, [0x007E5BF0]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x7E5BF0u));  // 00748C27 addss xmm0, [0x007E5BF0]
     Push(c, c.ecx);  // 00748C2F push ecx
     W32(c.esp + 0x48u, c.edx);  // 00748C30 mov [esp+0x48], edx
     LoadSS(c, 1, R32(c.esp + 0x48u));  // 00748C34 movss xmm1, dword ptr [esp+0x48]

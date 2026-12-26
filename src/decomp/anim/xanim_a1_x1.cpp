@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -221,7 +222,7 @@ void AnimTree_DebugDraw_r(X86Context& c) {
     fa = c.xmm[1].f[0]; fb = c.xmm[0].f[0];
     W32(c.esp + 0x10u, c.xmm[0].u[0]);  // 002C438F movss [esp+0x10], xmm0
     if (fa > fb) {  // 002C4395 jbe 0x002C43A5
-        c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EB20u);  // 002C4397 addss xmm0, [0x0083EB20]
+        c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EB20u));  // 002C4397 addss xmm0, [0x0083EB20]
         W32(c.esp + 0x10u, c.xmm[0].u[0]);  // 002C439F movss [esp+0x10], xmm0
     }
     c.eax = R32(c.ebx + 0x24u);  // 002C43A5 mov eax, [ebx+0x24]

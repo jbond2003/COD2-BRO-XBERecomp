@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -20,9 +21,9 @@ inline void FstpF(X86Context& c, uint32_t a) {
     x87_pop(c);
 }
 
-inline void MulPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = a.f[i] * b.f[i]; }
+inline void MulPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = MulSS(a.f[i], b.f[i]); }
 
-inline void AddPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = a.f[i] + b.f[i]; }
+inline void AddPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = AddSS(a.f[i], b.f[i]); }
 
 inline void SubPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = a.f[i] - b.f[i]; }
 
@@ -309,7 +310,7 @@ void Water_GetHeight(X86Context& c) {
     c.xmm[3] = c.xmm[2];  // 00044F8E movaps xmm3, xmm2
     c.xmm[2] = c.xmm[0];  // 00044F91 movaps xmm2, xmm0
     { X86Xmm v = c.xmm[3]; for (int i = 0; i < 4; i++) { uint32_t a = c.xmm[2].u[i], b = v.u[i]; c.xmm[2].u[i] = a ^ b; } }  // 00044F94 xorps xmm2, xmm3
-    { uint32_t ea = (uint32_t)(0x7B33A0u); X86Xmm v = kernel::G<X86Xmm>(ea); for (int i = 0; i < 4; i++) { float a = c.xmm[2].f[i], b = v.f[i]; (void)a; c.xmm[2].f[i] = a * b; } }  // 00044F97 mulps xmm2, [0x007B33A0]
+    { uint32_t ea = (uint32_t)(0x7B33A0u); MulPS(c.xmm[2], kernel::G<X86Xmm>(ea)); }  // 00044F97 mulps xmm2, [0x007B33A0]
     c.xmm[3] = c.xmm[2];  // 00044F9E movaps xmm3, xmm2
     SubPs(c.xmm[3], c.xmm[4]);  // 00044FA1 subps xmm3, xmm4
     AddPs(c.xmm[3], c.xmm[4]);  // 00044FA4 addps xmm3, xmm4
@@ -328,15 +329,15 @@ void Water_GetHeight(X86Context& c) {
     c.xmm[5] = c.xmm[2];  // 00044FD5 movaps xmm5, xmm2
     MulPs(c.xmm[5], c.xmm[6]);  // 00044FD8 mulps xmm5, xmm6
     c.xmm[7] = c.xmm[5];  // 00044FDB movaps xmm7, xmm5
-    { uint32_t ea = (uint32_t)(0x7B33F0u); X86Xmm v = kernel::G<X86Xmm>(ea); for (int i = 0; i < 4; i++) { float a = c.xmm[5].f[i], b = v.f[i]; (void)a; c.xmm[5].f[i] = a * b; } }  // 00044FDE mulps xmm5, [0x007B33F0]
+    { uint32_t ea = (uint32_t)(0x7B33F0u); MulPS(c.xmm[5], kernel::G<X86Xmm>(ea)); }  // 00044FDE mulps xmm5, [0x007B33F0]
     MulPs(c.xmm[7], c.xmm[6]);  // 00044FE5 mulps xmm7, xmm6
     c.xmm[6] = c.xmm[7];  // 00044FE8 movaps xmm6, xmm7
-    { uint32_t ea = (uint32_t)(0x7B3410u); X86Xmm v = kernel::G<X86Xmm>(ea); for (int i = 0; i < 4; i++) { float a = c.xmm[6].f[i], b = v.f[i]; (void)a; c.xmm[6].f[i] = a * b; } }  // 00044FEB mulps xmm6, [0x007B3410]
+    { uint32_t ea = (uint32_t)(0x7B3410u); MulPS(c.xmm[6], kernel::G<X86Xmm>(ea)); }  // 00044FEB mulps xmm6, [0x007B3410]
     M128(c.esp + 0x30u) = c.xmm[6];  // 00044FF2 movaps [esp+0x30], xmm6
     c.xmm[6] = c.xmm[3];  // 00044FF7 movaps xmm6, xmm3
-    { uint32_t ea = (uint32_t)(c.esp + 0x10u); X86Xmm v = kernel::G<X86Xmm>(ea); for (int i = 0; i < 4; i++) { float a = c.xmm[6].f[i], b = v.f[i]; (void)a; c.xmm[6].f[i] = a * b; } }  // 00044FFA mulps xmm6, [esp+0x10]
-    { uint32_t ea = (uint32_t)(0x7B3400u); X86Xmm v = kernel::G<X86Xmm>(ea); for (int i = 0; i < 4; i++) { float a = c.xmm[6].f[i], b = v.f[i]; (void)a; c.xmm[6].f[i] = a * b; } }  // 00044FFF mulps xmm6, [0x007B3400]
-    { uint32_t ea = (uint32_t)(0x7B33E0u); X86Xmm v = kernel::G<X86Xmm>(ea); for (int i = 0; i < 4; i++) { float a = c.xmm[3].f[i], b = v.f[i]; (void)a; c.xmm[3].f[i] = a * b; } }  // 00045006 mulps xmm3, [0x007B33E0]
+    { uint32_t ea = (uint32_t)(c.esp + 0x10u); MulPS(c.xmm[6], kernel::G<X86Xmm>(ea)); }  // 00044FFA mulps xmm6, [esp+0x10]
+    { uint32_t ea = (uint32_t)(0x7B3400u); MulPS(c.xmm[6], kernel::G<X86Xmm>(ea)); }  // 00044FFF mulps xmm6, [0x007B3400]
+    { uint32_t ea = (uint32_t)(0x7B33E0u); MulPS(c.xmm[3], kernel::G<X86Xmm>(ea)); }  // 00045006 mulps xmm3, [0x007B33E0]
     c.xmm[7] = c.xmm[6];  // 0004500D movaps xmm7, xmm6
     c.xmm[6] = M128(c.esp + 0x30u);  // 00045010 movaps xmm6, [esp+0x30]
     AddPs(c.xmm[6], c.xmm[7]);  // 00045015 addps xmm6, xmm7
@@ -355,7 +356,7 @@ void Water_GetHeight(X86Context& c) {
     c.xmm[3] = c.xmm[1];  // 00045042 movaps xmm3, xmm1
     c.xmm[1] = c.xmm[0];  // 00045045 movaps xmm1, xmm0
     { X86Xmm v = c.xmm[3]; for (int i = 0; i < 4; i++) { uint32_t a = c.xmm[1].u[i], b = v.u[i]; c.xmm[1].u[i] = a ^ b; } }  // 00045048 xorps xmm1, xmm3
-    { uint32_t ea = (uint32_t)(0x7B33A0u); X86Xmm v = kernel::G<X86Xmm>(ea); for (int i = 0; i < 4; i++) { float a = c.xmm[1].f[i], b = v.f[i]; (void)a; c.xmm[1].f[i] = a * b; } }  // 0004504B mulps xmm1, [0x007B33A0]
+    { uint32_t ea = (uint32_t)(0x7B33A0u); MulPS(c.xmm[1], kernel::G<X86Xmm>(ea)); }  // 0004504B mulps xmm1, [0x007B33A0]
     c.xmm[3] = c.xmm[1];  // 00045052 movaps xmm3, xmm1
     SubPs(c.xmm[3], c.xmm[4]);  // 00045055 subps xmm3, xmm4
     AddPs(c.xmm[3], c.xmm[4]);  // 00045058 addps xmm3, xmm4
@@ -374,14 +375,14 @@ void Water_GetHeight(X86Context& c) {
     c.xmm[3] = c.xmm[5];  // 00045087 movaps xmm3, xmm5
     MulPs(c.xmm[3], c.xmm[6]);  // 0004508A mulps xmm3, xmm6
     c.xmm[7] = c.xmm[3];  // 0004508D movaps xmm7, xmm3
-    { uint32_t ea = (uint32_t)(0x7B33F0u); X86Xmm v = kernel::G<X86Xmm>(ea); for (int i = 0; i < 4; i++) { float a = c.xmm[3].f[i], b = v.f[i]; (void)a; c.xmm[3].f[i] = a * b; } }  // 00045090 mulps xmm3, [0x007B33F0]
+    { uint32_t ea = (uint32_t)(0x7B33F0u); MulPS(c.xmm[3], kernel::G<X86Xmm>(ea)); }  // 00045090 mulps xmm3, [0x007B33F0]
     MulPs(c.xmm[7], c.xmm[6]);  // 00045097 mulps xmm7, xmm6
-    { uint32_t ea = (uint32_t)(0x7B3410u); X86Xmm v = kernel::G<X86Xmm>(ea); for (int i = 0; i < 4; i++) { float a = c.xmm[7].f[i], b = v.f[i]; (void)a; c.xmm[7].f[i] = a * b; } }  // 0004509A mulps xmm7, [0x007B3410]
+    { uint32_t ea = (uint32_t)(0x7B3410u); MulPS(c.xmm[7], kernel::G<X86Xmm>(ea)); }  // 0004509A mulps xmm7, [0x007B3410]
     M128(c.esp + 0x10u) = c.xmm[7];  // 000450A1 movaps [esp+0x10], xmm7
     c.xmm[7] = c.xmm[1];  // 000450A6 movaps xmm7, xmm1
-    { uint32_t ea = (uint32_t)(0x7B33E0u); X86Xmm v = kernel::G<X86Xmm>(ea); for (int i = 0; i < 4; i++) { float a = c.xmm[1].f[i], b = v.f[i]; (void)a; c.xmm[1].f[i] = a * b; } }  // 000450A9 mulps xmm1, [0x007B33E0]
+    { uint32_t ea = (uint32_t)(0x7B33E0u); MulPS(c.xmm[1], kernel::G<X86Xmm>(ea)); }  // 000450A9 mulps xmm1, [0x007B33E0]
     MulPs(c.xmm[7], c.xmm[6]);  // 000450B0 mulps xmm7, xmm6
-    { uint32_t ea = (uint32_t)(0x7B3400u); X86Xmm v = kernel::G<X86Xmm>(ea); for (int i = 0; i < 4; i++) { float a = c.xmm[7].f[i], b = v.f[i]; (void)a; c.xmm[7].f[i] = a * b; } }  // 000450B3 mulps xmm7, [0x007B3400]
+    { uint32_t ea = (uint32_t)(0x7B3400u); MulPS(c.xmm[7], kernel::G<X86Xmm>(ea)); }  // 000450B3 mulps xmm7, [0x007B3400]
     c.xmm[6] = M128(c.esp + 0x10u);  // 000450BA movaps xmm6, [esp+0x10]
     AddPs(c.xmm[6], c.xmm[7]);  // 000450BF addps xmm6, xmm7
     AddPs(c.xmm[6], c.xmm[3]);  // 000450C2 addps xmm6, xmm3
@@ -434,8 +435,8 @@ void Water_GetHeight(X86Context& c) {
     W32(c.esp + 0x24u, c.xmm[3].u[0]);  // 00045186 movss [esp+0x24], xmm3
     W32(c.esp + 0x20u, c.xmm[7].u[0]);  // 0004518C movss [esp+0x20], xmm7
     c.xmm[3] = M128(c.esp + 0x20u);  // 00045192 movaps xmm3, [esp+0x20]
-    { uint32_t ea = (uint32_t)(0x7B33D0u); X86Xmm v = kernel::G<X86Xmm>(ea); for (int i = 0; i < 4; i++) { float a = c.xmm[2].f[i], b = v.f[i]; (void)a; c.xmm[2].f[i] = a * b; } }  // 00045197 mulps xmm2, [0x007B33D0]
-    { uint32_t ea = (uint32_t)(0x7B33D0u); X86Xmm v = kernel::G<X86Xmm>(ea); for (int i = 0; i < 4; i++) { float a = c.xmm[5].f[i], b = v.f[i]; (void)a; c.xmm[5].f[i] = a * b; } }  // 0004519E mulps xmm5, [0x007B33D0]
+    { uint32_t ea = (uint32_t)(0x7B33D0u); MulPS(c.xmm[2], kernel::G<X86Xmm>(ea)); }  // 00045197 mulps xmm2, [0x007B33D0]
+    { uint32_t ea = (uint32_t)(0x7B33D0u); MulPS(c.xmm[5], kernel::G<X86Xmm>(ea)); }  // 0004519E mulps xmm5, [0x007B33D0]
     c.xmm[7] = c.xmm[2];  // 000451A5 movaps xmm7, xmm2
     c.xmm[2] = M128(c.esp + 0x30u);  // 000451A8 movaps xmm2, [esp+0x30]
     AddPs(c.xmm[2], c.xmm[7]);  // 000451AD addps xmm2, xmm7
@@ -485,7 +486,7 @@ void Water_GetHeight(X86Context& c) {
     M128(c.esp + 0x30u) = c.xmm[3];  // 00045256 movaps [esp+0x30], xmm3
     c.xmm[3] = M128(c.esp + 0x50u);  // 0004525B movaps xmm3, [esp+0x50]
     c.xmm[5] = c.xmm[3];  // 00045260 movaps xmm5, xmm3
-    { uint32_t ea = (uint32_t)(c.esp + 0x90u); X86Xmm v = kernel::G<X86Xmm>(ea); for (int i = 0; i < 4; i++) { float a = c.xmm[5].f[i], b = v.f[i]; (void)a; c.xmm[5].f[i] = a * b; } }  // 00045263 mulps xmm5, [esp+0x90]
+    { uint32_t ea = (uint32_t)(c.esp + 0x90u); MulPS(c.xmm[5], kernel::G<X86Xmm>(ea)); }  // 00045263 mulps xmm5, [esp+0x90]
     SubPs(c.xmm[7], c.xmm[5]);  // 0004526B subps xmm7, xmm5
     MulPs(c.xmm[7], c.xmm[3]);  // 0004526E mulps xmm7, xmm3
     MulPs(c.xmm[2], c.xmm[7]);  // 00045271 mulps xmm2, xmm7
@@ -503,14 +504,14 @@ void Water_GetHeight(X86Context& c) {
     c.xmm[5] = M128(c.eax + 0xB0u);  // 0004529F movaps xmm5, [eax+0xB0]
     SubPs(c.xmm[5], c.xmm[2]);  // 000452A6 subps xmm5, xmm2
     AddPs(c.xmm[5], c.xmm[3]);  // 000452A9 addps xmm5, xmm3
-    { uint32_t ea = (uint32_t)(c.esp + 0x30u); X86Xmm v = kernel::G<X86Xmm>(ea); for (int i = 0; i < 4; i++) { float a = c.xmm[5].f[i], b = v.f[i]; (void)a; c.xmm[5].f[i] = a * b; } }  // 000452AC mulps xmm5, [esp+0x30]
-    { uint32_t ea = (uint32_t)(c.esp + 0x60u); X86Xmm v = kernel::G<X86Xmm>(ea); for (int i = 0; i < 4; i++) { float a = c.xmm[5].f[i], b = v.f[i]; (void)a; c.xmm[5].f[i] = a * b; } }  // 000452B1 mulps xmm5, [esp+0x60]
+    { uint32_t ea = (uint32_t)(c.esp + 0x30u); MulPS(c.xmm[5], kernel::G<X86Xmm>(ea)); }  // 000452AC mulps xmm5, [esp+0x30]
+    { uint32_t ea = (uint32_t)(c.esp + 0x60u); MulPS(c.xmm[5], kernel::G<X86Xmm>(ea)); }  // 000452B1 mulps xmm5, [esp+0x60]
     c.xmm[2] = c.xmm[0];  // 000452B6 movaps xmm2, xmm0
     { X86Xmm v = c.xmm[5]; for (int i = 0; i < 4; i++) { uint32_t a = c.xmm[2].u[i], b = v.u[i]; c.xmm[2].u[i] = ~a & b; } }  // 000452B9 andnps xmm2, xmm5
     c.xmm[3] = c.xmm[2];  // 000452BC movaps xmm3, xmm2
     c.xmm[2] = c.xmm[0];  // 000452BF movaps xmm2, xmm0
     { X86Xmm v = c.xmm[3]; for (int i = 0; i < 4; i++) { uint32_t a = c.xmm[2].u[i], b = v.u[i]; c.xmm[2].u[i] = a ^ b; } }  // 000452C2 xorps xmm2, xmm3
-    { uint32_t ea = (uint32_t)(0x7B33A0u); X86Xmm v = kernel::G<X86Xmm>(ea); for (int i = 0; i < 4; i++) { float a = c.xmm[2].f[i], b = v.f[i]; (void)a; c.xmm[2].f[i] = a * b; } }  // 000452C5 mulps xmm2, [0x007B33A0]
+    { uint32_t ea = (uint32_t)(0x7B33A0u); MulPS(c.xmm[2], kernel::G<X86Xmm>(ea)); }  // 000452C5 mulps xmm2, [0x007B33A0]
     c.xmm[3] = c.xmm[2];  // 000452CC movaps xmm3, xmm2
     SubPs(c.xmm[3], c.xmm[4]);  // 000452CF subps xmm3, xmm4
     AddPs(c.xmm[3], c.xmm[4]);  // 000452D2 addps xmm3, xmm4
@@ -525,22 +526,22 @@ void Water_GetHeight(X86Context& c) {
     c.xmm[2] = c.xmm[0];  // 000452F5 movaps xmm2, xmm0
     MulPs(c.xmm[2], c.xmm[3]);  // 000452F8 mulps xmm2, xmm3
     c.xmm[7] = c.xmm[2];  // 000452FB movaps xmm7, xmm2
-    { uint32_t ea = (uint32_t)(0x7B33E0u); X86Xmm v = kernel::G<X86Xmm>(ea); for (int i = 0; i < 4; i++) { float a = c.xmm[2].f[i], b = v.f[i]; (void)a; c.xmm[2].f[i] = a * b; } }  // 000452FE mulps xmm2, [0x007B33E0]
+    { uint32_t ea = (uint32_t)(0x7B33E0u); MulPS(c.xmm[2], kernel::G<X86Xmm>(ea)); }  // 000452FE mulps xmm2, [0x007B33E0]
     c.xmm[3] = c.xmm[0];  // 00045305 movaps xmm3, xmm0
-    { uint32_t ea = (uint32_t)(0x7B33D0u); X86Xmm v = kernel::G<X86Xmm>(ea); for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a * b; } }  // 00045308 mulps xmm0, [0x007B33D0]
+    { uint32_t ea = (uint32_t)(0x7B33D0u); MulPS(c.xmm[0], kernel::G<X86Xmm>(ea)); }  // 00045308 mulps xmm0, [0x007B33D0]
     MulPs(c.xmm[3], c.xmm[4]);  // 0004530F mulps xmm3, xmm4
     c.xmm[5] = c.xmm[3];  // 00045312 movaps xmm5, xmm3
-    { uint32_t ea = (uint32_t)(0x7B33F0u); X86Xmm v = kernel::G<X86Xmm>(ea); for (int i = 0; i < 4; i++) { float a = c.xmm[3].f[i], b = v.f[i]; (void)a; c.xmm[3].f[i] = a * b; } }  // 00045315 mulps xmm3, [0x007B33F0]
+    { uint32_t ea = (uint32_t)(0x7B33F0u); MulPS(c.xmm[3], kernel::G<X86Xmm>(ea)); }  // 00045315 mulps xmm3, [0x007B33F0]
     MulPs(c.xmm[5], c.xmm[4]);  // 0004531C mulps xmm5, xmm4
-    { uint32_t ea = (uint32_t)(0x7B3410u); X86Xmm v = kernel::G<X86Xmm>(ea); for (int i = 0; i < 4; i++) { float a = c.xmm[5].f[i], b = v.f[i]; (void)a; c.xmm[5].f[i] = a * b; } }  // 0004531F mulps xmm5, [0x007B3410]
+    { uint32_t ea = (uint32_t)(0x7B3410u); MulPS(c.xmm[5], kernel::G<X86Xmm>(ea)); }  // 0004531F mulps xmm5, [0x007B3410]
     MulPs(c.xmm[7], c.xmm[4]);  // 00045326 mulps xmm7, xmm4
-    { uint32_t ea = (uint32_t)(0x7B3400u); X86Xmm v = kernel::G<X86Xmm>(ea); for (int i = 0; i < 4; i++) { float a = c.xmm[7].f[i], b = v.f[i]; (void)a; c.xmm[7].f[i] = a * b; } }  // 00045329 mulps xmm7, [0x007B3400]
+    { uint32_t ea = (uint32_t)(0x7B3400u); MulPS(c.xmm[7], kernel::G<X86Xmm>(ea)); }  // 00045329 mulps xmm7, [0x007B3400]
     AddPs(c.xmm[5], c.xmm[7]);  // 00045330 addps xmm5, xmm7
     AddPs(c.xmm[5], c.xmm[3]);  // 00045333 addps xmm5, xmm3
     c.xmm[3] = M128(c.esp + 0x70u);  // 00045336 movaps xmm3, [esp+0x70]
     AddPs(c.xmm[5], c.xmm[2]);  // 0004533B addps xmm5, xmm2
     c.xmm[2] = c.xmm[3];  // 0004533E movaps xmm2, xmm3
-    { uint32_t ea = (uint32_t)(c.esp + 0x40u); X86Xmm v = kernel::G<X86Xmm>(ea); for (int i = 0; i < 4; i++) { float a = c.xmm[2].f[i], b = v.f[i]; (void)a; c.xmm[2].f[i] = a * b; } }  // 00045341 mulps xmm2, [esp+0x40]
+    { uint32_t ea = (uint32_t)(c.esp + 0x40u); MulPS(c.xmm[2], kernel::G<X86Xmm>(ea)); }  // 00045341 mulps xmm2, [esp+0x40]
     c.xmm[4] = c.xmm[2];  // 00045346 movaps xmm4, xmm2
     c.xmm[2] = M128(0x7B32A0u);  // 00045349 movaps xmm2, [0x007B32A0]
     SubPs(c.xmm[2], c.xmm[4]);  // 00045350 subps xmm2, xmm4
@@ -557,7 +558,7 @@ void Water_GetHeight(X86Context& c) {
     ShufPs(c.xmm[1], c.xmm[6], 0x00u);  // 00045378 shufps xmm1, xmm6, 0x00
     { X86Xmm v = c.xmm[3]; for (int i = 0; i < 4; i++) { float a = c.xmm[1].f[i], b = v.f[i]; (void)a; c.xmm[1].f[i] = sse_max(a, b); } }  // 0004537C maxps xmm1, xmm3
     SubPs(c.xmm[2], c.xmm[1]);  // 0004537F subps xmm2, xmm1
-    { uint32_t ea = (uint32_t)(c.esp); X86Xmm v = kernel::G<X86Xmm>(ea); for (int i = 0; i < 4; i++) { float a = c.xmm[2].f[i], b = v.f[i]; (void)a; c.xmm[2].f[i] = a * b; } }  // 00045382 mulps xmm2, [esp]
+    { uint32_t ea = (uint32_t)(c.esp); MulPS(c.xmm[2], kernel::G<X86Xmm>(ea)); }  // 00045382 mulps xmm2, [esp]
     c.xmm[0] = c.xmm[5];  // 00045386 movaps xmm0, xmm5
     MulPs(c.xmm[0], c.xmm[2]);  // 00045389 mulps xmm0, xmm2
     c.xmm[1] = c.xmm[0];  // 0004538C movaps xmm1, xmm0
@@ -565,9 +566,9 @@ void Water_GetHeight(X86Context& c) {
     AddPs(c.xmm[0], c.xmm[1]);  // 00045393 addps xmm0, xmm1
     c.xmm[1] = c.xmm[0];  // 00045396 movaps xmm1, xmm0
     ShufPs(c.xmm[1], c.xmm[0], 0x01u);  // 00045399 shufps xmm1, xmm0, 0x01
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 0004539D addss xmm0, xmm1
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 0004539D addss xmm0, xmm1
     c.xmm[1] = M128(c.eax);  // 000453A1 movaps xmm1, [eax]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 000453A4 addss xmm0, xmm1
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 000453A4 addss xmm0, xmm1
     M128(c.esp + 0x40u) = c.xmm[0];  // 000453A8 movaps [esp+0x40], xmm0
     x87_push(c, double(F(c.esp + 0x40u)));  // 000453AD fld [esp+0x40]
     c.esp = c.ebp;  // 000453B1 mov esp, ebp

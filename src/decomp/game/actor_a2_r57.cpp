@@ -3,6 +3,7 @@
 // the game. How each was checked is in its row of the batch table.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -135,8 +136,8 @@ void Actor_UpdateTurnAnims(X86Context& c) {
         { ST(c, 0) = std::fabs(ST(c, 0)); }  // 00207EC3 fabs
         FstpF(c, c.esp + 0x18u);  // 00207EC5 fstp [esp+0x18]
         x87_push(c, double(F(c.esp + 0x18u)));  // 00207EC9 fld [esp+0x18]
-        { uint32_t ea = (uint32_t)(0x83EF10u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d / s)); }  // 00207ECD fdiv [0x0083EF10]
-        { uint32_t ea = (uint32_t)(0x83EB20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (s - d)); }  // 00207ED3 fsubr [0x0083EB20]
+        { uint32_t ea = (uint32_t)(0x83EF10u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Div(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00207ECD fdiv [0x0083EF10]
+        { uint32_t ea = (uint32_t)(0x83EB20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87SubR(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00207ED3 fsubr [0x0083EB20]
         FstpF(c, c.esp + 0x20u);  // 00207ED9 fstp [esp+0x20]
         goto loc_00207EE5;  // 00207EDD jmp 0x00207EE5
     }
@@ -194,10 +195,10 @@ loc_00207F00:
     c.eax = uint32_t(R16(c.eax + c.ecx * 1 + 0x20u));  // 00207F85 movzx eax, word ptr [eax+ecx*1+0x20]
     LoadSS(c, 2, R32(c.esp + 0x70u));  // 00207F8A movss xmm2, dword ptr [esp+0x70]
     c.ecx = R32(c.esp + 0x7Cu);  // 00207F90 mov ecx, [esp+0x7C]
-    c.xmm[2].f[0] = c.xmm[2].f[0] * F(0x83EB34u);  // 00207F94 mulss xmm2, [0x0083EB34]
+    c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], F(0x83EB34u));  // 00207F94 mulss xmm2, [0x0083EB34]
     c.xmm[2].f[0] = c.xmm[2].f[0] / F(c.ecx + 0x838u);  // 00207F9C divss xmm2, [ecx+0x838]
     c.xmm[1].f[0] = float(int32_t(c.eax));  // 00207FA4 cvtsi2ss xmm1, eax
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(0x83EB24u);  // 00207FA8 mulss xmm1, [0x0083EB24]
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], F(0x83EB24u));  // 00207FA8 mulss xmm1, [0x0083EB24]
     c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[2].f[0];  // 00207FB0 subss xmm1, xmm2
     if (c.xmm[0].f[0] > c.xmm[1].f[0]) {  // 00207FB7 jbe 0x00207FBE
         c.xmm[1] = c.xmm[0];  // 00207FB9 movaps xmm1, xmm0
@@ -244,14 +245,14 @@ loc_00207FCB:
     W32(c.esp + 0x4Cu, c.xmm[0].u[0]);  // 00208033 movss [esp+0x4C], xmm0
 loc_00208039:
     x87_push(c, double(F(0x83EB20u)));  // 00208039 fld [0x0083EB20]
-    { uint32_t ea = (uint32_t)(c.esp + 0x2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d - s)); }  // 0020803F fsub [esp+0x2C]
+    { uint32_t ea = (uint32_t)(c.esp + 0x2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0020803F fsub [esp+0x2C]
     FstpF(c, c.esp + 0x28u);  // 00208043 fstp [esp+0x28]
     x87_push(c, double(F(c.esp + 0x4Cu)));  // 00208047 fld [esp+0x4C]
-    { uint32_t ea = (uint32_t)(c.esp + 0x28u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d - s)); }  // 0020804B fsub [esp+0x28]
+    { uint32_t ea = (uint32_t)(c.esp + 0x28u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0020804B fsub [esp+0x28]
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 0020804F fabs
     FstpF(c, c.esp + 0x30u);  // 00208051 fstp [esp+0x30]
     x87_push(c, double(F(c.esp + 0x30u)));  // 00208055 fld [esp+0x30]
-    { uint32_t ea = (uint32_t)(c.esp + 0x48u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 00208059 fmul [esp+0x48]
+    { uint32_t ea = (uint32_t)(c.esp + 0x48u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00208059 fmul [esp+0x48]
     FstpF(c, c.esp + 0x30u);  // 0020805D fstp [esp+0x30]
     x87_push(c, double(F(0x83EAFCu)));  // 00208061 fld [0x0083EAFC]
     x87_push(c, double(F(c.esp + 0x30u)));  // 00208067 fld [esp+0x30]
@@ -309,7 +310,7 @@ loc_00208100:
     c.edx = c.edx & 0x7FFFFFFFu;  // 0020812D and edx, 0x7FFFFFFF
     W32(c.esp + 0x28u, c.edx);  // 00208133 mov [esp+0x28], edx
     LoadSS(c, 1, R32(c.esp + 0x28u));  // 00208137 movss xmm1, dword ptr [esp+0x28]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.esp + 0x38u);  // 0020813D mulss xmm1, [esp+0x38]
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], F(c.esp + 0x38u));  // 0020813D mulss xmm1, [esp+0x38]
     fa = c.xmm[3].f[0]; fb = c.xmm[1].f[0];
     W32(c.ecx + 0x20u, c.xmm[2].u[0]);  // 00208146 movss [ecx+0x20], xmm2
     W32(c.ecx + 0x1Cu, c.xmm[1].u[0]);  // 0020814B movss [ecx+0x1C], xmm1
@@ -320,7 +321,7 @@ loc_00208100:
     LoadSS(c, 1, R32(c.ecx + 0x24u));  // 00208159 movss xmm1, dword ptr [ecx+0x24]
     SetHigh8(c.eax, LahfOf(c.xmm[1].f[0], c.xmm[0].f[0]));  // 00208161 lahf
     if (EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_00208170;  // 00208165 jp 0x00208170
-    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[3].f[0];  // 00208167 mulss xmm2, xmm3
+    c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], c.xmm[3].f[0]);  // 00208167 mulss xmm2, xmm3
 loc_0020816B:
     W32(c.ecx + 0x24u, c.xmm[2].u[0]);  // 0020816B movss [ecx+0x24], xmm2
 loc_00208170:
@@ -376,11 +377,11 @@ loc_00208188:
     W32(c.esp + 0x40u, c.xmm[2].u[0]);  // 0020821D movss [esp+0x40], xmm2
 loc_00208223:
     x87_push(c, double(F(c.esp + 0x40u)));  // 00208223 fld [esp+0x40]
-    { uint32_t ea = (uint32_t)(c.esp + 0x2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d - s)); }  // 00208227 fsub [esp+0x2C]
+    { uint32_t ea = (uint32_t)(c.esp + 0x2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00208227 fsub [esp+0x2C]
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 0020822B fabs
     FstpF(c, c.esp + 0x14u);  // 0020822D fstp [esp+0x14]
     x87_push(c, double(F(c.esp + 0x14u)));  // 00208231 fld [esp+0x14]
-    { uint32_t ea = (uint32_t)(c.esp + 0x48u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 00208235 fmul [esp+0x48]
+    { uint32_t ea = (uint32_t)(c.esp + 0x48u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00208235 fmul [esp+0x48]
     FstpF(c, c.esp + 0x30u);  // 00208239 fstp [esp+0x30]
     x87_push(c, double(F(0x83EAFCu)));  // 0020823D fld [0x0083EAFC]
     x87_push(c, double(F(c.esp + 0x30u)));  // 00208243 fld [esp+0x30]
@@ -436,7 +437,7 @@ loc_002082D2:
     c.eax = c.eax & 0x7FFFFFFFu;  // 002082FF and eax, 0x7FFFFFFF
     W32(c.esp + 0x14u, c.eax);  // 00208304 mov [esp+0x14], eax
     LoadSS(c, 0, R32(c.esp + 0x14u));  // 00208308 movss xmm0, dword ptr [esp+0x14]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x10u);  // 0020830E mulss xmm0, [esp+0x10]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x10u));  // 0020830E mulss xmm0, [esp+0x10]
     fa = c.xmm[3].f[0]; fb = c.xmm[0].f[0];
     W32(c.ecx + 0x20u, c.xmm[1].u[0]);  // 00208317 movss [ecx+0x20], xmm1
     W32(c.ecx + 0x1Cu, c.xmm[0].u[0]);  // 0020831C movss [ecx+0x1C], xmm0
@@ -447,7 +448,7 @@ loc_002082D2:
     LoadSS(c, 0, R32(c.ecx + 0x24u));  // 0020832A movss xmm0, dword ptr [ecx+0x24]
     SetHigh8(c.eax, LahfOf(c.xmm[0].f[0], c.xmm[2].f[0]));  // 00208332 lahf
     if (EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_00208341;  // 00208336 jp 0x00208341
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[3].f[0];  // 00208338 mulss xmm1, xmm3
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[3].f[0]);  // 00208338 mulss xmm1, xmm3
 loc_0020833C:
     W32(c.ecx + 0x24u, c.xmm[1].u[0]);  // 0020833C movss [ecx+0x24], xmm1
 loc_00208341:
@@ -513,14 +514,14 @@ loc_002083A0:
     W32(c.esp + 0x18u, c.xmm[0].u[0]);  // 00208408 movss [esp+0x18], xmm0
 loc_0020840E:
     x87_push(c, double(F(0x83EB20u)));  // 0020840E fld [0x0083EB20]
-    { uint32_t ea = (uint32_t)(c.esp + 0x20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d - s)); }  // 00208414 fsub [esp+0x20]
+    { uint32_t ea = (uint32_t)(c.esp + 0x20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00208414 fsub [esp+0x20]
     FstpF(c, c.esp + 0x40u);  // 00208418 fstp [esp+0x40]
     x87_push(c, double(F(c.esp + 0x18u)));  // 0020841C fld [esp+0x18]
-    { uint32_t ea = (uint32_t)(c.esp + 0x40u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d - s)); }  // 00208420 fsub [esp+0x40]
+    { uint32_t ea = (uint32_t)(c.esp + 0x40u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00208420 fsub [esp+0x40]
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 00208424 fabs
     FstpF(c, c.esp + 0xCu);  // 00208426 fstp [esp+0x0C]
     x87_push(c, double(F(c.esp + 0xCu)));  // 0020842A fld [esp+0x0C]
-    { uint32_t ea = (uint32_t)(c.esp + 0x48u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 0020842E fmul [esp+0x48]
+    { uint32_t ea = (uint32_t)(c.esp + 0x48u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0020842E fmul [esp+0x48]
     FstpF(c, c.esp + 0x10u);  // 00208432 fstp [esp+0x10]
     x87_push(c, double(F(0x83EAFCu)));  // 00208436 fld [0x0083EAFC]
     x87_push(c, double(F(c.esp + 0x10u)));  // 0020843C fld [esp+0x10]
@@ -577,7 +578,7 @@ loc_002084D1:
     c.eax = c.eax & 0x7FFFFFFFu;  // 002084FE and eax, 0x7FFFFFFF
     W32(c.esp + 0xCu, c.eax);  // 00208503 mov [esp+0x0C], eax
     LoadSS(c, 1, R32(c.esp + 0xCu));  // 00208507 movss xmm1, dword ptr [esp+0x0C]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.esp + 0x14u);  // 0020850D mulss xmm1, [esp+0x14]
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], F(c.esp + 0x14u));  // 0020850D mulss xmm1, [esp+0x14]
     fa = c.xmm[3].f[0]; fb = c.xmm[1].f[0];
     W32(c.ecx + 0x20u, c.xmm[2].u[0]);  // 00208516 movss [ecx+0x20], xmm2
     W32(c.ecx + 0x1Cu, c.xmm[1].u[0]);  // 0020851B movss [ecx+0x1C], xmm1
@@ -588,7 +589,7 @@ loc_002084D1:
     LoadSS(c, 1, R32(c.ecx + 0x24u));  // 00208529 movss xmm1, dword ptr [ecx+0x24]
     SetHigh8(c.eax, LahfOf(c.xmm[1].f[0], c.xmm[0].f[0]));  // 00208531 lahf
     if (EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_00208540;  // 00208535 jp 0x00208540
-    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[3].f[0];  // 00208537 mulss xmm2, xmm3
+    c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], c.xmm[3].f[0]);  // 00208537 mulss xmm2, xmm3
 loc_0020853B:
     W32(c.ecx + 0x24u, c.xmm[2].u[0]);  // 0020853B movss [ecx+0x24], xmm2
 loc_00208540:
@@ -618,11 +619,11 @@ loc_00208561:
     W32(c.esp + 0x38u, c.xmm[0].u[0]);  // 002085A3 movss [esp+0x38], xmm0
 loc_002085A9:
     x87_push(c, double(F(c.esp + 0x38u)));  // 002085A9 fld [esp+0x38]
-    { uint32_t ea = (uint32_t)(c.esp + 0x20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d - s)); }  // 002085AD fsub [esp+0x20]
+    { uint32_t ea = (uint32_t)(c.esp + 0x20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002085AD fsub [esp+0x20]
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 002085B1 fabs
     FstpF(c, c.esp + 0xCu);  // 002085B3 fstp [esp+0x0C]
     x87_push(c, double(F(c.esp + 0xCu)));  // 002085B7 fld [esp+0x0C]
-    { uint32_t ea = (uint32_t)(c.esp + 0x48u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 002085BB fmul [esp+0x48]
+    { uint32_t ea = (uint32_t)(c.esp + 0x48u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002085BB fmul [esp+0x48]
     FstpF(c, c.esp + 0x10u);  // 002085BF fstp [esp+0x10]
     x87_push(c, double(F(0x83EAFCu)));  // 002085C3 fld [0x0083EAFC]
     x87_push(c, double(F(c.esp + 0x10u)));  // 002085C9 fld [esp+0x10]
@@ -678,7 +679,7 @@ loc_00208658:
     c.eax = c.eax & 0x7FFFFFFFu;  // 00208685 and eax, 0x7FFFFFFF
     W32(c.esp + 0xCu, c.eax);  // 0020868A mov [esp+0x0C], eax
     LoadSS(c, 1, R32(c.esp + 0xCu));  // 0020868E movss xmm1, dword ptr [esp+0x0C]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.esp + 0x28u);  // 00208694 mulss xmm1, [esp+0x28]
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], F(c.esp + 0x28u));  // 00208694 mulss xmm1, [esp+0x28]
     fa = c.xmm[3].f[0]; fb = c.xmm[1].f[0];
     W32(c.ecx + 0x20u, c.xmm[2].u[0]);  // 0020869D movss [ecx+0x20], xmm2
     W32(c.ecx + 0x1Cu, c.xmm[1].u[0]);  // 002086A2 movss [ecx+0x1C], xmm1
@@ -689,7 +690,7 @@ loc_00208658:
     LoadSS(c, 1, R32(c.ecx + 0x24u));  // 002086B0 movss xmm1, dword ptr [ecx+0x24]
     SetHigh8(c.eax, LahfOf(c.xmm[1].f[0], c.xmm[0].f[0]));  // 002086B8 lahf
     if (EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_002086C7;  // 002086BC jp 0x002086C7
-    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[3].f[0];  // 002086BE mulss xmm2, xmm3
+    c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], c.xmm[3].f[0]);  // 002086BE mulss xmm2, xmm3
 loc_002086C2:
     W32(c.ecx + 0x24u, c.xmm[2].u[0]);  // 002086C2 movss [ecx+0x24], xmm2
 loc_002086C7:
@@ -715,11 +716,11 @@ loc_002086E8:
 loc_00208714:
     x87_push(c, double(F(c.esp + 0x34u)));  // 00208714 fld [esp+0x34]
     LoadSS(c, 4, R32(0x83EB20u));  // 00208718 movss xmm4, dword ptr [0x0083EB20]
-    { uint32_t ea = (uint32_t)(0x83EB20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d - s)); }  // 00208720 fsub [0x0083EB20]
+    { uint32_t ea = (uint32_t)(0x83EB20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00208720 fsub [0x0083EB20]
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 00208726 fabs
     FstpF(c, c.esp + 0xCu);  // 00208728 fstp [esp+0x0C]
     x87_push(c, double(F(c.esp + 0xCu)));  // 0020872C fld [esp+0x0C]
-    { uint32_t ea = (uint32_t)(c.esp + 0x48u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 00208730 fmul [esp+0x48]
+    { uint32_t ea = (uint32_t)(c.esp + 0x48u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00208730 fmul [esp+0x48]
     FstpF(c, c.esp + 0x10u);  // 00208734 fstp [esp+0x10]
     x87_push(c, double(F(0x83EAFCu)));  // 00208738 fld [0x0083EAFC]
     x87_push(c, double(F(c.esp + 0x10u)));  // 0020873E fld [esp+0x10]
@@ -754,7 +755,7 @@ loc_0020875A:
     c.eax = c.eax & 0x7FFFFFFFu;  // 002087A2 and eax, 0x7FFFFFFF
     W32(c.esp + 0xCu, c.eax);  // 002087A7 mov [esp+0x0C], eax
     LoadSS(c, 2, R32(c.esp + 0xCu));  // 002087AB movss xmm2, dword ptr [esp+0x0C]
-    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[3].f[0];  // 002087B1 mulss xmm2, xmm3
+    c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], c.xmm[3].f[0]);  // 002087B1 mulss xmm2, xmm3
     LoadSS(c, 3, R32(0x83EB4Cu));  // 002087B5 movss xmm3, dword ptr [0x0083EB4C]
     fa = c.xmm[3].f[0]; fb = c.xmm[2].f[0];
     W32(c.ecx + 0x20u, c.xmm[1].u[0]);  // 002087C0 movss [ecx+0x20], xmm1
@@ -766,7 +767,7 @@ loc_0020875A:
     LoadSS(c, 2, R32(c.ecx + 0x24u));  // 002087D3 movss xmm2, dword ptr [ecx+0x24]
     SetHigh8(c.eax, LahfOf(c.xmm[2].f[0], c.xmm[0].f[0]));  // 002087DB lahf
     if (EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_002087EA;  // 002087DF jp 0x002087EA
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[3].f[0];  // 002087E1 mulss xmm1, xmm3
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[3].f[0]);  // 002087E1 mulss xmm1, xmm3
 loc_002087E5:
     W32(c.ecx + 0x24u, c.xmm[1].u[0]);  // 002087E5 movss [ecx+0x24], xmm1
 loc_002087EA:
@@ -1186,7 +1187,7 @@ loc_00208D16:
     { X86Xmm a = c.xmm[1], b = c.xmm[0]; c.xmm[1].u[0] = a.u[0]; c.xmm[1].u[1] = a.u[0]; c.xmm[1].u[2] = b.u[0]; c.xmm[1].u[3] = b.u[0]; }  // 00208D8A shufps xmm1, xmm0, 0x00
     c.xmm[2] = c.xmm[1];  // 00208D8E movaps xmm2, xmm1
     { uint32_t ea = (uint32_t)(c.esp + 0x90u); c.xmm[1] = kernel::G<X86Xmm>(ea); }  // 00208D91 movaps xmm1, [esp+0x90]
-    { X86Xmm v = c.xmm[2]; for (int i = 0; i < 4; i++) { float a = c.xmm[1].f[i], b = v.f[i]; (void)a; c.xmm[1].f[i] = a * b; } }  // 00208D99 mulps xmm1, xmm2
+    MulPS(c.xmm[1], c.xmm[2]);  // 00208D99 mulps xmm1, xmm2
     W32(c.esp + 0x60u, c.edx);  // 00208D9C mov [esp+0x60], edx
     c.edx = R32(c.eax + 0x4u);  // 00208DA0 mov edx, [eax+0x04]
     c.xmm[2] = c.xmm[0];  // 00208DA3 movaps xmm2, xmm0
@@ -1197,17 +1198,17 @@ loc_00208D16:
     W32(c.esp + 0x88u, c.esi);  // 00208DB4 mov [esp+0x88], esi
     { uint32_t ea = (uint32_t)(c.esp + 0x80u); c.xmm[3] = kernel::G<X86Xmm>(ea); }  // 00208DBB movaps xmm3, [esp+0x80]
     c.esi = R32(c.esp + 0x3Cu);  // 00208DC3 mov esi, [esp+0x3C]
-    { X86Xmm v = c.xmm[2]; for (int i = 0; i < 4; i++) { float a = c.xmm[3].f[i], b = v.f[i]; (void)a; c.xmm[3].f[i] = a * b; } }  // 00208DC7 mulps xmm3, xmm2
+    MulPS(c.xmm[3], c.xmm[2]);  // 00208DC7 mulps xmm3, xmm2
     c.xmm[2] = c.xmm[0];  // 00208DCA movaps xmm2, xmm0
     { X86Xmm a = c.xmm[2], b = c.xmm[0]; c.xmm[2].u[0] = a.u[2]; c.xmm[2].u[1] = a.u[2]; c.xmm[2].u[2] = b.u[2]; c.xmm[2].u[3] = b.u[2]; }  // 00208DCD shufps xmm2, xmm0, 0xAA
-    { X86Xmm v = c.xmm[3]; for (int i = 0; i < 4; i++) { float a = c.xmm[1].f[i], b = v.f[i]; (void)a; c.xmm[1].f[i] = a + b; } }  // 00208DD1 addps xmm1, xmm3
+    AddPS(c.xmm[1], c.xmm[3]);  // 00208DD1 addps xmm1, xmm3
     LoadSS(c, 3, R32(c.ecx + 0x150u));  // 00208DD4 movss xmm3, dword ptr [ecx+0x150]
     W32(c.esp + 0x68u, c.edx);  // 00208DDC mov [esp+0x68], edx
     W32(c.esp + 0x6Cu, c.eax);  // 00208DE0 mov [esp+0x6C], eax
     { uint32_t ea = (uint32_t)(c.esp + 0x60u); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 00208DE4 movaps xmm0, [esp+0x60]
-    { X86Xmm v = c.xmm[2]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a * b; } }  // 00208DE9 mulps xmm0, xmm2
+    MulPS(c.xmm[0], c.xmm[2]);  // 00208DE9 mulps xmm0, xmm2
     LoadSS(c, 2, R32(c.esp + 0x148u));  // 00208DEC movss xmm2, dword ptr [esp+0x148]
-    { X86Xmm v = c.xmm[0]; for (int i = 0; i < 4; i++) { float a = c.xmm[1].f[i], b = v.f[i]; (void)a; c.xmm[1].f[i] = a + b; } }  // 00208DF5 addps xmm1, xmm0
+    AddPS(c.xmm[1], c.xmm[0]);  // 00208DF5 addps xmm1, xmm0
     LoadSS(c, 0, R32(c.esp + 0x140u));  // 00208DF8 movss xmm0, dword ptr [esp+0x140]
     { uint32_t ea = (uint32_t)(c.esp + 0x100u); kernel::G<X86Xmm>(ea) = c.xmm[1]; }  // 00208E01 movaps [esp+0x100], xmm1
     c.xmm[2].f[0] = c.xmm[2].f[0] - F(c.esp + 0x108u);  // 00208E09 subss xmm2, [esp+0x108]
@@ -1218,30 +1219,30 @@ loc_00208D16:
     c.xmm[2].f[0] = c.xmm[2].f[0] - F(c.esi + 0x148u);  // 00208E36 subss xmm2, [esi+0x148]
     W32(c.esp + 0x68u, c.xmm[2].u[0]);  // 00208E3E movss [esp+0x68], xmm2
     x87_push(c, double(F(c.esp + 0x68u)));  // 00208E44 fld [esp+0x68]
-    { uint32_t ea = (uint32_t)(c.esp + 0x68u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 00208E48 fmul [esp+0x68]
+    { uint32_t ea = (uint32_t)(c.esp + 0x68u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00208E48 fmul [esp+0x68]
     W32(c.esp + 0x94u, c.xmm[1].u[0]);  // 00208E4C movss [esp+0x94], xmm1
     c.xmm[1].f[0] = c.xmm[1].f[0] - F(c.esi + 0x144u);  // 00208E55 subss xmm1, [esi+0x144]
     W32(c.esp + 0x64u, c.xmm[1].u[0]);  // 00208E5D movss [esp+0x64], xmm1
     x87_push(c, double(F(c.esp + 0x64u)));  // 00208E63 fld [esp+0x64]
-    { uint32_t ea = (uint32_t)(c.esp + 0x64u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 00208E67 fmul [esp+0x64]
+    { uint32_t ea = (uint32_t)(c.esp + 0x64u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00208E67 fmul [esp+0x64]
     W32(c.esp + 0x90u, c.xmm[0].u[0]);  // 00208E6B movss [esp+0x90], xmm0
     c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esi + 0x140u);  // 00208E74 subss xmm0, [esi+0x140]
     W32(c.esp + 0x60u, c.xmm[0].u[0]);  // 00208E7C movss [esp+0x60], xmm0
-    { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, (d + s)); x87_pop(c); }  // 00208E82 faddp st1, st0
+    { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, X87Add(d, s)); x87_pop(c); }  // 00208E82 faddp st1, st0
     W32(c.esp + 0x80u, c.xmm[3].u[0]);  // 00208E84 movss [esp+0x80], xmm3
     x87_push(c, double(F(c.esp + 0x60u)));  // 00208E8D fld [esp+0x60]
     LoadSS(c, 3, R32(c.ecx + 0x154u));  // 00208E91 movss xmm3, dword ptr [ecx+0x154]
-    { uint32_t ea = (uint32_t)(c.esp + 0x60u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 00208E99 fmul [esp+0x60]
+    { uint32_t ea = (uint32_t)(c.esp + 0x60u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00208E99 fmul [esp+0x60]
     W32(c.esp + 0x84u, c.xmm[3].u[0]);  // 00208E9D movss [esp+0x84], xmm3
     LoadSS(c, 3, R32(c.ecx + 0x158u));  // 00208EA6 movss xmm3, dword ptr [ecx+0x158]
     W32(c.esp + 0x88u, c.xmm[3].u[0]);  // 00208EAE movss [esp+0x88], xmm3
-    { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, (d + s)); x87_pop(c); }  // 00208EB7 faddp st1, st0
+    { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, X87Add(d, s)); x87_pop(c); }  // 00208EB7 faddp st1, st0
     CallAt(c, 0x0033ACF4, 0x00208EBE);  // 00208EB9 call 0x0033ACF4
     FstpF(c, c.esp + 0xCu);  // 00208EBE fstp [esp+0x0C]
     x87_push(c, double(F(c.esp + 0xCu)));  // 00208EC2 fld [esp+0x0C]
     FstpF(c, c.esp + 0x3Cu);  // 00208EC6 fstp [esp+0x3C]
     x87_push(c, double(F(0x8DDAA0u)));  // 00208ECA fld [0x008DDAA0]
-    { uint32_t ea = (uint32_t)(0x83ED04u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 00208ED0 fmul [0x0083ED04]
+    { uint32_t ea = (uint32_t)(0x83ED04u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00208ED0 fmul [0x0083ED04]
     x87_push(c, double(F(c.esp + 0x3Cu)));  // 00208ED6 fld [esp+0x3C]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 00208EDA fxch st1
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00208EDC fcomip st0, st1
@@ -1256,19 +1257,19 @@ loc_00208D16:
     }
     LoadSS(c, 0, R32(0x83ED04u));  // 00208F0F movss xmm0, dword ptr [0x0083ED04]
     c.xmm[0].f[0] = c.xmm[0].f[0] / F(c.esp + 0x3Cu);  // 00208F17 divss xmm0, [esp+0x3C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x8DDAA0u);  // 00208F1D mulss xmm0, [0x008DDAA0]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x8DDAA0u));  // 00208F1D mulss xmm0, [0x008DDAA0]
     LoadSS(c, 1, R32(c.esp + 0x60u));  // 00208F25 movss xmm1, dword ptr [esp+0x60]
     LoadSS(c, 2, R32(c.esp + 0x64u));  // 00208F2B movss xmm2, dword ptr [esp+0x64]
     LoadSS(c, 3, R32(c.esp + 0x68u));  // 00208F31 movss xmm3, dword ptr [esp+0x68]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 00208F37 mulss xmm1, xmm0
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.esi + 0x140u);  // 00208F3B addss xmm1, [esi+0x140]
-    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[0].f[0];  // 00208F43 mulss xmm2, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 00208F37 mulss xmm1, xmm0
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(c.esi + 0x140u));  // 00208F3B addss xmm1, [esi+0x140]
+    c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], c.xmm[0].f[0]);  // 00208F43 mulss xmm2, xmm0
     W32(c.esi + 0x140u, c.xmm[1].u[0]);  // 00208F47 movss [esi+0x140], xmm1
-    c.xmm[2].f[0] = c.xmm[2].f[0] + F(c.esi + 0x144u);  // 00208F4F addss xmm2, [esi+0x144]
-    c.xmm[3].f[0] = c.xmm[3].f[0] * c.xmm[0].f[0];  // 00208F57 mulss xmm3, xmm0
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(c.esi + 0x144u));  // 00208F4F addss xmm2, [esi+0x144]
+    c.xmm[3].f[0] = MulSS(c.xmm[3].f[0], c.xmm[0].f[0]);  // 00208F57 mulss xmm3, xmm0
     c.xmm[0] = c.xmm[3];  // 00208F5B movaps xmm0, xmm3
     W32(c.esi + 0x144u, c.xmm[2].u[0]);  // 00208F5E movss [esi+0x144], xmm2
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esi + 0x148u);  // 00208F66 addss xmm0, [esi+0x148]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esi + 0x148u));  // 00208F66 addss xmm0, [esi+0x148]
 loc_00208F6E:
     LoadSS(c, 2, R32(0x83EBCCu));  // 00208F6E movss xmm2, dword ptr [0x0083EBCC]
     W32(c.esi + 0x148u, c.xmm[0].u[0]);  // 00208F76 movss [esi+0x148], xmm0
@@ -1276,7 +1277,7 @@ loc_00208F6E:
     LoadSS(c, 0, R32(c.esp + 0x84u));  // 00208F86 movss xmm0, dword ptr [esp+0x84]
     c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esi + 0x154u);  // 00208F8F subss xmm0, [esi+0x154]
     c.xmm[3] = c.xmm[1];  // 00208F97 movaps xmm3, xmm1
-    c.xmm[3].f[0] = c.xmm[3].f[0] * c.xmm[2].f[0];  // 00208F9A mulss xmm3, xmm2
+    c.xmm[3].f[0] = MulSS(c.xmm[3].f[0], c.xmm[2].f[0]);  // 00208F9A mulss xmm3, xmm2
     if (!(c.xmm[0].f[0] > c.xmm[3].f[0])) goto loc_00208FDB;  // 00208FA1 jbe 0x00208FDB
     c.xmm[3] = X86Xmm{};  // 00208FA3 xorps xmm3, xmm3
     if (c.xmm[0].f[0] > c.xmm[3].f[0]) {  // 00208FA9 jbe 0x00208FB2
@@ -1290,9 +1291,9 @@ loc_00208F6E:
     c.eax = 0u;  // 00208FBC xor eax, eax
 loc_00208FBE:
     c.xmm[0].f[0] = float(int32_t(c.eax));  // 00208FBE cvtsi2ss xmm0, eax
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[1].f[0];  // 00208FC2 mulss xmm0, xmm1
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[2].f[0];  // 00208FC6 mulss xmm0, xmm2
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esi + 0x154u);  // 00208FCA addss xmm0, [esi+0x154]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 00208FC2 mulss xmm0, xmm1
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[2].f[0]);  // 00208FC6 mulss xmm0, xmm2
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esi + 0x154u));  // 00208FCA addss xmm0, [esi+0x154]
     W32(c.esp + 0x84u, c.xmm[0].u[0]);  // 00208FD2 movss [esp+0x84], xmm0
 loc_00208FDB:
     LoadSS(c, 0, R32(c.esp + 0x80u));  // 00208FDB movss xmm0, dword ptr [esp+0x80]

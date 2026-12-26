@@ -2,6 +2,7 @@
 // instruction, as a mission script function already decompiled (only the addresses differ: the section's own
 // callees, globals, keys and return addresses), generated from that function's body with every address moved
 // to the copy's own and checked against the copy's listing line by line.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -3192,7 +3193,7 @@ void BroLvl_mons1_CallSlot922414(X86Context& c) {
     W32(c.fs_base, c.esp);  // 006DEF5E mov fs:[0x00000000], esp
     c.esp = c.esp - 0x30u;  // 006DEF65 sub esp, 0x30
     LoadSS(c, 0, R32(c.esp + 0x4Cu));  // 006DEF68 movss xmm0, dword ptr [esp+0x4C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EEACu);  // 006DEF6E addss xmm0, [0x0083EEAC]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EEACu));  // 006DEF6E addss xmm0, [0x0083EEAC]
     LoadSS(c, 1, R32(c.esp + 0x44u));  // 006DEF76 movss xmm1, dword ptr [esp+0x44]
     LoadSS(c, 2, R32(c.esp + 0x48u));  // 006DEF7C movss xmm2, dword ptr [esp+0x48]
     Push(c, c.esi);  // 006DEF82 push esi

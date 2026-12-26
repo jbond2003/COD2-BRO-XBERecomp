@@ -3,6 +3,7 @@
 // the game. How each was checked is in its row of the batch table.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -98,13 +99,13 @@ void CL_Init(X86Context& c) {
     LoadSS(c, 1, R32(0x83EBA8u));  // 002F222B movss xmm1, dword ptr [0x0083EBA8]
     c.ecx = R32(0x929B58u);  // 002F2233 mov ecx, [0x00929B58]
     c.xmm[2].f[0] = c.xmm[2].f[0] / c.xmm[0].f[0];  // 002F2239 divss xmm2, xmm0
-    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[1].f[0];  // 002F223D mulss xmm2, xmm1
+    c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], c.xmm[1].f[0]);  // 002F223D mulss xmm2, xmm1
     W32(c.ecx + 0x1Cu, c.xmm[2].u[0]);  // 002F2241 movss [ecx+0x1C], xmm2
     c.xmm[2].f[0] = float(int32_t(R32(0x8DCE78u)));  // 002F2246 cvtsi2ss xmm2, [0x008DCE78]
     Push(c, 0x1u);  // 002F224E push 0x01
     c.xmm[2].f[0] = c.xmm[2].f[0] / c.xmm[0].f[0];  // 002F2250 divss xmm2, xmm0
     Push(c, 0x82E098u);  // 002F2254 push 0x82E098
-    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[1].f[0];  // 002F2259 mulss xmm2, xmm1
+    c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], c.xmm[1].f[0]);  // 002F2259 mulss xmm2, xmm1
     Push(c, 0x834350u);  // 002F225D push 0x834350
     W32(c.eax + 0x1Cu, c.xmm[2].u[0]);  // 002F2262 movss [eax+0x1C], xmm2
     CallAt(c, 0x0029C2D0, 0x002F226C);  // 002F2267 call 0x0029C2D0
@@ -197,7 +198,7 @@ void CL_Init(X86Context& c) {
 loc_002F23E0:
     Push(c, c.ecx);  // 002F23E0 push ecx
     c.xmm[0].f[0] = float(int32_t(c.eax));  // 002F23E1 cvtsi2ss xmm0, eax
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83ED28u);  // 002F23E5 mulss xmm0, [0x0083ED28]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83ED28u));  // 002F23E5 mulss xmm0, [0x0083ED28]
     W32(c.esp, c.xmm[0].u[0]);  // 002F23ED movss [esp], xmm0
     Push(c, 0x82E07Cu);  // 002F23F2 push 0x82E07C
     CallAt(c, 0x0029FDD0, 0x002F23FC);  // 002F23F7 call 0x0029FDD0

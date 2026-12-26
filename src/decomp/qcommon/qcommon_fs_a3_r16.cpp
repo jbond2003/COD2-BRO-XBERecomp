@@ -5,6 +5,7 @@
 //
 // Written register for register (src/decomp/regs.h) from drafts of tools/decomp/draft.py, each reviewed against its
 // listing in generated/game. Checked with autotest.py's made-up cases and the play check.
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -214,7 +215,7 @@ void AngleNormalize180Step(X86Context& c) {
     if (!(c.xmm[1].f[0] >= c.xmm[0].f[0])) goto loc_002941EF;  // 002941DB jb 0x002941EF
     LoadSS(c, 2, R32(0x83EBCCu));  // 002941DD movss xmm2, dword ptr [0x0083EBCC]
 loc_002941E5:
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[2].f[0];  // 002941E5 addss xmm0, xmm2
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[2].f[0]);  // 002941E5 addss xmm0, xmm2
     if (c.xmm[1].f[0] >= c.xmm[0].f[0]) goto loc_002941E5;  // 002941EC jnb 0x002941E5
     return Ret(c);  // 002941EE ret
 loc_002941EF:
@@ -234,7 +235,7 @@ void AngleNormalize360Step(X86Context& c) {
     if (!(c.xmm[1].f[0] > c.xmm[0].f[0])) goto loc_0029422A;  // 00294216 jbe 0x0029422A
     LoadSS(c, 2, R32(0x83EBCCu));  // 00294218 movss xmm2, dword ptr [0x0083EBCC]
 loc_00294220:
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[2].f[0];  // 00294220 addss xmm0, xmm2
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[2].f[0]);  // 00294220 addss xmm0, xmm2
     if (c.xmm[1].f[0] > c.xmm[0].f[0]) goto loc_00294220;  // 00294227 jnbe 0x00294220
     return Ret(c);  // 00294229 ret
 loc_0029422A:
@@ -257,7 +258,7 @@ loc_002959F0:
     LoadSS(c, 0, R32(c.eax + c.edx * 1));  // 002959F0 movss xmm0, dword ptr [eax+edx*1]
     c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.eax);  // 002959F5 subss xmm0, [eax]
     c.xmm[2] = c.xmm[0];  // 002959F9 movaps xmm2, xmm0
-    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[0].f[0];  // 002959FC mulss xmm2, xmm0
+    c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], c.xmm[0].f[0]);  // 002959FC mulss xmm2, xmm0
     if (!(c.xmm[2].f[0] > c.xmm[1].f[0])) {  // 00295A03 jnbe 0x00295A14
         c.ecx = c.ecx + 1u;  // 00295A05 inc ecx
         c.eax = c.eax + 0x4u;  // 00295A06 add eax, 0x04

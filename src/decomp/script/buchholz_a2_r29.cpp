@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -1160,15 +1161,15 @@ void BroLvl_buchholz_DirectionBetween(X86Context& c) {
     c.eax = R32(c.esp + 0xE0u);  // 00762867 mov eax, [esp+0xE0]
     W32(c.esp + 0x64u, c.edx);  // 0076286E mov [esp+0x64], edx
     LoadSS(c, 0, R32(c.esp + 0x64u));  // 00762872 movss xmm0, dword ptr [esp+0x64]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x58u);  // 00762878 mulss xmm0, [esp+0x58]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x58u));  // 00762878 mulss xmm0, [esp+0x58]
     c.esp = c.esp + 0x30u;  // 0076287E add esp, 0x30
     W32(c.esp + 0x30u, c.ecx);  // 00762881 mov [esp+0x30], ecx
     W32(c.esp + 0x1Cu, c.eax);  // 00762885 mov [esp+0x1C], eax
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.esp + 0x24u);  // 00762889 mulss xmm1, [esp+0x24]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 0076288F addss xmm0, xmm1
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], F(c.esp + 0x24u));  // 00762889 mulss xmm1, [esp+0x24]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 0076288F addss xmm0, xmm1
     LoadSS(c, 1, R32(c.esp + 0x44u));  // 00762893 movss xmm1, dword ptr [esp+0x44]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.esp + 0x20u);  // 00762899 mulss xmm1, [esp+0x20]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 0076289F addss xmm0, xmm1
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], F(c.esp + 0x20u));  // 00762899 mulss xmm1, [esp+0x20]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 0076289F addss xmm0, xmm1
     fa = c.xmm[0].f[0]; fb = F(c.esp + 0x1Cu);
     c.esi = Pop(c);  // 007628A8 pop esi
     if (fa > fb) {  // 007628A9 jbe 0x007628B2

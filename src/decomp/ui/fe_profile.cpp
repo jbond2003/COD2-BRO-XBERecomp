@@ -1,6 +1,7 @@
 // ui / fe_profile: decompiled functions of this engine module, gathered from the batches they were done in
 // (each part below keeps its batch's notes). Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine
 // (GPL-2.0-or-later, used here under GPL-3.0); the code is rebuilt from the game's own code.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include <utility>
 #include "decomp/regs.h"
@@ -1786,11 +1787,11 @@ loc_0033AA8E:
     W32(c.esp + 0x1Cu, c.eax);  // 0033AAB1 mov [esp+0x1C], eax
     { uint32_t ea = (uint32_t)(c.esp + 0x1Cu); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }  // 0033AAB5 fild [esp+0x1C]
     if (int32_t(ua) < 0) {  // 0033AAB9 jnl 0x0033AAC1
-        { uint32_t ea = (uint32_t)(0x83ECC0u); double s = kernel::G<double>(ea); double d = ST_a3r9(c, 0); ST_a3r9(c, 0) = x87_prec(c, (d + s)); }  // 0033AABB fadd [0x0083ECC0]
+        { uint32_t ea = (uint32_t)(0x83ECC0u); double s = kernel::G<double>(ea); double d = ST_a3r9(c, 0); ST_a3r9(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint64_t>(ea)))); }  // 0033AABB fadd [0x0083ECC0]
     }
     { uint32_t ea = (uint32_t)(c.esp + 0x1Cu); kernel::G<double>(ea) = ST_a3r9(c, 0); x87_pop(c); }  // 0033AAC1 fstp [esp+0x1C]
     { uint32_t ea = (uint32_t)(c.esp + 0x1Cu); x87_push(c, kernel::G<double>(ea)); }  // 0033AAC5 fld [esp+0x1C]
-    { uint32_t ea = (uint32_t)(0x83ECB0u); double s = kernel::G<double>(ea); double d = ST_a3r9(c, 0); ST_a3r9(c, 0) = x87_prec(c, (d * s)); }  // 0033AAC9 fmul [0x0083ECB0]
+    { uint32_t ea = (uint32_t)(0x83ECB0u); double s = kernel::G<double>(ea); double d = ST_a3r9(c, 0); ST_a3r9(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint64_t>(ea)))); }  // 0033AAC9 fmul [0x0083ECB0]
     CallAt(c, 0x001F0BF4, 0x0033AAD4);  // 0033AACF call 0x001F0BF4
     c.ecx = c.esp + 0x28u;  // 0033AAD4 lea ecx, [esp+0x28]
     Push(c, c.ecx);  // 0033AAD8 push ecx
@@ -1851,7 +1852,7 @@ loc_0033AB60:
     Push(c, 0x0u);  // 0033AB95 push 0x00
     Push(c, 0x43480000u);  // 0033AB97 push 0x43480000
     if (int32_t(ua) < 0) {  // 0033AB9C jnl 0x0033ABA4
-        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST_a3r9(c, 0); ST_a3r9(c, 0) = x87_prec(c, (d + s)); }  // 0033AB9E fadd [0x0083EB2C]
+        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST_a3r9(c, 0); ST_a3r9(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0033AB9E fadd [0x0083EB2C]
     }
     FstpF_a3r9(c, c.esp + 0x28u);  // 0033ABA4 fstp [esp+0x28]
     c.edx = R32(c.esp + 0x28u);  // 0033ABA8 mov edx, [esp+0x28]
@@ -1869,7 +1870,7 @@ loc_0033AB60:
     Push(c, 0x0u);  // 0033ABD2 push 0x00
     Push(c, 0x43660000u);  // 0033ABD4 push 0x43660000
     if (int32_t(ua) < 0) {  // 0033ABD9 jnl 0x0033ABE1
-        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST_a3r9(c, 0); ST_a3r9(c, 0) = x87_prec(c, (d + s)); }  // 0033ABDB fadd [0x0083EB2C]
+        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST_a3r9(c, 0); ST_a3r9(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0033ABDB fadd [0x0083EB2C]
     }
     FstpF_a3r9(c, c.esp + 0x48u);  // 0033ABE1 fstp [esp+0x48]
     c.edx = R32(c.esp + 0x48u);  // 0033ABE5 mov edx, [esp+0x48]

@@ -5,6 +5,7 @@
 //
 // Written register for register (src/decomp/regs.h) from drafts of tools/decomp/draft.py, each reviewed against its
 // listing in generated/game. Checked with autotest.py's made-up cases and the play check.
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -139,7 +140,7 @@ loc_0024ADFD:
 // G_ApproachAngles (0024AE40): (ecx the angles, edx the targets, xmm3 the step; the scale) each of the three angles
 // moved toward its target by the step, wrapped
 void G_ApproachAngles(X86Context& c) {
-    c.xmm[3].f[0] = c.xmm[3].f[0] * F(c.esp + 0x4u);  // 0024AE40 mulss xmm3, [esp+0x04]
+    c.xmm[3].f[0] = MulSS(c.xmm[3].f[0], F(c.esp + 0x4u));  // 0024AE40 mulss xmm3, [esp+0x04]
     c.xmm[2] = X86Xmm{};  // 0024AE46 xorps xmm2, xmm2
     LoadSS(c, 1, R32(0x83EBCCu));  // 0024AE49 movss xmm1, dword ptr [0x0083EBCC]
     Push(c, c.esi);  // 0024AE51 push esi
@@ -153,11 +154,11 @@ loc_0024AE60:
     if (!(c.xmm[0].f[0] > c.xmm[3].f[0])) goto loc_0024AEB5;  // 0024AE74 jbe 0x0024AEB5
     c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[3].f[0];  // 0024AE76 subss xmm0, xmm3
     W32(c.ecx, c.xmm[0].u[0]);  // 0024AE7A movss [ecx], xmm0
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.edx + c.ecx * 1);  // 0024AE7E addss xmm0, [edx+ecx*1]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.edx + c.ecx * 1));  // 0024AE7E addss xmm0, [edx+ecx*1]
     if (!(c.xmm[2].f[0] > c.xmm[0].f[0])) goto loc_0024AEA0;  // 0024AE86 jbe 0x0024AEA0
     goto loc_0024AE90;  // 0024AE88 jmp 0x0024AE90
 loc_0024AE90:
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 0024AE90 addss xmm0, xmm1
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 0024AE90 addss xmm0, xmm1
     if (c.xmm[2].f[0] > c.xmm[0].f[0]) goto loc_0024AE90;  // 0024AE97 jnbe 0x0024AE90
     W32(c.edx + c.ecx * 1, c.xmm[0].u[0]);  // 0024AE99 movss [edx+ecx*1], xmm0
     goto loc_0024AF04;  // 0024AE9E jmp 0x0024AF04
@@ -174,12 +175,12 @@ loc_0024AEB5:
     c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[3].f[0];  // 0024AEB8 subss xmm0, xmm3
     if (!(c.xmm[0].f[0] > F(c.ecx))) goto loc_0024AF00;  // 0024AEBF jbe 0x0024AF00
     c.xmm[0] = c.xmm[3];  // 0024AEC1 movaps xmm0, xmm3
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.ecx);  // 0024AEC4 addss xmm0, [ecx]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.ecx));  // 0024AEC4 addss xmm0, [ecx]
     W32(c.ecx, c.xmm[0].u[0]);  // 0024AEC8 movss [ecx], xmm0
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.edx + c.ecx * 1);  // 0024AECC addss xmm0, [edx+ecx*1]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.edx + c.ecx * 1));  // 0024AECC addss xmm0, [edx+ecx*1]
     if (!(c.xmm[2].f[0] > c.xmm[0].f[0])) goto loc_0024AEE6;  // 0024AED4 jbe 0x0024AEE6
 loc_0024AED6:
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 0024AED6 addss xmm0, xmm1
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 0024AED6 addss xmm0, xmm1
     if (c.xmm[2].f[0] > c.xmm[0].f[0]) goto loc_0024AED6;  // 0024AEDD jnbe 0x0024AED6
     W32(c.edx + c.ecx * 1, c.xmm[0].u[0]);  // 0024AEDF movss [edx+ecx*1], xmm0
     goto loc_0024AF04;  // 0024AEE4 jmp 0x0024AF04

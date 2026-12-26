@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -44,7 +45,7 @@ void BroLvl_gela_Event11ArmorLines_WaitTill_5B8BC0(X86Context& c) {
     c.ecx = c.esp + 0x24u;  // 005B8C24 lea ecx, [esp+0x24]
     W32(c.esp + 0x20u, c.eax);  // 005B8C28 mov [esp+0x20], eax
     LoadSS(c, 0, R32(c.esp + 0x20u));  // 005B8C2C movss xmm0, dword ptr [esp+0x20]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83ECE8u);  // 005B8C32 addss xmm0, [0x0083ECE8]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83ECE8u));  // 005B8C32 addss xmm0, [0x0083ECE8]
     Push(c, c.ecx);  // 005B8C3A push ecx
     c.edx = c.esp + 0x14u;  // 005B8C3B lea edx, [esp+0x14]
     Push(c, c.edx);  // 005B8C3F push edx

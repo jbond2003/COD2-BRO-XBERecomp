@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -504,13 +505,13 @@ void BroLvl_piano_lupo_Wait_60B390(X86Context& c) {
     c.edx = R32(c.eax + 0x4u);  // 0060B4D8 mov edx, [eax+0x04]
     c.eax = R32(c.eax + 0x8u);  // 0060B4DB mov eax, [eax+0x08]
     LoadSS(c, 2, R32(c.esp + 0x4Cu));  // 0060B4DE movss xmm2, dword ptr [esp+0x4C]
-    c.xmm[2].f[0] = c.xmm[2].f[0] + F(c.esp + 0x58u);  // 0060B4E4 addss xmm2, [esp+0x58]
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(c.esp + 0x58u));  // 0060B4E4 addss xmm2, [esp+0x58]
     W32(c.esp + 0x50u, c.edx);  // 0060B4EA mov [esp+0x50], edx
     LoadSS(c, 1, R32(c.esp + 0x50u));  // 0060B4EE movss xmm1, dword ptr [esp+0x50]
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.esp + 0x3Cu);  // 0060B4F4 addss xmm1, [esp+0x3C]
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(c.esp + 0x3Cu));  // 0060B4F4 addss xmm1, [esp+0x3C]
     W32(c.esp + 0x54u, c.eax);  // 0060B4FA mov [esp+0x54], eax
     LoadSS(c, 0, R32(c.esp + 0x54u));  // 0060B4FE movss xmm0, dword ptr [esp+0x54]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x44u);  // 0060B504 addss xmm0, [esp+0x44]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x44u));  // 0060B504 addss xmm0, [esp+0x44]
     c.esp = c.esp + 0x20u;  // 0060B50A add esp, 0x20
     c.ecx = c.esp;  // 0060B50D mov ecx, esp
     W32(c.esp + 0x2Cu, c.xmm[2].u[0]);  // 0060B50F movss [esp+0x2C], xmm2

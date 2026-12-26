@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -181,7 +182,7 @@ void SetFloatField(X86Context& c) {
 void UITextBase_SetAlpha(X86Context& c) {
     x87_push(c, double(F(c.esp + 0x4u)));  // 000115A0 fld [esp+0x04]
     Push(c, c.esi);  // 000115A4 push esi
-    { uint32_t ea = (uint32_t)(0x83EB8Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 000115A5 fmul [0x0083EB8C]
+    { uint32_t ea = (uint32_t)(0x83EB8Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 000115A5 fmul [0x0083EB8C]
     c.esi = c.ecx;  // 000115AB mov esi, ecx
     CallAt(c, 0x001F0BF4, 0x000115B2);  // 000115AD call 0x001F0BF4
     W8(c.esi + 0x53u, uint8_t((c.eax & 0xFF)));  // 000115B2 mov byte ptr [esi+0x53], al
@@ -713,8 +714,8 @@ loc_00315C01:
     c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x3E8u));  // 00315C03 imul eax, eax, 0x3E8
     c.xmm[1].f[0] = float(int32_t(c.eax));  // 00315C09 cvtsi2ss xmm1, eax
     Push(c, c.ecx);  // 00315C0D push ecx
-    c.xmm[1].f[0] = c.xmm[1].f[0] + c.xmm[0].f[0];  // 00315C0E addss xmm1, xmm0
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(0x83EC68u);  // 00315C12 mulss xmm1, [0x0083EC68]
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 00315C0E addss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], F(0x83EC68u));  // 00315C12 mulss xmm1, [0x0083EC68]
     c.ecx = c.esi;  // 00315C1A mov ecx, esi
     W32(c.esp, c.xmm[1].u[0]);  // 00315C1C movss [esp], xmm1
     CallAt(c, R32(c.edx + 0x24u), 0x00315C24);  // 00315C21 call [edx+0x24]
@@ -787,7 +788,7 @@ void UIElement_UpdateFade(X86Context& c) {
     if (((c.edx & 0xFF) & 0x1u) != 0) {  // 00315E8A jz 0x00315EBC
         LoadSS(c, 0, R32(c.esp + 0x8u));  // 00315E8C movss xmm0, dword ptr [esp+0x08]
         c.xmm[0].f[0] = c.xmm[0].f[0] / F(c.esi + 0xCu);  // 00315E92 divss xmm0, [esi+0x0C]
-        c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esi + 0x4u);  // 00315E97 addss xmm0, [esi+0x04]
+        c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esi + 0x4u));  // 00315E97 addss xmm0, [esi+0x04]
         LoadSS(c, 1, R32(0x83EB20u));  // 00315E9C movss xmm1, dword ptr [0x0083EB20]
         fa = c.xmm[0].f[0]; fb = c.xmm[1].f[0];
         W32(c.esi + 0x4u, c.xmm[0].u[0]);  // 00315EA7 movss [esi+0x04], xmm0

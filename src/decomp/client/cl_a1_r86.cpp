@@ -2,6 +2,7 @@
 // card, most of them following the time stamp counter, drafted by tools/decomp/draft.py and reviewed line by line against the
 // game's listing (each line keeps the instruction it comes from): the same registers, pushes and return addresses as the
 // game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -185,12 +186,12 @@ loc_002981AD:
     c.eax = 0u;  // 002981F9 xor eax, eax
     c.ebp = Pop(c);  // 002981FB pop ebp
     { ST(c, 0) = -ST(c, 0); }  // 002981FC fchs
-    { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, (d + s)); x87_pop(c); }  // 002981FE faddp st1, st0
+    { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, X87Add(d, s)); x87_pop(c); }  // 002981FE faddp st1, st0
     FstpF(c, c.esp + 0xCu);  // 00298200 fstp [esp+0x0C]
     x87_push(c, double(F(c.esp + 0xCu)));  // 00298204 fld [esp+0x0C]
-    { uint32_t ea = (uint32_t)(0x83ED30u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d / s)); }  // 00298208 fdiv [0x0083ED30]
-    { uint32_t ea = (uint32_t)(0x83EB4Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 0029820E fmul [0x0083EB4C]
-    { uint32_t ea = (uint32_t)(0x98AD3Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 00298214 fadd [0x0098AD3C]
+    { uint32_t ea = (uint32_t)(0x83ED30u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Div(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00298208 fdiv [0x0083ED30]
+    { uint32_t ea = (uint32_t)(0x83EB4Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0029820E fmul [0x0083EB4C]
+    { uint32_t ea = (uint32_t)(0x98AD3Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00298214 fadd [0x0098AD3C]
     FstpF(c, 0x98AD3Cu);  // 0029821A fstp [0x0098AD3C]
     x87_push(c, double(F(0x83ED2Cu)));  // 00298220 fld [0x0083ED2C]
     x87_push(c, double(F(0x98AD3Cu)));  // 00298226 fld [0x0098AD3C]
@@ -305,7 +306,7 @@ loc_002F26E9:
     c.xmm[0].f[0] = float(int32_t(c.eax));  // 002F26FF cvtsi2ss xmm0, eax
     c.eax = R32(0x93FCE4u);  // 002F2703 mov eax, [0x0093FCE4]
     c.xmm[1].f[0] = c.xmm[1].f[0] / c.xmm[0].f[0];  // 002F2708 divss xmm1, xmm0
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0x1Cu);  // 002F270C mulss xmm1, [eax+0x1C]
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], F(c.eax + 0x1Cu));  // 002F270C mulss xmm1, [eax+0x1C]
     c.esi = uint32_t(sse_cvtt(c.xmm[1].f[0]));  // 002F2711 cvttss2si esi, xmm1
     if (c.esi != 0) goto loc_002F271E;  // 002F2717 jnz 0x002F271E
     c.esi = 0x1u;  // 002F2719 mov esi, 0x01
@@ -352,7 +353,7 @@ loc_002F27A4:
     c.ecx = c.ecx - 1u;  // 002F27B9 dec ecx
     c.ecx = c.ecx & c.esi;  // 002F27BA and ecx, esi
     c.xmm[0].f[0] = float(int32_t(c.ecx));  // 002F27BC cvtsi2ss xmm0, ecx
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB4Cu);  // 002F27C0 mulss xmm0, [0x0083EB4C]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EB4Cu));  // 002F27C0 mulss xmm0, [0x0083EB4C]
     W32(c.esp + 0xCu, c.xmm[0].u[0]);  // 002F27C8 movss [esp+0x0C], xmm0
     CallAt(c, 0x000CA690, 0x002F27D3);  // 002F27CE call 0x000CA690
     c.eax = R32(0x95F4C4u);  // 002F27D3 mov eax, [0x0095F4C4]

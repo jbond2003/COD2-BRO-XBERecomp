@@ -1,6 +1,7 @@
 // renderer / shaders: decompiled functions of this engine module, gathered from the batches they were done in
 // (each part below keeps its batch's notes). Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine
 // (GPL-2.0-or-later, used here under GPL-3.0); the code is rebuilt from the game's own code.
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 #include <cmath>
@@ -2469,7 +2470,7 @@ loc_00046A5A:
     LoadSS(c, 0, R32(0x83EB8Cu));  // 00046B07 movss xmm0, dword ptr [0x0083EB8C]
     { uint32_t ea = (uint32_t)(c.ecx + 0x3A0u); c.xmm[1] = kernel::G<X86Xmm>(ea); }  // 00046B0F movaps xmm1, [ecx+0x3A0]
     { X86Xmm a = c.xmm[0], b = c.xmm[0]; c.xmm[0].u[0] = a.u[0]; c.xmm[0].u[1] = a.u[0]; c.xmm[0].u[2] = b.u[0]; c.xmm[0].u[3] = b.u[0]; }  // 00046B16 shufps xmm0, xmm0, 0x00
-    { X86Xmm v = c.xmm[0]; for (int i = 0; i < 4; i++) { float a = c.xmm[1].f[i], b = v.f[i]; (void)a; c.xmm[1].f[i] = a * b; } }  // 00046B1A mulps xmm1, xmm0
+    MulPS(c.xmm[1], c.xmm[0]);  // 00046B1A mulps xmm1, xmm0
     { uint32_t ea = (uint32_t)(c.esp + 0x40u); kernel::G<X86Xmm>(ea) = c.xmm[1]; }  // 00046B1D movaps [esp+0x40], xmm1
     x87_push(c, double(F(c.esp + 0x4Cu)));  // 00046B22 fld [esp+0x4C]
     c.esp = c.esp + 0x20u;  // 00046B26 add esp, 0x20
@@ -2519,7 +2520,7 @@ void nglSetDecalZBias(X86Context& c) {
     Push(c, c.esi);  // 0004759B push esi
     c.esi = c.ecx;  // 0004759C mov esi, ecx
     if (int32_t(ua) < 0) {  // 0004759E jnl 0x000475A6
-        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 000475A0 fadd [0x0083EB2C]
+        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 000475A0 fadd [0x0083EB2C]
     }
     c.xmm[1] = X86Xmm{};  // 000475A6 xorps xmm1, xmm1
     FstpF(c, c.esp + 0x4u);  // 000475A9 fstp [esp+0x04]
@@ -2537,7 +2538,7 @@ void nglSetDecalZBias(X86Context& c) {
         W32(c.esi + 0x80u, c.xmm[0].u[0]);  // 000475E2 movss [esi+0x80], xmm0
         LoadSS(c, 0, R32(c.esp + 0x4u));  // 000475EA movss xmm0, dword ptr [esp+0x04]
     }
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x7B4150u);  // 000475F0 mulss xmm0, [0x007B4150]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x7B4150u));  // 000475F0 mulss xmm0, [0x007B4150]
     LoadSS(c, 1, R32(c.esi + 0x84u));  // 000475F8 movss xmm1, dword ptr [esi+0x84]
     SetHigh8(c.eax, LahfOf(c.xmm[1].f[0], c.xmm[0].f[0]));  // 00047603 lahf
     ua = ((c.eax >> 8) & 0xFF); ub = 0x44u;
@@ -2755,7 +2756,7 @@ void cdWorldVertexLit_Draw(X86Context& c) {
     LoadSS(c, 0, R32(0x83EB8Cu));  // 00052D0B movss xmm0, dword ptr [0x0083EB8C]
     { uint32_t ea = (uint32_t)(c.ecx + 0x3A0u); c.xmm[1] = kernel::G<X86Xmm>(ea); }  // 00052D13 movaps xmm1, [ecx+0x3A0]
     { X86Xmm a = c.xmm[0], b = c.xmm[0]; c.xmm[0].u[0] = a.u[0]; c.xmm[0].u[1] = a.u[0]; c.xmm[0].u[2] = b.u[0]; c.xmm[0].u[3] = b.u[0]; }  // 00052D1A shufps xmm0, xmm0, 0x00
-    { X86Xmm v = c.xmm[0]; for (int i = 0; i < 4; i++) { float a = c.xmm[1].f[i], b = v.f[i]; (void)a; c.xmm[1].f[i] = a * b; } }  // 00052D1E mulps xmm1, xmm0
+    MulPS(c.xmm[1], c.xmm[0]);  // 00052D1E mulps xmm1, xmm0
     { uint32_t ea = (uint32_t)(c.esp + 0x28u); kernel::G<X86Xmm>(ea) = c.xmm[1]; }  // 00052D21 movaps [esp+0x28], xmm1
     x87_push(c, double(F(c.esp + 0x34u)));  // 00052D26 fld [esp+0x34]
     c.esp = c.esp + 0x18u;  // 00052D2A add esp, 0x18
@@ -2931,7 +2932,7 @@ loc_000545B5:
     LoadSS(c, 0, R32(0x83EB8Cu));  // 000545EF movss xmm0, dword ptr [0x0083EB8C]
     { uint32_t ea = (uint32_t)(c.edx + 0x3A0u); c.xmm[1] = kernel::G<X86Xmm>(ea); }  // 000545F7 movaps xmm1, [edx+0x3A0]
     { X86Xmm a = c.xmm[0], b = c.xmm[0]; c.xmm[0].u[0] = a.u[0]; c.xmm[0].u[1] = a.u[0]; c.xmm[0].u[2] = b.u[0]; c.xmm[0].u[3] = b.u[0]; }  // 000545FE shufps xmm0, xmm0, 0x00
-    { X86Xmm v = c.xmm[0]; for (int i = 0; i < 4; i++) { float a = c.xmm[1].f[i], b = v.f[i]; (void)a; c.xmm[1].f[i] = a * b; } }  // 00054602 mulps xmm1, xmm0
+    MulPS(c.xmm[1], c.xmm[0]);  // 00054602 mulps xmm1, xmm0
     { uint32_t ea = (uint32_t)(c.esp + 0x28u); kernel::G<X86Xmm>(ea) = c.xmm[1]; }  // 00054605 movaps [esp+0x28], xmm1
     x87_push(c, double(F(c.esp + 0x34u)));  // 0005460A fld [esp+0x34]
     c.esp = c.esp + 0x18u;  // 0005460E add esp, 0x18

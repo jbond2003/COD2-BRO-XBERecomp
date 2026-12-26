@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -1235,7 +1236,7 @@ loc_0057F668:
     }
     c.eax = R32(c.ebp);  // 0057F774 mov eax, [ebp]
     c.xmm[0].f[0] = float(int32_t(R32(c.ebx)));  // 0057F777 cvtsi2ss xmm0, [ebx]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83ECA4u);  // 0057F77B mulss xmm0, [0x0083ECA4]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83ECA4u));  // 0057F77B mulss xmm0, [0x0083ECA4]
     c.edx = R32(c.eax + c.edi * 1);  // 0057F783 mov edx, [eax+edi*1]
     c.ecx = c.esp + 0x1Cu;  // 0057F786 lea ecx, [esp+0x1C]
     Push(c, c.ecx);  // 0057F78A push ecx

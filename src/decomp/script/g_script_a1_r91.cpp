@@ -1,6 +1,7 @@
 // script / g_script, agent 1 round 91: threads of the common scripts
 // Drafted by tools/decomp/draft.py and reviewed against the game's listing (each line keeps the instruction it comes
 // from): the same registers, pushes, frames and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -4224,7 +4225,7 @@ void BroScr_PlayerHopOverWall(X86Context& c) {
     LoadSS(c, 2, R32(c.esp + 0x14u));  // 00140207 movss xmm2, dword ptr [esp+0x14]
     W32(c.esp + 0x1Cu, c.eax);  // 0014020D mov [esp+0x1C], eax
     LoadSS(c, 0, R32(c.esp + 0x1Cu));  // 00140211 movss xmm0, dword ptr [esp+0x1C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EB3Cu);  // 00140217 addss xmm0, [0x0083EB3C]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EB3Cu));  // 00140217 addss xmm0, [0x0083EB3C]
     W32(c.esp + 0x18u, c.edx);  // 0014021F mov [esp+0x18], edx
     LoadSS(c, 1, R32(c.esp + 0x18u));  // 00140223 movss xmm1, dword ptr [esp+0x18]
     Push(c, 0x4u);  // 00140229 push 0x04
@@ -4331,7 +4332,7 @@ void BroScr_PlayerHopOverWall(X86Context& c) {
     LoadSS(c, 2, R32(c.esp + 0x1Cu));  // 0014039A movss xmm2, dword ptr [esp+0x1C]
     W32(c.esp + 0x24u, c.edx);  // 001403A0 mov [esp+0x24], edx
     LoadSS(c, 0, R32(c.esp + 0x24u));  // 001403A4 movss xmm0, dword ptr [esp+0x24]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EB3Cu);  // 001403AA addss xmm0, [0x0083EB3C]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EB3Cu));  // 001403AA addss xmm0, [0x0083EB3C]
     W32(c.esp + 0x20u, c.ecx);  // 001403B2 mov [esp+0x20], ecx
     LoadSS(c, 1, R32(c.esp + 0x20u));  // 001403B6 movss xmm1, dword ptr [esp+0x20]
     Push(c, c.ebx);  // 001403BC push ebx
@@ -4500,7 +4501,7 @@ loc_001405DC:
 loc_0014063D:
     c.ecx = R32(c.esp + 0x28u);  // 0014063D mov ecx, [esp+0x28]
     LoadSS(c, 0, R32(c.esp + 0x50u));  // 00140641 movss xmm0, dword ptr [esp+0x50]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83F0E4u);  // 00140647 mulss xmm0, [0x0083F0E4]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83F0E4u));  // 00140647 mulss xmm0, [0x0083F0E4]
     c.eax = c.esi - 0x1u;  // 0014064F lea eax, [esi-0x01]
     ua = c.eax; ub = c.ecx;
     W32(c.ebp, c.xmm[0].u[0]);  // 00140654 movss [ebp], xmm0
@@ -4686,7 +4687,7 @@ loc_00140851:
 loc_0014086E:
     c.edx = c.ebp + 0x1u;  // 0014086E lea edx, [ebp+0x01]
     c.xmm[0].f[0] = float(int32_t(c.edx));  // 00140871 cvtsi2ss xmm0, edx
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB24u);  // 00140875 mulss xmm0, [0x0083EB24]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EB24u));  // 00140875 mulss xmm0, [0x0083EB24]
     c.eax = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 0014087D cvttss2si eax, xmm0
     W32(c.esp + 0x10u, c.eax);  // 00140881 mov [esp+0x10], eax
     c.eax = c.ebp;  // 00140885 mov eax, ebp
@@ -4876,7 +4877,7 @@ loc_00140A82:
     Push(c, c.edx);  // 00140AB7 push edx
     W32(c.esp + 0x98u, c.eax);  // 00140AB8 mov [esp+0x98], eax
     CallAt(c, R32(0x922268u), 0x00140AC5);  // 00140ABF call [0x00922268]
-    { uint32_t ea = (uint32_t)(0x81C378u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 00140AC5 fmul [0x0081C378]
+    { uint32_t ea = (uint32_t)(0x81C378u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00140AC5 fmul [0x0081C378]
     Push(c, 0x0u);  // 00140ACB push 0x00
     Push(c, 0x0u);  // 00140ACD push 0x00
     FstpF(c, c.esp + 0x50u);  // 00140ACF fstp [esp+0x50]

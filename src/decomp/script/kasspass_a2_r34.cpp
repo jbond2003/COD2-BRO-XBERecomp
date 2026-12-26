@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -881,7 +882,7 @@ void BroLvl_kasspass_RandomFloat_Wait_503D2D(X86Context& c) {
 loc_00503D30:
     Push(c, 0x40800000u);  // 00503D30 push 0x40800000
     CallAt(c, R32(0x922230u), 0x00503D3B);  // 00503D35 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83EC9Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 00503D3B fadd [0x0083EC9C]
+    { uint32_t ea = (uint32_t)(0x83EC9Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00503D3B fadd [0x0083EC9C]
     FstpF(c, c.esp);  // 00503D41 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x00503D49);  // 00503D44 call 0x0011E4F0
     c.eax = R32(c.esp + 0x1Cu);  // 00503D49 mov eax, [esp+0x1C]

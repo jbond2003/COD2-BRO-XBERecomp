@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -74,11 +75,11 @@ void Vehicle_ApproachAtRate(X86Context& c) {
     W32(c.esp + 0x4u, c.xmm[1].u[0]);  // 00249F70 movss [esp+0x04], xmm1
     if (fa > fb) {  // 00249F76 jbe 0x00249F88
         LoadSS(c, 2, R32(0x8DDAA0u));  // 00249F78 movss xmm2, dword ptr [0x008DDAA0]
-        c.xmm[2].f[0] = c.xmm[2].f[0] * F(c.esp + 0xCu);  // 00249F80 mulss xmm2, [esp+0x0C]
+        c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], F(c.esp + 0xCu));  // 00249F80 mulss xmm2, [esp+0x0C]
         goto loc_00249F9A;  // 00249F86 jmp 0x00249F9A
     }
     LoadSS(c, 1, R32(0x8DDAA0u));  // 00249F88 movss xmm1, dword ptr [0x008DDAA0]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.esp + 0xCu);  // 00249F90 mulss xmm1, [esp+0x0C]
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], F(c.esp + 0xCu));  // 00249F90 mulss xmm1, [esp+0x0C]
     c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[1].f[0];  // 00249F96 subss xmm2, xmm1
 loc_00249F9A:
     x87_push(c, double(F(c.esp + 0x4u)));  // 00249F9A fld [esp+0x04]
@@ -95,7 +96,7 @@ loc_00249F9A:
         { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00249FBA fstp st0
         if (da > db) goto loc_00249FCB;  // 00249FBC jnbe 0x00249FCB
         c.xmm[0] = c.xmm[2];  // 00249FBE movaps xmm0, xmm2
-        c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[3].f[0];  // 00249FC1 addss xmm0, xmm3
+        c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[3].f[0]);  // 00249FC1 addss xmm0, xmm3
         c.esp = c.esp + 0x8u;  // 00249FC5 add esp, 0x08
         return Ret(c);  // 00249FC8 ret
     }

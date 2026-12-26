@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -705,15 +706,15 @@ void BroLvl_omaha_beach_WaitNotify_69E0C0(X86Context& c) {
     LoadSS(c, 1, R32(c.esp + 0x54u));  // 0069E0DC movss xmm1, dword ptr [esp+0x54]
     c.eax = c.eax + 1u;  // 0069E0E2 inc eax
     c.xmm[0].f[0] = float(int32_t(c.eax));  // 0069E0E3 cvtsi2ss xmm0, eax
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 0069E0E7 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0069E0E7 mulss xmm1, xmm0
     W32(c.esp, c.xmm[1].u[0]);  // 0069E0EB movss [esp], xmm1
     LoadSS(c, 1, R32(c.esp + 0x50u));  // 0069E0F0 movss xmm1, dword ptr [esp+0x50]
     Push(c, c.esi);  // 0069E0F6 push esi
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 0069E0F7 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0069E0F7 mulss xmm1, xmm0
     W32(c.esp + 0x8u, c.xmm[1].u[0]);  // 0069E0FB movss [esp+0x08], xmm1
     LoadSS(c, 1, R32(c.esp + 0x50u));  // 0069E101 movss xmm1, dword ptr [esp+0x50]
     Push(c, c.edi);  // 0069E107 push edi
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 0069E108 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0069E108 mulss xmm1, xmm0
     Push(c, 0x83AB88u);  // 0069E10C push 0x83AB88
     c.ecx = c.esp + 0x64u;  // 0069E111 lea ecx, [esp+0x64]
     W32(c.esp + 0x14u, c.xmm[1].u[0]);  // 0069E115 movss [esp+0x14], xmm1
@@ -747,9 +748,9 @@ void BroLvl_omaha_beach_WaitNotify_69E0C0(X86Context& c) {
     LoadSS(c, 0, R32(c.esp + 0x58u));  // 0069E17C movss xmm0, dword ptr [esp+0x58]
     LoadSS(c, 1, R32(c.esp + 0x54u));  // 0069E182 movss xmm1, dword ptr [esp+0x54]
     LoadSS(c, 2, R32(c.esp + 0x18u));  // 0069E188 movss xmm2, dword ptr [esp+0x18]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x10u);  // 0069E18E addss xmm0, [esp+0x10]
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.esp + 0x14u);  // 0069E194 addss xmm1, [esp+0x14]
-    c.xmm[2].f[0] = c.xmm[2].f[0] + F(c.esp + 0x50u);  // 0069E19A addss xmm2, [esp+0x50]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x10u));  // 0069E18E addss xmm0, [esp+0x10]
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(c.esp + 0x14u));  // 0069E194 addss xmm1, [esp+0x14]
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(c.esp + 0x50u));  // 0069E19A addss xmm2, [esp+0x50]
     Push(c, 0x0u);  // 0069E1A0 push 0x00
     Push(c, 0x0u);  // 0069E1A2 push 0x00
     Push(c, 0x3F000000u);  // 0069E1A4 push 0x3F000000

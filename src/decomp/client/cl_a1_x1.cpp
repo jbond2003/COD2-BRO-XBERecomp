@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -430,7 +431,7 @@ void CL_CreateCmd(X86Context& c) {
     SetHigh8(c.eax, LahfOf(c.xmm[0].f[0], F(0x83EAFCu)));  // 002C7AF5 lahf
     if (EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) {  // 002C7AF9 jnp 0x002C7B24
         LoadSS(c, 0, R32(0x961798u));  // 002C7AFB movss xmm0, dword ptr [0x00961798]
-        c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.ecx + 0x1Cu);  // 002C7B03 addss xmm0, [ecx+0x1C]
+        c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.ecx + 0x1Cu));  // 002C7B03 addss xmm0, [ecx+0x1C]
         Push(c, 0x1u);  // 002C7B08 push 0x01
         Push(c, 0x82E098u);  // 002C7B0A push 0x82E098
         Push(c, 0x835158u);  // 002C7B0F push 0x835158
@@ -442,7 +443,7 @@ void CL_CreateCmd(X86Context& c) {
     LoadSS(c, 0, R32(c.ecx + 0x1Cu));  // 002C7B2A movss xmm0, dword ptr [ecx+0x1C]
     SetHigh8(c.eax, LahfOf(c.xmm[0].f[0], F(0x83EAFCu)));  // 002C7B36 lahf
     if (EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) {  // 002C7B3A jnp 0x002C7B60
-        c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x96179Cu);  // 002C7B3C addss xmm0, [0x0096179C]
+        c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x96179Cu));  // 002C7B3C addss xmm0, [0x0096179C]
         Push(c, 0x1u);  // 002C7B44 push 0x01
         Push(c, 0x82E098u);  // 002C7B46 push 0x82E098
         Push(c, 0x835140u);  // 002C7B4B push 0x835140
@@ -456,7 +457,7 @@ void CL_CreateCmd(X86Context& c) {
     c.xmm[3] = c.xmm[2];  // 002C7B76 movaps xmm3, xmm2
     c.xmm[3].f[0] = c.xmm[3].f[0] - c.xmm[0].f[0];  // 002C7B79 subss xmm3, xmm0
     if (c.xmm[3].f[0] > c.xmm[1].f[0]) {  // 002C7B80 jbe 0x002C7B88
-        c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 002C7B82 addss xmm0, xmm1
+        c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 002C7B82 addss xmm0, xmm1
         goto loc_002C7B98;  // 002C7B86 jmp 0x002C7B98
     }
     c.xmm[3] = c.xmm[0];  // 002C7B88 movaps xmm3, xmm0
@@ -498,7 +499,7 @@ void CL_DecAnimWeight_f(X86Context& c) {
 loc_002CCF6C:
     c.xmm[3].f[0] = float(int32_t(R32(0x92BE90u)));  // 002CCF6C cvtsi2ss xmm3, [0x0092BE90]
     c.xmm[3].f[0] = c.xmm[3].f[0] / c.xmm[1].f[0];  // 002CCF74 divss xmm3, xmm1
-    c.xmm[3].f[0] = c.xmm[3].f[0] * F(0x83EC1Cu);  // 002CCF78 mulss xmm3, [0x0083EC1C]
+    c.xmm[3].f[0] = MulSS(c.xmm[3].f[0], F(0x83EC1Cu));  // 002CCF78 mulss xmm3, [0x0083EC1C]
     c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[3].f[0];  // 002CCF80 subss xmm0, xmm3
     fa = c.xmm[2].f[0]; fb = c.xmm[0].f[0];
     W32(c.esp, c.xmm[0].u[0]);  // 002CCF87 movss [esp], xmm0
@@ -534,8 +535,8 @@ void CL_IncAnimWeight_f(X86Context& c) {
 loc_002CCFE3:
     c.xmm[0].f[0] = float(int32_t(R32(0x92BE90u)));  // 002CCFE3 cvtsi2ss xmm0, [0x0092BE90]
     c.xmm[0].f[0] = c.xmm[0].f[0] / c.xmm[1].f[0];  // 002CCFEB divss xmm0, xmm1
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EC1Cu);  // 002CCFEF mulss xmm0, [0x0083EC1C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[3].f[0];  // 002CCFF7 addss xmm0, xmm3
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EC1Cu));  // 002CCFEF mulss xmm0, [0x0083EC1C]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[3].f[0]);  // 002CCFF7 addss xmm0, xmm3
     fa = c.xmm[0].f[0]; fb = c.xmm[2].f[0];
     W32(c.esp, c.xmm[0].u[0]);  // 002CCFFE movss [esp], xmm0
     if (fa > fb) {  // 002CD003 jbe 0x002CD00A

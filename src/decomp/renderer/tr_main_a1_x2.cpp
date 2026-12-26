@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -466,17 +467,17 @@ void R_GetFogEnd(X86Context& c) {
 void R_GetFogColorBytes(X86Context& c) {
     LoadSS(c, 0, R32(0x83EB8Cu));  // 00236930 movss xmm0, dword ptr [0x0083EB8C]
     LoadSS(c, 1, R32(0x8DB10Cu));  // 00236938 movss xmm1, dword ptr [0x008DB10C]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 00236940 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 00236940 mulss xmm1, xmm0
     c.eax = uint32_t(sse_cvtt(c.xmm[1].f[0]));  // 00236944 cvttss2si eax, xmm1
     LoadSS(c, 1, R32(0x8DB110u));  // 00236948 movss xmm1, dword ptr [0x008DB110]
     W32(c.ecx, c.eax);  // 00236950 mov [ecx], eax
     c.eax = R32(c.esp + 0x4u);  // 00236952 mov eax, [esp+0x04]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 00236956 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 00236956 mulss xmm1, xmm0
     c.edx = uint32_t(sse_cvtt(c.xmm[1].f[0]));  // 0023695A cvttss2si edx, xmm1
     LoadSS(c, 1, R32(0x8DB114u));  // 0023695E movss xmm1, dword ptr [0x008DB114]
     W32(c.eax, c.edx);  // 00236966 mov [eax], edx
     c.edx = R32(c.esp + 0x8u);  // 00236968 mov edx, [esp+0x08]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 0023696C mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0023696C mulss xmm1, xmm0
     c.ecx = uint32_t(sse_cvtt(c.xmm[1].f[0]));  // 00236970 cvttss2si ecx, xmm1
     W32(c.edx, c.ecx);  // 00236974 mov [edx], ecx
     return Ret(c);  // 00236976 ret

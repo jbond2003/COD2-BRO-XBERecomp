@@ -1,6 +1,7 @@
 // ui / ui_menu: decompiled functions of this engine module, gathered from the batches they were done in
 // (each part below keeps its batch's notes). Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine
 // (GPL-2.0-or-later, used here under GPL-3.0); the code is rebuilt from the game's own code.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 #include <utility>
@@ -3347,7 +3348,7 @@ loc_00314008:
         c.eax = c.edi + c.edi * 4;  // 0031408D lea eax, [edi+edi*4]
         c.eax = c.eax << 2u;  // 00314090 shl eax, 0x02
         W32(c.esp + 0xCu, c.eax);  // 00314093 mov [esp+0x0C], eax
-        { uint32_t ea = (uint32_t)(c.esp + 0xCu); double s = (double)(int32_t)kernel::G<uint32_t>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 00314097 fiadd [esp+0x0C]
+        { uint32_t ea = (uint32_t)(c.esp + 0xCu); double s = (double)(int32_t)kernel::G<uint32_t>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s)); }  // 00314097 fiadd [esp+0x0C]
         CallAt(c, 0x001F0BF4, 0x003140A0);  // 0031409B call 0x001F0BF4
         c.ecx = 0xC8u;  // 003140A0 mov ecx, 0xC8
         c.ecx = c.ecx - c.eax;  // 003140A5 sub ecx, eax
@@ -4464,7 +4465,7 @@ loc_003132C1:
     return Ret(c, 0x4);  // 003132D4 ret 0x04
 loc_003132D7:
     c.xmm[0].f[0] = float(int32_t(R32(c.edi + 0x40u)));  // 003132D7 cvtsi2ss xmm0, [edi+0x40]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0xCu);  // 003132DC mulss xmm0, [esp+0x0C]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0xCu));  // 003132DC mulss xmm0, [esp+0x0C]
     c.eax = R32(c.edi + 0x3Cu);  // 003132E2 mov eax, [edi+0x3C]
     c.ecx = R32(c.edi + 0x44u);  // 003132E5 mov ecx, [edi+0x44]
     c.edx = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 003132E8 cvttss2si edx, xmm0
@@ -4540,7 +4541,7 @@ loc_00313575:
     return Ret(c, 0x4);  // 00313588 ret 0x04
 loc_0031358B:
     c.xmm[0].f[0] = float(int32_t(R32(c.edi + 0x40u)));  // 0031358B cvtsi2ss xmm0, [edi+0x40]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0xCu);  // 00313590 mulss xmm0, [esp+0x0C]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0xCu));  // 00313590 mulss xmm0, [esp+0x0C]
     c.eax = R32(c.edi + 0x3Cu);  // 00313596 mov eax, [edi+0x3C]
     c.ecx = R32(c.edi + 0x44u);  // 00313599 mov ecx, [edi+0x44]
     c.edx = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 0031359C cvttss2si edx, xmm0

@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -86,7 +87,7 @@ void Player_GetViewOrigin(X86Context& c) {
     W32(c.edi + 0x8u, c.edx);  // 002590AF mov [edi+0x08], edx
     c.eax = R32(c.ebx + 0x23Cu);  // 002590B2 mov eax, [ebx+0x23C]
     LoadSS(c, 0, R32(c.eax + 0xACu));  // 002590B8 movss xmm0, dword ptr [eax+0xAC]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.edi + 0x8u);  // 002590C0 addss xmm0, [edi+0x08]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.edi + 0x8u));  // 002590C0 addss xmm0, [edi+0x08]
     W32(c.edi + 0x8u, c.xmm[0].u[0]);  // 002590C5 movss [edi+0x08], xmm0
     LoadSS(c, 0, R32(c.edi));  // 002590CA movss xmm0, dword ptr [edi]
     c.eax = R32(c.ebx + 0x23Cu);  // 002590CE mov eax, [ebx+0x23C]
@@ -111,15 +112,15 @@ void Player_GetViewOrigin(X86Context& c) {
     W32(c.edi + 0x8u, c.xmm[0].u[0]);  // 0025912B movss [edi+0x08], xmm0
     c.edx = R32(c.ebx + 0x23Cu);  // 00259130 mov edx, [ebx+0x23C]
     LoadSS(c, 0, R32(c.edx + 0x5C8u));  // 00259136 movss xmm0, dword ptr [edx+0x5C8]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.edi);  // 0025913E addss xmm0, [edi]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.edi));  // 0025913E addss xmm0, [edi]
     W32(c.edi, c.xmm[0].u[0]);  // 00259142 movss [edi], xmm0
     c.eax = R32(c.ebx + 0x23Cu);  // 00259146 mov eax, [ebx+0x23C]
     LoadSS(c, 0, R32(c.eax + 0x5CCu));  // 0025914C movss xmm0, dword ptr [eax+0x5CC]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.edi + 0x4u);  // 00259154 addss xmm0, [edi+0x04]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.edi + 0x4u));  // 00259154 addss xmm0, [edi+0x04]
     W32(c.edi + 0x4u, c.xmm[0].u[0]);  // 00259159 movss [edi+0x04], xmm0
     c.ecx = R32(c.ebx + 0x23Cu);  // 0025915E mov ecx, [ebx+0x23C]
     LoadSS(c, 0, R32(c.ecx + 0x5D0u));  // 00259164 movss xmm0, dword ptr [ecx+0x5D0]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.edi + 0x8u);  // 0025916C addss xmm0, [edi+0x08]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.edi + 0x8u));  // 0025916C addss xmm0, [edi+0x08]
     c.esp = c.esp + 0xCu;  // 00259171 add esp, 0x0C
     c.esi = Pop(c);  // 00259174 pop esi
     W32(c.edi + 0x8u, c.xmm[0].u[0]);  // 00259175 movss [edi+0x08], xmm0

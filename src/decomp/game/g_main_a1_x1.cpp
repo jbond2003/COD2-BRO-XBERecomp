@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -17,7 +18,7 @@ void Entity_YawToForward(X86Context& c) {
     c.esp = c.esp - 0x8u;  // 00204DB0 sub esp, 0x08
     c.ecx = R32(c.eax);  // 00204DB3 mov ecx, [eax]
     LoadSS(c, 0, R32(c.ecx + 0x154u));  // 00204DB5 movss xmm0, dword ptr [ecx+0x154]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EDD8u);  // 00204DBD mulss xmm0, [0x0083EDD8]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EDD8u));  // 00204DBD mulss xmm0, [0x0083EDD8]
     W32(c.esp, c.xmm[0].u[0]);  // 00204DC5 movss [esp], xmm0
     c.edx = R32(c.esp);  // 00204DCA mov edx, [esp]
     Push(c, c.edx);  // 00204DCD push edx

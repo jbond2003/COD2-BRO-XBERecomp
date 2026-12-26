@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -1147,7 +1148,7 @@ void BroLvl_kasserine_JumpOff_WaitTill_550560(X86Context& c) {
     if (c.ebx == 0x4u) goto loc_005505D0;  // 005505B2 jz 0x005505D0
     Push(c, 0x40000000u);  // 005505B4 push 0x40000000
     CallAt(c, R32(0x922230u), 0x005505BF);  // 005505B9 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x7BD0C8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 005505BF fadd [0x007BD0C8]
+    { uint32_t ea = (uint32_t)(0x7BD0C8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 005505BF fadd [0x007BD0C8]
     FstpF(c, c.esp);  // 005505C5 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x005505CD);  // 005505C8 call 0x0011E4F0
     c.esp = c.esp + 0x4u;  // 005505CD add esp, 0x04

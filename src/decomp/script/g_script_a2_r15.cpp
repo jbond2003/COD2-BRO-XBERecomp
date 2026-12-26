@@ -2,6 +2,7 @@
 // listing, written register for register (src/decomp/regs.h); the flags the draft does not follow (a compare before a
 // loop's label, sbb after neg, cmov, a branch after a jump into it) written by hand; checked with made-up cases
 // (tools/decomp/tests/a2_r15.h), autotest.py and in play where reached.
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 #include <cmath>
@@ -1448,8 +1449,8 @@ loc_0018DDA3:
     Push(c, c.esi);  // 0018DDA3 push esi
     CallAt(c, R32(0x922CD0u), 0x0018DDAA);  // 0018DDA4 call [0x00922CD0]
     c.xmm[0].f[0] = float(int32_t(c.eax));  // 0018DDAA cvtsi2ss xmm0, eax
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EC30u);  // 0018DDAE addss xmm0, [0x0083EC30]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EF78u);  // 0018DDB6 mulss xmm0, [0x0083EF78]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EC30u));  // 0018DDAE addss xmm0, [0x0083EC30]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EF78u));  // 0018DDB6 mulss xmm0, [0x0083EF78]
     c.esp = c.esp + 0x4u;  // 0018DDBE add esp, 0x04
 loc_0018DDC1:
     c.ecx = R32(0x8CEA54u);  // 0018DDC1 mov ecx, [0x008CEA54]
@@ -1505,7 +1506,7 @@ loc_0018DDC1:
     Push(c, 0x3F800000u);  // 0018DE80 push 0x3F800000
     Push(c, c.ecx);  // 0018DE85 push ecx
     W32(c.esp + 0x28u, c.xmm[0].u[0]);  // 0018DE86 movss [esp+0x28], xmm0
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EDC8u);  // 0018DE8C mulss xmm0, [0x0083EDC8]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EDC8u));  // 0018DE8C mulss xmm0, [0x0083EDC8]
     W32(c.esp, c.xmm[0].u[0]);  // 0018DE94 movss [esp], xmm0
     Push(c, c.edx);  // 0018DE99 push edx
     Push(c, c.eax);  // 0018DE9A push eax
@@ -1514,7 +1515,7 @@ loc_0018DDC1:
     Push(c, 0x3D4CCCCDu);  // 0018DEA2 push 0x3D4CCCCD
     CallAt(c, 0x0011E4F0, 0x0018DEAC);  // 0018DEA7 call 0x0011E4F0
     LoadSS(c, 0, R32(c.esp + 0x38u));  // 0018DEAC movss xmm0, dword ptr [esp+0x38]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83ECA0u);  // 0018DEB2 mulss xmm0, [0x0083ECA0]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83ECA0u));  // 0018DEB2 mulss xmm0, [0x0083ECA0]
     c.ecx = R32(0x8CEA54u);  // 0018DEBA mov ecx, [0x008CEA54]
     c.esp = c.esp + 0x18u;  // 0018DEC0 add esp, 0x18
     W32(c.esp, c.xmm[0].u[0]);  // 0018DEC3 movss [esp], xmm0

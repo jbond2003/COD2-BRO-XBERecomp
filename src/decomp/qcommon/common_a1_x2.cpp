@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -20,9 +21,9 @@ inline void FstpF(X86Context& c, uint32_t a) {
     x87_pop(c);
 }
 
-inline void MulPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = a.f[i] * b.f[i]; }
+inline void MulPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = MulSS(a.f[i], b.f[i]); }
 
-inline void AddPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = a.f[i] + b.f[i]; }
+inline void AddPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = AddSS(a.f[i], b.f[i]); }
 
 inline void SubPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = a.f[i] - b.f[i]; }
 
@@ -941,7 +942,7 @@ void Z_FreeThunk_297270(X86Context& c) {
 void Q_fmod(X86Context& c) {
     double da = 0, db = 0;
     x87_push(c, double(F(c.esp + 0x4u)));  // 002974A0 fld [esp+0x04]
-    { uint32_t ea = (uint32_t)(c.esp + 0x8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d - s)); }  // 002974A4 fsub [esp+0x08]
+    { uint32_t ea = (uint32_t)(c.esp + 0x8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002974A4 fsub [esp+0x08]
     { uint32_t ea = (uint32_t)(0x83ED40u); x87_push(c, kernel::G<double>(ea)); }  // 002974A8 fld [0x0083ED40]
     CallAt(c, 0x0033ACDA, 0x002974B3);  // 002974AE call 0x0033ACDA
     FstpF(c, c.esp + 0x4u);  // 002974B3 fstp [esp+0x04]
@@ -958,7 +959,7 @@ void Q_fmod(X86Context& c) {
     }
     LoadSS(c, 2, R32(0x83EBD0u));  // 002974E1 movss xmm2, dword ptr [0x0083EBD0]
     if (c.xmm[2].f[0] > c.xmm[0].f[0]) {  // 002974EC jbe 0x002974F2
-        c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 002974EE addss xmm0, xmm1
+        c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 002974EE addss xmm0, xmm1
     }
     return Ret(c);  // 002974F2 ret
 }
@@ -1284,7 +1285,7 @@ void Cmd_Invert_f(X86Context& c) {
     if (ua == 0) goto loc_002A886B;  // 002A884E jz 0x002A886B
     LoadSS(c, 0, R32(c.eax + 0x1Cu));  // 002A8850 movss xmm0, dword ptr [eax+0x1C]
     if (!(c.xmm[0].f[0] > F(0x83EAFCu))) goto loc_002A886B;  // 002A885C jbe 0x002A886B
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB34u);  // 002A885E mulss xmm0, [0x0083EB34]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EB34u));  // 002A885E mulss xmm0, [0x0083EB34]
     W32(c.eax + 0x1Cu, c.xmm[0].u[0]);  // 002A8866 movss [eax+0x1C], xmm0
 loc_002A886B:
     return Ret(c);  // 002A886B ret

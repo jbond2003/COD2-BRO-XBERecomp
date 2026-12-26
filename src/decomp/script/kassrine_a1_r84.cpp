@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -3326,12 +3327,12 @@ loc_005558E7:
     LoadSS(c, 2, R32(c.esp + 0x30u));  // 005559A7 movss xmm2, dword ptr [esp+0x30]
     W32(c.esp + 0x34u, c.ecx);  // 005559AD mov [esp+0x34], ecx
     LoadSS(c, 1, R32(c.esp + 0x34u));  // 005559B1 movss xmm1, dword ptr [esp+0x34]
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(0x7E5BF0u);  // 005559B7 addss xmm1, [0x007E5BF0]
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(0x7E5BF0u));  // 005559B7 addss xmm1, [0x007E5BF0]
     Push(c, 0x0u);  // 005559BF push 0x00
     c.eax = c.esp + 0x40u;  // 005559C1 lea eax, [esp+0x40]
     W32(c.esp + 0x3Cu, c.edx);  // 005559C5 mov [esp+0x3C], edx
     LoadSS(c, 0, R32(c.esp + 0x3Cu));  // 005559C9 movss xmm0, dword ptr [esp+0x3C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EB3Cu);  // 005559CF addss xmm0, [0x0083EB3C]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EB3Cu));  // 005559CF addss xmm0, [0x0083EB3C]
     Push(c, c.eax);  // 005559D7 push eax
     c.ecx = c.esp + 0x28u;  // 005559D8 lea ecx, [esp+0x28]
     Push(c, c.ecx);  // 005559DC push ecx
@@ -3366,7 +3367,7 @@ loc_005558E7:
     c.ecx = c.esp + 0x40u;  // 00555A58 lea ecx, [esp+0x40]
     W32(c.esp + 0x3Cu, c.eax);  // 00555A5C mov [esp+0x3C], eax
     LoadSS(c, 0, R32(c.esp + 0x3Cu));  // 00555A60 movss xmm0, dword ptr [esp+0x3C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EB3Cu);  // 00555A66 addss xmm0, [0x0083EB3C]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EB3Cu));  // 00555A66 addss xmm0, [0x0083EB3C]
     Push(c, c.ecx);  // 00555A6E push ecx
     c.edx = c.esp + 0x28u;  // 00555A6F lea edx, [esp+0x28]
     Push(c, c.edx);  // 00555A73 push edx

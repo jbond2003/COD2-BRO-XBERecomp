@@ -1,6 +1,7 @@
 // renderer / shaders, agent 1 round 15: the mesh shaders' draws and the instance list's scene add, drafted by
 // tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the instruction it comes
 // from): the same registers, pushes and return addresses as the game. Named by Ghidra.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -212,7 +213,7 @@ loc_000473D5:
     LoadSS(c, 0, R32(0x83EB8Cu));  // 00047433 movss xmm0, dword ptr [0x0083EB8C]
     { uint32_t ea = (uint32_t)(c.edx + 0x3A0u); c.xmm[1] = kernel::G<X86Xmm>(ea); }  // 0004743B movaps xmm1, [edx+0x3A0]
     { X86Xmm a = c.xmm[0], b = c.xmm[0]; c.xmm[0].u[0] = a.u[0]; c.xmm[0].u[1] = a.u[0]; c.xmm[0].u[2] = b.u[0]; c.xmm[0].u[3] = b.u[0]; }  // 00047442 shufps xmm0, xmm0, 0x00
-    { X86Xmm v = c.xmm[0]; for (int i = 0; i < 4; i++) { float a = c.xmm[1].f[i], b = v.f[i]; (void)a; c.xmm[1].f[i] = a * b; } }  // 00047446 mulps xmm1, xmm0
+    MulPS(c.xmm[1], c.xmm[0]);  // 00047446 mulps xmm1, xmm0
     { uint32_t ea = (uint32_t)(c.esp + 0x2Cu); kernel::G<X86Xmm>(ea) = c.xmm[1]; }  // 00047449 movaps [esp+0x2C], xmm1
     x87_push(c, double(F(c.esp + 0x38u)));  // 0004744E fld [esp+0x38]
     c.esp = c.esp + 0x1Cu;  // 00047452 add esp, 0x1C
@@ -384,7 +385,7 @@ loc_00047C90:
     LoadSS(c, 0, R32(0x83EB8Cu));  // 00047CCA movss xmm0, dword ptr [0x0083EB8C]
     { uint32_t ea = (uint32_t)(c.edx + 0x3A0u); c.xmm[1] = kernel::G<X86Xmm>(ea); }  // 00047CD2 movaps xmm1, [edx+0x3A0]
     { X86Xmm a = c.xmm[0], b = c.xmm[0]; c.xmm[0].u[0] = a.u[0]; c.xmm[0].u[1] = a.u[0]; c.xmm[0].u[2] = b.u[0]; c.xmm[0].u[3] = b.u[0]; }  // 00047CD9 shufps xmm0, xmm0, 0x00
-    { X86Xmm v = c.xmm[0]; for (int i = 0; i < 4; i++) { float a = c.xmm[1].f[i], b = v.f[i]; (void)a; c.xmm[1].f[i] = a * b; } }  // 00047CDD mulps xmm1, xmm0
+    MulPS(c.xmm[1], c.xmm[0]);  // 00047CDD mulps xmm1, xmm0
     { uint32_t ea = (uint32_t)(c.esp + 0x28u); kernel::G<X86Xmm>(ea) = c.xmm[1]; }  // 00047CE0 movaps [esp+0x28], xmm1
     x87_push(c, double(F(c.esp + 0x34u)));  // 00047CE5 fld [esp+0x34]
     c.esp = c.esp + 0x18u;  // 00047CE9 add esp, 0x18

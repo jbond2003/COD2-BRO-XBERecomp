@@ -3,6 +3,7 @@
 // the game. How each was checked is in its row of the batch table.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -2166,7 +2167,7 @@ void BroScr_FriendlyChainThink(X86Context& c) {
     Push(c, c.esi);  // 001B345B push esi
     CallAt(c, R32(0x922B90u), 0x001B3462);  // 001B345C call [0x00922B90]
     c.xmm[0].f[0] = float(int32_t(c.eax));  // 001B3462 cvtsi2ss xmm0, eax
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EAF4u);  // 001B3466 mulss xmm0, [0x0083EAF4]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EAF4u));  // 001B3466 mulss xmm0, [0x0083EAF4]
     c.eax = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 001B346E cvttss2si eax, xmm0
     Push(c, c.eax);  // 001B3472 push eax
     Push(c, c.esi);  // 001B3473 push esi
@@ -2859,9 +2860,9 @@ loc_001AB871:
         LoadSS(c, 0, R32(c.eax + 0x8u));  // 001AB8E3 movss xmm0, dword ptr [eax+0x08]
         LoadSS(c, 1, R32(c.eax + 0x4u));  // 001AB8E8 movss xmm1, dword ptr [eax+0x04]
         LoadSS(c, 2, R32(c.esp + 0x34u));  // 001AB8ED movss xmm2, dword ptr [esp+0x34]
-        c.xmm[2].f[0] = c.xmm[2].f[0] + F(c.eax);  // 001AB8F3 addss xmm2, [eax]
-        c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x3Cu);  // 001AB8F7 addss xmm0, [esp+0x3C]
-        c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.esp + 0x38u);  // 001AB8FD addss xmm1, [esp+0x38]
+        c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(c.eax));  // 001AB8F3 addss xmm2, [eax]
+        c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x3Cu));  // 001AB8F7 addss xmm0, [esp+0x3C]
+        c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(c.esp + 0x38u));  // 001AB8FD addss xmm1, [esp+0x38]
         W32(c.esp + 0x58u, c.xmm[2].u[0]);  // 001AB903 movss [esp+0x58], xmm2
         c.edx = R32(c.esp + 0x58u);  // 001AB909 mov edx, [esp+0x58]
         W32(c.esp + 0x5Cu, c.xmm[1].u[0]);  // 001AB90D movss [esp+0x5C], xmm1
@@ -5073,7 +5074,7 @@ loc_001BF04C:
     c.eax = R32(c.esi);  // 001BF078 mov eax, [esi]
     c.edi = c.ebp * 4;  // 001BF07A lea edi, [ebp*4]
     c.xmm[0].f[0] = float(int32_t(R32(c.eax + c.edi * 1)));  // 001BF081 cvtsi2ss xmm0, [eax+edi*1]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB24u);  // 001BF086 mulss xmm0, [0x0083EB24]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EB24u));  // 001BF086 mulss xmm0, [0x0083EB24]
     c.eax = c.eax + c.edi;  // 001BF08E add eax, edi
     W32(c.esp + 0x40u, c.xmm[0].u[0]);  // 001BF090 movss [esp+0x40], xmm0
     SetLow8(c.ebx, 0x5u);  // 001BF096 mov bl, 0x05
@@ -6503,14 +6504,14 @@ loc_00199FBE:
     c.edx = R32(c.esi);  // 0019A0CC mov edx, [esi]
     W32(c.esp + 0x38u, c.edx);  // 0019A0CE mov [esp+0x38], edx
     x87_push(c, double(F(c.esp + 0x38u)));  // 0019A0D2 fld [esp+0x38]
-    { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0019A0D6 fadd st0, st1
+    { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s)); }  // 0019A0D6 fadd st0, st1
     FstpF(c, c.esp);  // 0019A0D8 fstp [esp]
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 0019A0DB fstp st0
     goto loc_0019A0F3;  // 0019A0DD jmp 0x0019A0F3
 loc_0019A0DF:
     Push(c, 0x40800000u);  // 0019A0DF push 0x40800000
     CallAt(c, R32(0x922230u), 0x0019A0EA);  // 0019A0E4 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83ECE8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0019A0EA fadd [0x0083ECE8]
+    { uint32_t ea = (uint32_t)(0x83ECE8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0019A0EA fadd [0x0083ECE8]
     FstpF(c, c.esp);  // 0019A0F0 fstp [esp]
 loc_0019A0F3:
     CallAt(c, 0x0011E4F0, 0x0019A0F8);  // 0019A0F3 call 0x0011E4F0
@@ -6522,7 +6523,7 @@ loc_0019A0F3:
     W32(c.esp + 0x38u, c.eax);  // 0019A109 mov [esp+0x38], eax
     LoadSS(c, 0, R32(c.esp + 0x38u));  // 0019A10D movss xmm0, dword ptr [esp+0x38]
     W32(c.esp + 0x3Cu, c.esi);  // 0019A113 mov [esp+0x3C], esi
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x3Cu);  // 0019A117 addss xmm0, [esp+0x3C]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x3Cu));  // 0019A117 addss xmm0, [esp+0x3C]
     W32(c.esp + 0x20u, c.xmm[0].u[0]);  // 0019A11D movss [esp+0x20], xmm0
     goto loc_0019A12F;  // 0019A123 jmp 0x0019A12F
 loc_0019A125:

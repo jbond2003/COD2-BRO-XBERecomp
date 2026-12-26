@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -29,13 +30,13 @@ void UITextBase_MoveBy(X86Context& c) {
     Push(c, c.edi);  // 000114C3 push edi
     c.edi = R32(c.esi);  // 000114C4 mov edi, [esi]
     CallAt(c, R32(c.edi + 0xCCu), 0x000114CC);  // 000114C6 call [edi+0xCC]
-    { uint32_t ea = (uint32_t)(c.esp + 0x10u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 000114CC fadd [esp+0x10]
+    { uint32_t ea = (uint32_t)(c.esp + 0x10u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 000114CC fadd [esp+0x10]
     c.eax = R32(c.esi);  // 000114D0 mov eax, [esi]
     Push(c, c.ecx);  // 000114D2 push ecx
     c.ecx = c.esi;  // 000114D3 mov ecx, esi
     FstpF(c, c.esp);  // 000114D5 fstp [esp]
     CallAt(c, R32(c.eax + 0xC8u), 0x000114DE);  // 000114D8 call [eax+0xC8]
-    { uint32_t ea = (uint32_t)(c.esp + 0x10u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 000114DE fadd [esp+0x10]
+    { uint32_t ea = (uint32_t)(c.esp + 0x10u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 000114DE fadd [esp+0x10]
     Push(c, c.ecx);  // 000114E2 push ecx
     c.ecx = c.esi;  // 000114E3 mov ecx, esi
     FstpF(c, c.esp);  // 000114E5 fstp [esp]
@@ -357,7 +358,7 @@ void UIQuad_SetVertexAlpha(X86Context& c) {
     Push(c, c.ecx);  // 003172F0 push ecx
     x87_push(c, double(F(c.esp + 0x8u)));  // 003172F1 fld [esp+0x08]
     Push(c, c.ebx);  // 003172F5 push ebx
-    { uint32_t ea = (uint32_t)(0x83EB8Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 003172F6 fmul [0x0083EB8C]
+    { uint32_t ea = (uint32_t)(0x83EB8Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 003172F6 fmul [0x0083EB8C]
     Push(c, c.edi);  // 003172FC push edi
     c.edi = c.eax;  // 003172FD mov edi, eax
     c.eax = c.esi + c.esi * 4 + 0x14u;  // 003172FF lea eax, [esi+esi*4+0x14]
@@ -533,7 +534,7 @@ loc_00337472:
 loc_00337499:
     if ((uint32_t(R8(c.esi + 0x10u)) & 0x1u) != 0) {  // 0033749D jz 0x003374C4
         LoadSS(c, 0, R32(c.esi + 0x4u));  // 0033749F movss xmm0, dword ptr [esi+0x04]
-        c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x10u);  // 003374A4 mulss xmm0, [esp+0x10]
+        c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x10u));  // 003374A4 mulss xmm0, [esp+0x10]
         c.eax = R32(c.esi);  // 003374AA mov eax, [esi]
         Push(c, c.ecx);  // 003374AC push ecx
         c.ecx = c.esi;  // 003374AD mov ecx, esi

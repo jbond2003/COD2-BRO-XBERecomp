@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -467,7 +468,7 @@ loc_002C99BE:
     c.eax = c.eax & 0x7FFFFFFFu;  // 002C99D0 and eax, 0x7FFFFFFF
     W32(c.esp + 0x4u, c.eax);  // 002C99D5 mov [esp+0x04], eax
     LoadSS(c, 1, R32(c.esp + 0x4u));  // 002C99D9 movss xmm1, dword ptr [esp+0x04]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[2].f[0];  // 002C99DF mulss xmm1, xmm2
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[2].f[0]);  // 002C99DF mulss xmm1, xmm2
     LoadSS(c, 2, R32(0x83EB4Cu));  // 002C99E3 movss xmm2, dword ptr [0x0083EB4C]
     fa = c.xmm[2].f[0]; fb = c.xmm[1].f[0];
     W32(c.esi + 0x20u, c.xmm[0].u[0]);  // 002C99EE movss [esi+0x20], xmm0
@@ -479,7 +480,7 @@ loc_002C99BE:
     LoadSS(c, 1, R32(c.esi + 0x24u));  // 002C9A01 movss xmm1, dword ptr [esi+0x24]
     SetHigh8(c.eax, LahfOf(c.xmm[1].f[0], c.xmm[3].f[0]));  // 002C9A09 lahf
     if (EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_002C9A18;  // 002C9A0D jp 0x002C9A18
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[2].f[0];  // 002C9A0F mulss xmm0, xmm2
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[2].f[0]);  // 002C9A0F mulss xmm0, xmm2
 loc_002C9A13:
     W32(c.esi + 0x24u, c.xmm[0].u[0]);  // 002C9A13 movss [esi+0x24], xmm0
 loc_002C9A18:
@@ -671,7 +672,7 @@ void AnimTree_BlendWeights_r(X86Context& c) {
     W32(c.ecx + 0x4u, c.eax);  // 002C9C65 mov [ecx+0x04], eax
     SetLow16(c.eax, uint32_t(R16(c.ecx + 0x8u)));  // 002C9C68 mov ax, word ptr [ecx+0x08]
     c.xmm[0] = c.xmm[1];  // 002C9C6C movaps xmm0, xmm1
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[2].f[0];  // 002C9C6F addss xmm0, xmm2
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[2].f[0]);  // 002C9C6F addss xmm0, xmm2
     fa = c.xmm[0].f[0]; fb = F(c.ecx + 0xCu);
     W16(c.ecx + 0xAu, uint16_t((c.eax & 0xFFFF)));  // 002C9C77 mov word ptr [ecx+0x0A], ax
     if (fa > fb) {  // 002C9C7B jbe 0x002C9C8A
@@ -684,13 +685,13 @@ void AnimTree_BlendWeights_r(X86Context& c) {
     c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.ecx + 0x14u);  // 002C9C8F subss xmm0, [ecx+0x14]
     c.xmm[0].f[0] = c.xmm[0].f[0] / F(c.ecx + 0xCu);  // 002C9C94 divss xmm0, [ecx+0x0C]
     LoadSS(c, 4, R32(0x83EFDCu));  // 002C9C99 movss xmm4, dword ptr [0x0083EFDC]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[1].f[0];  // 002C9CA1 mulss xmm0, xmm1
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.ecx + 0x14u);  // 002C9CA5 addss xmm0, [ecx+0x14]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 002C9CA1 mulss xmm0, xmm1
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.ecx + 0x14u));  // 002C9CA5 addss xmm0, [ecx+0x14]
     fa = c.xmm[4].f[0]; fb = c.xmm[0].f[0];
     W32(c.ecx + 0x14u, c.xmm[0].u[0]);  // 002C9CAD movss [ecx+0x14], xmm0
     if (fa > fb) {  // 002C9CB2 jbe 0x002C9CC2
         LoadSS(c, 0, R32(c.ecx + 0x10u));  // 002C9CB4 movss xmm0, dword ptr [ecx+0x10]
-        c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[2].f[0];  // 002C9CB9 mulss xmm0, xmm2
+        c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[2].f[0]);  // 002C9CB9 mulss xmm0, xmm2
         W32(c.ecx + 0x14u, c.xmm[0].u[0]);  // 002C9CBD movss [ecx+0x14], xmm0
     }
     LoadSS(c, 0, R32(c.ecx + 0xCu));  // 002C9CC2 movss xmm0, dword ptr [ecx+0x0C]

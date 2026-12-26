@@ -1,6 +1,7 @@
 // client / cl: decompiled functions of this engine module, gathered from the batches they were done in
 // (each part below keeps its batch's notes). Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine
 // (GPL-2.0-or-later, used here under GPL-3.0); the code is rebuilt from the game's own code.
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 #include <vector>
@@ -4676,7 +4677,7 @@ void Field_AdjustScroll(X86Context& c) {
     c.eax = R32(c.esi + 0x18u);  // 002C1E03 mov eax, [esi+0x18]
     ua = c.eax;
     LoadSS(c, 0, R32(c.esi + 0x14u));  // 002C1E08 movss xmm0, dword ptr [esi+0x14]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EBBCu);  // 002C1E0D mulss xmm0, [0x0083EBBC]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EBBCu));  // 002C1E0D mulss xmm0, [0x0083EBBC]
     LoadSS(c, 2, R32(c.esi + 0x10u));  // 002C1E15 movss xmm2, dword ptr [esi+0x10]
     c.xmm[1].f[0] = float(int32_t(R32(c.esi + 0xCu)));  // 002C1E1A cvtsi2ss xmm1, [esi+0x0C]
     Push(c, c.ebx);  // 002C1E1F push ebx
@@ -4690,12 +4691,12 @@ void Field_AdjustScroll(X86Context& c) {
         LoadSS(c, 4, R32(0x83EC08u));  // 002C1E3E movss xmm4, dword ptr [0x0083EC08]
         c.xmm[4].f[0] = c.xmm[4].f[0] / c.xmm[3].f[0];  // 002C1E46 divss xmm4, xmm3
         c.xmm[3].f[0] = float(int32_t(R32(0x92BF3Cu)));  // 002C1E4A cvtsi2ss xmm3, [0x0092BF3C]
-        c.xmm[4].f[0] = c.xmm[4].f[0] * c.xmm[0].f[0];  // 002C1E52 mulss xmm4, xmm0
+        c.xmm[4].f[0] = MulSS(c.xmm[4].f[0], c.xmm[0].f[0]);  // 002C1E52 mulss xmm4, xmm0
         LoadSS(c, 0, R32(0x83EC0Cu));  // 002C1E56 movss xmm0, dword ptr [0x0083EC0C]
         c.xmm[0].f[0] = c.xmm[0].f[0] / c.xmm[3].f[0];  // 002C1E5E divss xmm0, xmm3
         c.xmm[3] = c.xmm[0];  // 002C1E62 movaps xmm3, xmm0
-        c.xmm[3].f[0] = c.xmm[3].f[0] * c.xmm[2].f[0];  // 002C1E65 mulss xmm3, xmm2
-        c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[1].f[0];  // 002C1E69 mulss xmm0, xmm1
+        c.xmm[3].f[0] = MulSS(c.xmm[3].f[0], c.xmm[2].f[0]);  // 002C1E65 mulss xmm3, xmm2
+        c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 002C1E69 mulss xmm0, xmm1
         W32(c.esp + 0x10u, c.xmm[4].u[0]);  // 002C1E6D movss [esp+0x10], xmm4
         W32(c.esp + 0x14u, c.xmm[3].u[0]);  // 002C1E73 movss [esp+0x14], xmm3
         W32(c.esp + 0xCu, c.xmm[0].u[0]);  // 002C1E79 movss [esp+0x0C], xmm0

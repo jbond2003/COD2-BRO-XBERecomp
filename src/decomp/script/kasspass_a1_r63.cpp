@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -979,12 +980,12 @@ void BroLvl_kasspass_RandomGoalHealth(X86Context& c) {
     W32(c.esp + 0x10u, c.edx);  // 004EE383 mov [esp+0x10], edx
     c.edx = R32(c.eax + 0x8u);  // 004EE387 mov edx, [eax+0x08]
     LoadSS(c, 0, R32(c.esp + 0x10u));  // 004EE38A movss xmm0, dword ptr [esp+0x10]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x1Cu);  // 004EE390 addss xmm0, [esp+0x1C]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x1Cu));  // 004EE390 addss xmm0, [esp+0x1C]
     c.eax = R32(0x921DD0u);  // 004EE396 mov eax, [0x00921DD0]
     W32(c.esp + 0x28u, c.xmm[0].u[0]);  // 004EE39B movss [esp+0x28], xmm0
     W32(c.esp + 0x14u, c.ecx);  // 004EE3A1 mov [esp+0x14], ecx
     LoadSS(c, 0, R32(c.esp + 0x14u));  // 004EE3A5 movss xmm0, dword ptr [esp+0x14]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x20u);  // 004EE3AB addss xmm0, [esp+0x20]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x20u));  // 004EE3AB addss xmm0, [esp+0x20]
     W32(c.esp + 0x18u, c.edx);  // 004EE3B1 mov [esp+0x18], edx
     W32(c.esp + 0x2Cu, c.xmm[0].u[0]);  // 004EE3B5 movss [esp+0x2C], xmm0
     LoadSS(c, 0, R32(c.esp + 0x18u));  // 004EE3BB movss xmm0, dword ptr [esp+0x18]

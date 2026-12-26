@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -1827,7 +1828,7 @@ void BroLvl_liberator_WaitTillLoop_58DC70(X86Context& c) {
         W32(c.esp + 0x1Cu, 0x14u);  // 0058DD15 mov dword ptr [esp+0x1C], 0x14
         W32(c.esp + 0x20u, 0xAu);  // 0058DD1D mov dword ptr [esp+0x20], 0x0A
         CallAt(c, R32(0x922230u), 0x0058DD2B);  // 0058DD25 call [0x00922230]
-        { uint32_t ea = (uint32_t)(0x83EB24u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0058DD2B fadd [0x0083EB24]
+        { uint32_t ea = (uint32_t)(0x83EB24u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0058DD2B fadd [0x0083EB24]
         goto loc_0058DD61;  // 0058DD31 jmp 0x0058DD61
     }
     Push(c, 0x6u);  // 0058DD33 push 0x06
@@ -1839,7 +1840,7 @@ void BroLvl_liberator_WaitTillLoop_58DC70(X86Context& c) {
     Push(c, 0x3D4CCCCDu);  // 0058DD50 push 0x3D4CCCCD
 loc_0058DD55:
     CallAt(c, R32(0x922230u), 0x0058DD5B);  // 0058DD55 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83ECA0u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0058DD5B fadd [0x0083ECA0]
+    { uint32_t ea = (uint32_t)(0x83ECA0u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0058DD5B fadd [0x0083ECA0]
 loc_0058DD61:
     FstpF(c, c.esp + 0x24u);  // 0058DD61 fstp [esp+0x24]
     c.esp = c.esp + 0x8u;  // 0058DD65 add esp, 0x08
@@ -1941,7 +1942,7 @@ loc_0058DE42:
     Push(c, c.eax);  // 0058DE9C push eax
     CallAt(c, 0x00574560, 0x0058DEA2);  // 0058DE9D call 0x00574560
     LoadSS(c, 0, R32(c.esp + 0x34u));  // 0058DEA2 movss xmm0, dword ptr [esp+0x34]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.eax);  // 0058DEA8 mulss xmm0, [eax]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.eax));  // 0058DEA8 mulss xmm0, [eax]
     c.esp = c.esp + 0xCu;  // 0058DEAC add esp, 0x0C
 loc_0058DEAF:
     W32(c.esp + 0x20u, c.xmm[0].u[0]);  // 0058DEAF movss [esp+0x20], xmm0

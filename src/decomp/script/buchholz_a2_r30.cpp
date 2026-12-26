@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -1006,16 +1007,16 @@ void BroLvl_buchholz_AlliesTeamOrigin(X86Context& c) {
     c.eax = R32(c.esp + 0x14u);  // 0076F807 mov eax, [esp+0x14]
     W32(c.esp + 0x24u, c.ecx);  // 0076F80B mov [esp+0x24], ecx
     LoadSS(c, 1, R32(c.esp + 0x24u));  // 0076F80F movss xmm1, dword ptr [esp+0x24]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.esp + 0x30u);  // 0076F815 mulss xmm1, [esp+0x30]
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], F(c.esp + 0x30u));  // 0076F815 mulss xmm1, [esp+0x30]
     W32(c.esp + 0x28u, c.edx);  // 0076F81B mov [esp+0x28], edx
     LoadSS(c, 0, R32(c.esp + 0x28u));  // 0076F81F movss xmm0, dword ptr [esp+0x28]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x34u);  // 0076F825 mulss xmm0, [esp+0x34]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 0076F82B addss xmm0, xmm1
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x34u));  // 0076F825 mulss xmm0, [esp+0x34]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 0076F82B addss xmm0, xmm1
     W32(c.esp + 0x20u, c.eax);  // 0076F82F mov [esp+0x20], eax
     LoadSS(c, 1, R32(c.esp + 0x20u));  // 0076F833 movss xmm1, dword ptr [esp+0x20]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.esp + 0x2Cu);  // 0076F839 mulss xmm1, [esp+0x2C]
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], F(c.esp + 0x2Cu));  // 0076F839 mulss xmm1, [esp+0x2C]
     c.esp = c.esp + 0x10u;  // 0076F83F add esp, 0x10
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 0076F842 addss xmm0, xmm1
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 0076F842 addss xmm0, xmm1
     if (!(c.xmm[0].f[0] > F(0x83EC18u))) goto loc_0076F85B;  // 0076F84D jbe 0x0076F85B
     c.eax = R32(c.esp + 0x50u);  // 0076F84F mov eax, [esp+0x50]
     W8(c.eax, uint8_t(0x1u));  // 0076F853 mov byte ptr [eax], 0x01

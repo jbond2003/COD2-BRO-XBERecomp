@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -211,7 +212,7 @@ void Snd_SetMasterVolumeClamped(X86Context& c) {
     c.xmm[0] = c.xmm[1];  // 002ADCA5 movaps xmm0, xmm1
     c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.eax + 0x6018u);  // 002ADCA8 subss xmm0, [eax+0x6018]
     c.xmm[2] = c.xmm[0];  // 002ADCB0 movaps xmm2, xmm0
-    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[0].f[0];  // 002ADCB3 mulss xmm2, xmm0
+    c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], c.xmm[0].f[0]);  // 002ADCB3 mulss xmm2, xmm0
     Push(c, c.ecx);  // 002ADCB7 push ecx
     c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[2].f[0];  // 002ADCB8 subss xmm1, xmm2
     W32(c.esp, c.xmm[1].u[0]);  // 002ADCBC movss [esp], xmm1
@@ -238,7 +239,7 @@ void SndVoice_GetPosition(X86Context& c) {
     W32(c.esp, c.eax);  // 002ADCEB mov [esp], eax
     { uint32_t ea = (uint32_t)(c.esp); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }  // 002ADCEE fild [esp]
     if (int32_t(ua) < 0) {  // 002ADCF1 jnl 0x002ADCF9
-        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 002ADCF3 fadd [0x0083EB2C]
+        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002ADCF3 fadd [0x0083EB2C]
     }
     c.ecx = Pop(c);  // 002ADCF9 pop ecx
     return Ret(c);  // 002ADCFA ret
@@ -421,7 +422,7 @@ void SoundRef_SetVolumeScale(X86Context& c) {
     c.eax = R32(c.esi);  // 002ADEA0 mov eax, [esi]
     if (c.eax != 0xFFFFFFFFu) {  // 002ADEA5 jz 0x002ADECE
         LoadSS(c, 0, R32(c.esi + 0x1Cu));  // 002ADEA7 movss xmm0, dword ptr [esi+0x1C]
-        c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x4u);  // 002ADEAC mulss xmm0, [esp+0x04]
+        c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x4u));  // 002ADEAC mulss xmm0, [esp+0x04]
         Push(c, c.ecx);  // 002ADEB2 push ecx
         W32(c.esp, c.xmm[0].u[0]);  // 002ADEB3 movss [esp], xmm0
         Push(c, 0x0u);  // 002ADEB8 push 0x00

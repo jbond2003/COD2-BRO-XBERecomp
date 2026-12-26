@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -1726,19 +1727,19 @@ loc_0047AED0:
     LoadSS(c, 0, R32(c.esp + 0x54u));  // 0047B0E4 movss xmm0, dword ptr [esp+0x54]
     LoadSS(c, 1, R32(c.esp + 0x58u));  // 0047B0EA movss xmm1, dword ptr [esp+0x58]
     LoadSS(c, 2, R32(c.esp + 0x5Cu));  // 0047B0F0 movss xmm2, dword ptr [esp+0x5C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[3].f[0];  // 0047B0F6 mulss xmm0, xmm3
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x48u);  // 0047B0FA addss xmm0, [esp+0x48]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[3].f[0]);  // 0047B0F6 mulss xmm0, xmm3
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x48u));  // 0047B0FA addss xmm0, [esp+0x48]
     W32(c.esp + 0x78u, c.xmm[0].u[0]);  // 0047B100 movss [esp+0x78], xmm0
     LoadSS(c, 0, R32(c.esp + 0x4Cu));  // 0047B106 movss xmm0, dword ptr [esp+0x4C]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[3].f[0];  // 0047B10C mulss xmm1, xmm3
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 0047B110 addss xmm0, xmm1
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[3].f[0]);  // 0047B10C mulss xmm1, xmm3
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 0047B110 addss xmm0, xmm1
     c.edx = c.esp + 0x78u;  // 0047B114 lea edx, [esp+0x78]
     W32(c.esp + 0x7Cu, c.xmm[0].u[0]);  // 0047B118 movss [esp+0x7C], xmm0
     LoadSS(c, 0, R32(c.esp + 0x50u));  // 0047B11E movss xmm0, dword ptr [esp+0x50]
     Push(c, c.edx);  // 0047B124 push edx
     c.eax = c.esp + 0x4Cu;  // 0047B125 lea eax, [esp+0x4C]
-    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[3].f[0];  // 0047B129 mulss xmm2, xmm3
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[2].f[0];  // 0047B12D addss xmm0, xmm2
+    c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], c.xmm[3].f[0]);  // 0047B129 mulss xmm2, xmm3
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[2].f[0]);  // 0047B12D addss xmm0, xmm2
     Push(c, c.eax);  // 0047B131 push eax
     W32(c.esp + 0x88u, c.xmm[0].u[0]);  // 0047B132 movss [esp+0x88], xmm0
     CallAt(c, R32(0x922454u), 0x0047B141);  // 0047B13B call [0x00922454]

@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -2831,7 +2832,7 @@ void ScrField_SetScaleSquared(X86Context& c) {
     }
     c.eax = R32(c.esp + 0x4u);  // 002F4CC0 mov eax, [esp+0x04]
     c.xmm[1] = c.xmm[0];  // 002F4CC4 movaps xmm1, xmm0
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 002F4CC7 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 002F4CC7 mulss xmm1, xmm0
     W32(c.eax + 0x18u, c.xmm[0].u[0]);  // 002F4CCB movss [eax+0x18], xmm0
     W32(c.eax + 0x1Cu, c.xmm[1].u[0]);  // 002F4CD0 movss [eax+0x1C], xmm1
     return Ret(c);  // 002F4CD5 ret

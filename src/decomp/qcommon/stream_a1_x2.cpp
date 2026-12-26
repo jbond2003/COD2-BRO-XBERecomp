@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -95,7 +96,7 @@ void Stream_SetLoadProgress(X86Context& c) {
     c.edx = uint32_t(int32_t(c.edx) >> 10u);  // 00024E56 sar edx, 0x0A
     c.xmm[0] = c.xmm[1];  // 00024E59 movaps xmm0, xmm1
     c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.ecx + 0x8u);  // 00024E5C subss xmm0, [ecx+0x08]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.ecx + 0xCu);  // 00024E61 addss xmm0, [ecx+0x0C]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.ecx + 0xCu));  // 00024E61 addss xmm0, [ecx+0x0C]
     SetHigh8(c.eax, LahfOf(c.xmm[0].f[0], c.xmm[1].f[0]));  // 00024E69 lahf
     ua = ((c.eax >> 8) & 0xFF); ub = 0x44u;
     W32(0x95F61Cu, c.edx);  // 00024E6D mov [0x0095F61C], edx
@@ -105,9 +106,9 @@ void Stream_SetLoadProgress(X86Context& c) {
         W32(c.esp + 0x4u, c.edx);  // 00024E7C mov [esp+0x04], edx
         { uint32_t ea = (uint32_t)(c.esp + 0x4u); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }  // 00024E80 fild [esp+0x04]
         if (int32_t(ua) < 0) {  // 00024E84 jnl 0x00024E8C
-            { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 00024E86 fadd [0x0083EB2C]
+            { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00024E86 fadd [0x0083EB2C]
         }
-        { uint32_t ea = (uint32_t)(c.esp); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d / s)); }  // 00024E8C fdiv [esp]
+        { uint32_t ea = (uint32_t)(c.esp); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Div(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00024E8C fdiv [esp]
         FstpF(c, 0x95F618u);  // 00024E8F fstp [0x0095F618]
         c.esp = c.esp + 0x8u;  // 00024E95 add esp, 0x08
         return Ret(c);  // 00024E98 ret

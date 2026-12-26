@@ -1,6 +1,7 @@
 // renderer / ngl: decompiled functions of this engine module, gathered from the batches they were done in
 // (each part below keeps its batch's notes). Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine
 // (GPL-2.0-or-later, used here under GPL-3.0); the code is rebuilt from the game's own code.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include <vector>
 #include "decomp/regs.h"
@@ -12210,7 +12211,7 @@ void nglBuildTextGlyphs(X86Context& c) {
     Push(c, c.esi);  // 00065B91 push esi
     W32(c.esp + 0x10u, c.xmm[0].u[0]);  // 00065B92 movss [esp+0x10], xmm0
     if (int32_t(ua) < 0) {  // 00065B98 jnl 0x00065BA0
-        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST_a3r11(c, 0); ST_a3r11(c, 0) = x87_prec(c, (d + s)); }  // 00065B9A fadd [0x0083EB2C]
+        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST_a3r11(c, 0); ST_a3r11(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00065B9A fadd [0x0083EB2C]
     }
     c.xmm[0].f[0] = float(int32_t(R32(c.eax + 0x30u)));  // 00065BA0 cvtsi2ss xmm0, [eax+0x30]
     FstpF_a3r11(c, c.esp + 0xCu);  // 00065BA5 fstp [esp+0x0C]
@@ -12321,22 +12322,22 @@ loc_00065CCA:
     LoadSS(c, 0, R32(c.esp + 0x1Cu));  // 00065CCA movss xmm0, dword ptr [esp+0x1C]
     W32(c.esp + 0x34u, c.xmm[0].u[0]);  // 00065CD0 movss [esp+0x34], xmm0
     LoadSS(c, 0, R32(c.esp + 0x20u));  // 00065CD6 movss xmm0, dword ptr [esp+0x20]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x10u);  // 00065CDC mulss xmm0, [esp+0x10]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x38u);  // 00065CE2 addss xmm0, [esp+0x38]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x10u));  // 00065CDC mulss xmm0, [esp+0x10]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x38u));  // 00065CE2 addss xmm0, [esp+0x38]
     W32(c.esp + 0x38u, c.xmm[0].u[0]);  // 00065CE8 movss [esp+0x38], xmm0
     LoadSS(c, 0, R32(c.esp + 0x40u));  // 00065CEE movss xmm0, dword ptr [esp+0x40]
     W32(c.esp + 0x10u, c.xmm[0].u[0]);  // 00065CF4 movss [esp+0x10], xmm0
     goto loc_00065D2A;  // 00065CFA jmp 0x00065D2A
 loc_00065CFC:
     LoadSS(c, 0, R32(c.esp + 0x18u));  // 00065CFC movss xmm0, dword ptr [esp+0x18]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x3Cu);  // 00065D02 mulss xmm0, [esp+0x3C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x7BD0C8u);  // 00065D08 mulss xmm0, [0x007BD0C8]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x3Cu));  // 00065D02 mulss xmm0, [esp+0x3C]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x7BD0C8u));  // 00065D08 mulss xmm0, [0x007BD0C8]
     goto loc_00065D1E;  // 00065D10 jmp 0x00065D1E
 loc_00065D12:
     LoadSS(c, 0, R32(c.esp + 0x18u));  // 00065D12 movss xmm0, dword ptr [esp+0x18]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x3Cu);  // 00065D18 mulss xmm0, [esp+0x3C]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x3Cu));  // 00065D18 mulss xmm0, [esp+0x3C]
 loc_00065D1E:
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x34u);  // 00065D1E addss xmm0, [esp+0x34]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x34u));  // 00065D1E addss xmm0, [esp+0x34]
     W32(c.esp + 0x34u, c.xmm[0].u[0]);  // 00065D24 movss [esp+0x34], xmm0
 loc_00065D2A:
     c.eax = uint32_t(R8(c.ecx));  // 00065D2A movzx eax, byte ptr [ecx]
@@ -12395,13 +12396,13 @@ loc_00065DC0:
     W32(c.esp + 0x24u, c.ecx);  // 00065DD3 mov [esp+0x24], ecx
     { uint32_t ea = (uint32_t)(c.esp + 0x24u); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }  // 00065DD7 fild [esp+0x24]
     if (int32_t(ua) < 0) {  // 00065DDB jnl 0x00065DE3
-        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST_a3r11(c, 0); ST_a3r11(c, 0) = x87_prec(c, (d + s)); }  // 00065DDD fadd [0x0083EB2C]
+        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST_a3r11(c, 0); ST_a3r11(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00065DDD fadd [0x0083EB2C]
     }
-    { uint32_t ea = (uint32_t)(c.esp + 0x3Cu); double s = (double)kernel::G<float>(ea); double d = ST_a3r11(c, 0); ST_a3r11(c, 0) = x87_prec(c, (d * s)); }  // 00065DE3 fmul [esp+0x3C]
+    { uint32_t ea = (uint32_t)(c.esp + 0x3Cu); double s = (double)kernel::G<float>(ea); double d = ST_a3r11(c, 0); ST_a3r11(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00065DE3 fmul [esp+0x3C]
     c.edx = c.edx + 0x60u;  // 00065DE7 add edx, 0x60
     c.ecx = c.edx;  // 00065DEA mov ecx, edx
     c.ecx = c.ecx & 0xFFFFFFFCu;  // 00065DEC and ecx, 0xFFFFFFFC
-    { uint32_t ea = (uint32_t)(c.esp + 0x34u); double s = (double)kernel::G<float>(ea); double d = ST_a3r11(c, 0); ST_a3r11(c, 0) = x87_prec(c, (d + s)); }  // 00065DEF fadd [esp+0x34]
+    { uint32_t ea = (uint32_t)(c.esp + 0x34u); double s = (double)kernel::G<float>(ea); double d = ST_a3r11(c, 0); ST_a3r11(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00065DEF fadd [esp+0x34]
     c.esi = c.esi + 1u;  // 00065DF3 inc esi
     ua = c.ecx; ub = 0x1FFCu;
     FstpF_a3r11(c, c.esp + 0x34u);  // 00065DFA fstp [esp+0x34]

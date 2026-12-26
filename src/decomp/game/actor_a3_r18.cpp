@@ -5,6 +5,7 @@
 //
 // Written register for register (src/decomp/regs.h) from drafts of tools/decomp/draft.py, each reviewed against its
 // listing in generated/game. Checked with autotest.py's made-up cases and the play check.
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -110,7 +111,7 @@ void Actor_FindPathPointAhead(X86Context& c) {
     CallAt(c, 0x0020BE80, 0x0020F3C5);  // 0020F3C0 call 0x0020BE80
     c.ecx = uint32_t(int32_t(int16_t(uint32_t(R16(c.esi + 0x380u)))));  // 0020F3C5 movsx ecx, word ptr [esi+0x380]
     LoadSS(c, 0, R32(c.edi + 0x7E4u));  // 0020F3CC movss xmm0, dword ptr [edi+0x7E4]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83ECA0u);  // 0020F3D4 mulss xmm0, [0x0083ECA0]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83ECA0u));  // 0020F3D4 mulss xmm0, [0x0083ECA0]
     c.eax = c.ecx - 0x2u;  // 0020F3DC lea eax, [ecx-0x02]
     if (int32_t(c.eax) < 0) goto loc_0020F3F1;  // 0020F3E1 jl 0x0020F3F1
 loc_0020F3E3:

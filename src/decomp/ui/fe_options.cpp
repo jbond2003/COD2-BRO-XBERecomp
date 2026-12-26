@@ -1,6 +1,7 @@
 // ui / fe_options: decompiled functions of this engine module, gathered from the batches they were done in
 // (each part below keeps its batch's notes). Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine
 // (GPL-2.0-or-later, used here under GPL-3.0); the code is rebuilt from the game's own code.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include <cmath>
 #include "decomp/regs.h"
@@ -1722,7 +1723,7 @@ loc_0031382F:
     return Ret(c, 0x4);  // 00313842 ret 0x04
 loc_00313845:
     c.xmm[0].f[0] = float(int32_t(R32(c.edi + 0x40u)));  // 00313845 cvtsi2ss xmm0, [edi+0x40]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0xCu);  // 0031384A mulss xmm0, [esp+0x0C]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0xCu));  // 0031384A mulss xmm0, [esp+0x0C]
     c.eax = R32(c.edi + 0x3Cu);  // 00313850 mov eax, [edi+0x3C]
     c.ecx = R32(c.edi + 0x44u);  // 00313853 mov ecx, [edi+0x44]
     c.edx = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 00313856 cvttss2si edx, xmm0

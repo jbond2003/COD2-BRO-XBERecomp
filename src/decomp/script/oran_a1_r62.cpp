@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -1381,7 +1382,7 @@ void BroLvl_oran_AxisSafeSpots(X86Context& c) {
     W32(c.esp + 0x24u, c.eax);  // 0047A953 mov [esp+0x24], eax
     LoadSS(c, 0, R32(c.esp + 0x24u));  // 0047A957 movss xmm0, dword ptr [esp+0x24]
     W32(c.esp + 0x20u, c.eax);  // 0047A95D mov [esp+0x20], eax
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x20u);  // 0047A961 mulss xmm0, [esp+0x20]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x20u));  // 0047A961 mulss xmm0, [esp+0x20]
     W32(c.esp + 0x20u, c.xmm[0].u[0]);  // 0047A967 movss [esp+0x20], xmm0
     LoadSS(c, 0, R32(0x922EB8u));  // 0047A96D movss xmm0, dword ptr [0x00922EB8]
     Push(c, c.ebp);  // 0047A975 push ebp

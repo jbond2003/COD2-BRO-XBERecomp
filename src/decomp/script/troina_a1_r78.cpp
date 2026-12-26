@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -228,7 +229,7 @@ loc_0066B61D:
     c.esp = c.esp + 0x28u;  // 0066B723 add esp, 0x28
     W32(c.esp + 0x10u, c.esi);  // 0066B726 mov [esp+0x10], esi
     LoadSS(c, 0, R32(c.esp + 0x10u));  // 0066B72A movss xmm0, dword ptr [esp+0x10]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EB20u);  // 0066B730 addss xmm0, [0x0083EB20]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EB20u));  // 0066B730 addss xmm0, [0x0083EB20]
     c.eax = c.esp;  // 0066B738 mov eax, esp
     W32(c.esp + 0x14u, c.xmm[0].u[0]);  // 0066B73A movss [esp+0x14], xmm0
     W32(c.eax, c.edx);  // 0066B740 mov [eax], edx

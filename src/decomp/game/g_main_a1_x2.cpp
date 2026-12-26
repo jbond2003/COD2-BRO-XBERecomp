@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -20,7 +21,7 @@ inline void FstpF(X86Context& c, uint32_t a) {
     x87_pop(c);
 }
 
-inline void MulPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = a.f[i] * b.f[i]; }
+inline void MulPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = MulSS(a.f[i], b.f[i]); }
 
 inline void DivPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = a.f[i] / b.f[i]; }
 
@@ -823,12 +824,12 @@ loc_0025A8B1:
     ShufPs(c.xmm[1], c.xmm[0], 0xAAu);  // 0025A8DB shufps xmm1, xmm0, 0xAA
     c.xmm[2] = c.xmm[0];  // 0025A8DF movaps xmm2, xmm0
     ShufPs(c.xmm[2], c.xmm[0], 0x55u);  // 0025A8E2 shufps xmm2, xmm0, 0x55
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[2].f[0];  // 0025A8E6 addss xmm0, xmm2
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 0025A8EA addss xmm0, xmm1
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[2].f[0]);  // 0025A8E6 addss xmm0, xmm2
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 0025A8EA addss xmm0, xmm1
     M128(c.esp + 0x10u) = c.xmm[0];  // 0025A8EE movaps [esp+0x10], xmm0
     LoadSS(c, 0, R32(c.ecx + 0x1B0u));  // 0025A8F3 movss xmm0, dword ptr [ecx+0x1B0]
     c.xmm[1] = c.xmm[0];  // 0025A8FB movaps xmm1, xmm0
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 0025A8FE mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0025A8FE mulss xmm1, xmm0
     LoadSS(c, 0, R32(c.esp + 0x10u));  // 0025A902 movss xmm0, dword ptr [esp+0x10]
     if (!(c.xmm[0].f[0] > c.xmm[1].f[0])) goto loc_0025A94B;  // 0025A90B jbe 0x0025A94B
     x87_push(c, double(F(c.esp + 0x10u)));  // 0025A90D fld [esp+0x10]
@@ -864,7 +865,7 @@ loc_0025B4D1:
     c.eax = R32(c.edi + 0x22Cu);  // 0025B4E1 mov eax, [edi+0x22C]
     if (c.eax == 0) goto loc_0025B512;  // 0025B4E9 jz 0x0025B512
     c.xmm[0].f[0] = float(int32_t(R32(0x8DDA9Cu)));  // 0025B4EB cvtsi2ss xmm0, [0x008DDA9C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB4Cu);  // 0025B4F3 mulss xmm0, [0x0083EB4C]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EB4Cu));  // 0025B4F3 mulss xmm0, [0x0083EB4C]
     Push(c, 0x1u);  // 0025B4FB push 0x01
     Push(c, c.ecx);  // 0025B4FD push ecx
     W32(c.esp, c.xmm[0].u[0]);  // 0025B4FE movss [esp], xmm0
@@ -895,7 +896,7 @@ void G_UpdatePlayerHeadEnt(X86Context& c) {
     Push(c, 0x41A00000u);  // 0025B55F push 0x41A00000
     W32(c.esp + 0x14u, c.xmm[0].u[0]);  // 0025B564 movss [esp+0x14], xmm0
     LoadSS(c, 0, R32(c.eax + 0xACu));  // 0025B56A movss xmm0, dword ptr [eax+0xAC]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.ebx + 0x148u);  // 0025B572 addss xmm0, [ebx+0x148]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.ebx + 0x148u));  // 0025B572 addss xmm0, [ebx+0x148]
     Push(c, 0x41800000u);  // 0025B57A push 0x41800000
     Push(c, c.ecx);  // 0025B57F push ecx
     c.esi = c.esp + 0x18u;  // 0025B580 lea esi, [esp+0x18]
@@ -1119,13 +1120,13 @@ void G_GetFlashTagMatrix(X86Context& c) {
     Push(c, c.edi);  // 0025CF43 push edi
     CallAt(c, 0x002E3780, 0x0025CF49);  // 0025CF44 call 0x002E3780
     LoadSS(c, 0, R32(c.edi + 0x154u));  // 0025CF49 movss xmm0, dword ptr [edi+0x154]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.edi + 0x94u);  // 0025CF51 addss xmm0, [edi+0x94]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.edi + 0x94u));  // 0025CF51 addss xmm0, [edi+0x94]
     W32(c.esp + 0x1Cu, c.xmm[0].u[0]);  // 0025CF59 movss [esp+0x1C], xmm0
     LoadSS(c, 0, R32(c.edi + 0x158u));  // 0025CF5F movss xmm0, dword ptr [edi+0x158]
     W32(c.esp + 0x20u, c.xmm[0].u[0]);  // 0025CF67 movss [esp+0x20], xmm0
     LoadSS(c, 0, R32(c.edi + 0x150u));  // 0025CF6D movss xmm0, dword ptr [edi+0x150]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.edi + 0x98u);  // 0025CF75 addss xmm0, [edi+0x98]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.edi + 0x90u);  // 0025CF7D addss xmm0, [edi+0x90]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.edi + 0x98u));  // 0025CF75 addss xmm0, [edi+0x98]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.edi + 0x90u));  // 0025CF7D addss xmm0, [edi+0x90]
     c.esp = c.esp + 0xCu;  // 0025CF85 add esp, 0x0C
     c.edx = c.esp + 0xCu;  // 0025CF88 lea edx, [esp+0x0C]
     Push(c, c.ebx);  // 0025CF8C push ebx
