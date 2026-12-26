@@ -599,28 +599,6 @@ uint32_t VCall(uint32_t object, uint32_t slot, std::initializer_list<uint32_t> a
     return CallReg(&X86Context::ecx, object, at<uint32_t>(at<uint32_t>(object, 0), slot), args);
 }
 
-// HudCompAmmo_Setup (thiscall; the HUD panel on the stack, ret 4): the "hudammo" picture of the panel's pictures
-// (0x321650, the panel in eax) kept at +8; the "clipammo" and "totalammo" texts (0x3215c0, the name in ebx) at +0xc
-// and +0x10, each coloured 0xffb8b89b (+0x90) and scaled 0.6 (+0x60). The colour and the scale are built in the
-// argument's own slot, as the game's code does; eax the last call's
-uint32_t HudCompAmmo_Setup(uint32_t comp, uint32_t panel) {
-    X86Context& c = *t_ctx;
-    const uint32_t slot = c.esp + 4;
-    Frame frame({c.ebx, c.esi, c.edi});
-    at<uint32_t>(comp, 8) = CallRegs(0x00321650, {{&X86Context::eax, panel}}, {0x0082DEF4});  // "hudammo"
-    const uint32_t clip = CallReg(&X86Context::ebx, 0x0082DEE8, 0x003215C0, {panel});    // "clipammo"
-    kernel::W32(slot, 0xFFB8B89B);
-    at<uint32_t>(comp, 0xC) = clip;
-    VCall(clip, 0x90, {0xFFB8B89B});
-    VCall(at<uint32_t>(comp, 0xC), 0x60, {0x3F19999A});
-    const uint32_t total = CallReg(&X86Context::ebx, 0x0082DEDC, 0x003215C0, {panel});  // "totalammo"
-    kernel::W32(slot, 0xFFB8B89B);
-    at<uint32_t>(comp, 0x10) = total;
-    VCall(total, 0x90, {0xFFB8B89B});
-    kernel::W32(slot, 0x3F19999A);
-    return VCall(at<uint32_t>(comp, 0x10), 0x60, {0x3F19999A});
-}
-
 // the draw state reset for a pass of 2D pictures: 0x62fc0, 0x5e430, 0x5e4b0 and 0x5e490, each with 0
 void ResetDrawState() {
     Call(0x00062FC0, {0});
@@ -652,10 +630,59 @@ uint32_t HudCompBomberMap_Draw(uint32_t comp, uint32_t eax) {
 }  // namespace
 
 // the component in ecx; the panel on the stack (ret 4)
-DECOMP_FUNC(003244C0) {
-    ctx.eax = decomp::HudCompAmmo_Setup(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+static void HudCompAmmo_Setup(X86Context& c) {
+    Push(c, c.ebx);  // 003244C0 push ebx
+    Push(c, c.esi);  // 003244C1 push esi
+    Push(c, c.edi);  // 003244C2 push edi
+    c.edi = R32(c.esp + 0x10u);  // 003244C3 mov edi, [esp+0x10]
+    Push(c, 0x82DEF4u);  // 003244C7 push 0x82DEF4
+    c.eax = c.edi;  // 003244CC mov eax, edi
+    c.esi = c.ecx;  // 003244CE mov esi, ecx
+    CallAt(c, 0x00321650, 0x003244D5);  // 003244D0 call 0x00321650
+    Push(c, c.edi);  // 003244D5 push edi
+    c.ebx = 0x82DEE8u;  // 003244D6 mov ebx, 0x82DEE8
+    W32(c.esi + 0x8u, c.eax);  // 003244DB mov [esi+0x08], eax
+    CallAt(c, 0x003215C0, 0x003244E3);  // 003244DE call 0x003215C0
+    SetLow8(c.ecx, 0xB8u);  // 003244E3 mov cl, 0xB8
+    W8(c.esp + 0x11u, uint8_t((c.ecx & 0xFF)));  // 003244E5 mov byte ptr [esp+0x11], cl
+    W8(c.esp + 0x12u, uint8_t((c.ecx & 0xFF)));  // 003244E9 mov byte ptr [esp+0x12], cl
+    W8(c.esp + 0x10u, uint8_t(0x9Bu));  // 003244ED mov byte ptr [esp+0x10], 0x9B
+    W8(c.esp + 0x13u, uint8_t(0xFFu));  // 003244F2 mov byte ptr [esp+0x13], 0xFF
+    c.ecx = R32(c.esp + 0x10u);  // 003244F7 mov ecx, [esp+0x10]
+    W32(c.esi + 0xCu, c.eax);  // 003244FB mov [esi+0x0C], eax
+    c.edx = R32(c.eax);  // 003244FE mov edx, [eax]
+    Push(c, c.ecx);  // 00324500 push ecx
+    c.ecx = c.eax;  // 00324501 mov ecx, eax
+    CallAt(c, R32(c.edx + 0x90u), 0x00324509);  // 00324503 call [edx+0x90]
+    c.ecx = R32(c.esi + 0xCu);  // 00324509 mov ecx, [esi+0x0C]
+    c.edx = R32(c.ecx);  // 0032450C mov edx, [ecx]
+    Push(c, 0x3F19999Au);  // 0032450E push 0x3F19999A
+    CallAt(c, R32(c.edx + 0x60u), 0x00324516);  // 00324513 call [edx+0x60]
+    Push(c, c.edi);  // 00324516 push edi
+    c.ebx = 0x82DEDCu;  // 00324517 mov ebx, 0x82DEDC
+    CallAt(c, 0x003215C0, 0x00324521);  // 0032451C call 0x003215C0
+    SetLow8(c.ecx, 0xB8u);  // 00324521 mov cl, 0xB8
+    W8(c.esp + 0x11u, uint8_t((c.ecx & 0xFF)));  // 00324523 mov byte ptr [esp+0x11], cl
+    W8(c.esp + 0x12u, uint8_t((c.ecx & 0xFF)));  // 00324527 mov byte ptr [esp+0x12], cl
+    W8(c.esp + 0x10u, uint8_t(0x9Bu));  // 0032452B mov byte ptr [esp+0x10], 0x9B
+    W8(c.esp + 0x13u, uint8_t(0xFFu));  // 00324530 mov byte ptr [esp+0x13], 0xFF
+    c.ecx = R32(c.esp + 0x10u);  // 00324535 mov ecx, [esp+0x10]
+    W32(c.esi + 0x10u, c.eax);  // 00324539 mov [esi+0x10], eax
+    c.edx = R32(c.eax);  // 0032453C mov edx, [eax]
+    Push(c, c.ecx);  // 0032453E push ecx
+    c.ecx = c.eax;  // 0032453F mov ecx, eax
+    CallAt(c, R32(c.edx + 0x90u), 0x00324547);  // 00324541 call [edx+0x90]
+    c.ecx = R32(c.esi + 0x10u);  // 00324547 mov ecx, [esi+0x10]
+    c.edx = R32(c.ecx);  // 0032454A mov edx, [ecx]
+    c.edi = Pop(c);  // 0032454C pop edi
+    c.esi = Pop(c);  // 0032454D pop esi
+    c.ebx = Pop(c);  // 0032454E pop ebx
+    W32(c.esp + 0x4u, 0x3F19999Au);  // 0032454F mov dword ptr [esp+0x04], 0x3F19999A
+    return Jump(c, R32(c.edx + 0x60u));  // 00324557 jmp [edx+0x60]
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(003244C0) { decomp::exact::HudCompAmmo_Setup(ctx); }
 
 // the component in ecx
 DECOMP_FUNC(00310D60) {
@@ -1584,15 +1611,6 @@ uint32_t HudCompTankShells_Setup(uint32_t self, uint32_t panel) {
     return empty;
 }
 
-// the grenades from the panel: two pictures (0x82dec8, 0x82deb8) and the count's text (0x3215c0, ebx the name 0x82dea8)
-uint32_t HudCompGrenades_Setup(uint32_t self, uint32_t panel) {
-    Pushed push_ebx(t_ctx->ebx), push_esi(self), push_edi(panel);
-    at<uint32_t>(self, 8) = FindPicture(panel, 0x0082DEC8);
-    at<uint32_t>(self, 0xC) = FindPicture(panel, 0x0082DEB8);
-    const uint32_t count = CallRegs(0x003215C0, {{&X86Context::ebx, 0x0082DEA8}}, {panel});
-    at<uint32_t>(self, 0x10) = count;
-    return count;
-}
 }  // namespace
 
 // the component in ecx, the flag on the stack (ret 4)
@@ -1737,15 +1755,54 @@ DECOMP_FUNC(00317BD0) {
 }
 
 // the component in ecx, the panel on the stack (ret 4); eax the last element found
-DECOMP_FUNC(003242B0) {
-    ctx.eax = decomp::HudCompTankShells_Setup(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+static void HudCompTankShells_Setup(X86Context& c) {
+    Push(c, c.esi);  // 003242B0 push esi
+    Push(c, c.edi);  // 003242B1 push edi
+    c.edi = R32(c.esp + 0xCu);  // 003242B2 mov edi, [esp+0x0C]
+    Push(c, 0x82DD8Cu);  // 003242B6 push 0x82DD8C
+    c.eax = c.edi;  // 003242BB mov eax, edi
+    c.esi = c.ecx;  // 003242BD mov esi, ecx
+    CallAt(c, 0x00321650, 0x003242C4);  // 003242BF call 0x00321650
+    W32(c.esi + 0x8u, c.eax);  // 003242C4 mov [esi+0x08], eax
+    Push(c, 0x82DD7Cu);  // 003242C7 push 0x82DD7C
+    c.eax = c.edi;  // 003242CC mov eax, edi
+    CallAt(c, 0x00321650, 0x003242D3);  // 003242CE call 0x00321650
+    c.edi = Pop(c);  // 003242D3 pop edi
+    W32(c.esi + 0xCu, c.eax);  // 003242D4 mov [esi+0x0C], eax
+    c.esi = Pop(c);  // 003242D7 pop esi
+    return Ret(c, 0x4);  // 003242D8 ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(003242B0) { decomp::exact::HudCompTankShells_Setup(ctx); }
 
-DECOMP_FUNC(00324480) {
-    ctx.eax = decomp::HudCompGrenades_Setup(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+// the grenades from the panel: two pictures (0x82dec8, 0x82deb8) and the count's text (0x3215c0, ebx the name 0x82dea8)
+static void HudCompGrenades_Setup(X86Context& c) {
+    Push(c, c.ebx);  // 00324480 push ebx
+    Push(c, c.esi);  // 00324481 push esi
+    Push(c, c.edi);  // 00324482 push edi
+    c.edi = R32(c.esp + 0x10u);  // 00324483 mov edi, [esp+0x10]
+    Push(c, 0x82DEC8u);  // 00324487 push 0x82DEC8
+    c.eax = c.edi;  // 0032448C mov eax, edi
+    c.esi = c.ecx;  // 0032448E mov esi, ecx
+    CallAt(c, 0x00321650, 0x00324495);  // 00324490 call 0x00321650
+    W32(c.esi + 0x8u, c.eax);  // 00324495 mov [esi+0x08], eax
+    Push(c, 0x82DEB8u);  // 00324498 push 0x82DEB8
+    c.eax = c.edi;  // 0032449D mov eax, edi
+    CallAt(c, 0x00321650, 0x003244A4);  // 0032449F call 0x00321650
+    Push(c, c.edi);  // 003244A4 push edi
+    c.ebx = 0x82DEA8u;  // 003244A5 mov ebx, 0x82DEA8
+    W32(c.esi + 0xCu, c.eax);  // 003244AA mov [esi+0x0C], eax
+    CallAt(c, 0x003215C0, 0x003244B2);  // 003244AD call 0x003215C0
+    c.edi = Pop(c);  // 003244B2 pop edi
+    W32(c.esi + 0x10u, c.eax);  // 003244B3 mov [esi+0x10], eax
+    c.esi = Pop(c);  // 003244B6 pop esi
+    c.ebx = Pop(c);  // 003244B7 pop ebx
+    return Ret(c, 0x4);  // 003244B8 ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00324480) { decomp::exact::HudCompGrenades_Setup(ctx); }
 
 // the compass in ecx; the flag and the centre x on the stack (ret 8); eax as the last call left it
 DECOMP_FUNC(00317FB0) {

@@ -363,31 +363,6 @@ DECOMP_FUNC(0029D4A0) { decomp::FS_FileExists(ctx); }
 // code is rebuilt from the game's own code.
 namespace decomp {
 
-// CM_WorldTrees_Construct: the world trees record (0x0095f4fc; vtable 0x00832788, first its base's 0x00838220)
-// registered in the list of up to 20 (0x009719f8 count, 0x009719fc the list), its debug draw 0x0001d0d0 on the list of
-// up to 32 (0x00988780 count, 0x00988784 the list), the rest (+4 .. +0x19c) zeroed and the command 0x00833520 added
-// (Cmd_AddCommand 0x002ba5c0, handler 0x002afb90)
-uint32_t CM_WorldTrees_Construct(uint32_t trees) {
-    at<uint32_t>(trees, 0) = 0x00838220;
-    const int32_t count = title_global<int32_t>(0x009719F8);
-    if (count < 20) {
-        title_global<uint32_t>(0x009719FC + uint32_t(count) * 4) = trees;
-        title_global<int32_t>(0x009719F8) += 1;  // read again: a negative count's slot can be the count itself
-    }
-    at<uint32_t>(trees, 0) = 0x00832788;
-    const int32_t draws = title_global<int32_t>(0x00988780);
-    if (draws < 32) {
-        title_global<uint32_t>(0x00988784 + uint32_t(draws) * 4) = 0x0001D0D0;
-        title_global<int32_t>(0x00988780) += 1;
-    }
-    at<uint32_t>(trees, 0x0C) = 0;
-    for (uint32_t i = 0; i < 0x63; i++) at<uint32_t>(trees, 0x10 + i * 4) = 0;
-    at<uint32_t>(trees, 4) = 0;
-    at<uint32_t>(trees, 8) = 0;
-    Call(0x002BA5C0, {0x00833520, 0x002AFB90});
-    return trees;
-}
-
 // StaticInit_Mat44: the identity matrix at 0x00909880 (its four rows built on the frame as 0 and 0x0083eb20, then
 // copied by the matrix constructor 0x260d0); eax the matrix, ecx and edx the last row's last two words, xmm0 0 and
 // xmm1 the one
@@ -404,10 +379,50 @@ void StaticInit_Mat44() {
 }  // namespace
 
 // the record in esi; it is returned in eax
-DECOMP_FUNC(002D8A10) {
-    ctx.eax = decomp::CM_WorldTrees_Construct(ctx.esi);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// CM_WorldTrees_Construct: the world trees record (0x0095f4fc; vtable 0x00832788, first its base's 0x00838220)
+// registered in the list of up to 20 (0x009719f8 count, 0x009719fc the list), its debug draw 0x0001d0d0 on the list of
+// up to 32 (0x00988780 count, 0x00988784 the list), the rest (+4 .. +0x19c) zeroed and the command 0x00833520 added
+// (Cmd_AddCommand 0x002ba5c0, handler 0x002afb90)
+static void CM_WorldTrees_Construct(X86Context& c) {
+    W32(c.esi, 0x838220u);  // 002D8A10 mov dword ptr [esi], 0x838220
+    c.eax = R32(0x9719F8u);  // 002D8A16 mov eax, [0x009719F8]
+    if (int32_t(c.eax) < int32_t(0x14u)) {  // 002D8A1E jnl 0x002D8A2D
+        W32(c.eax * 4 + 0x9719FCu, c.esi);  // 002D8A20 mov [eax*4+0x9719FC], esi
+        W32(0x9719F8u, R32(0x9719F8u) + 1u);  // 002D8A27 inc [0x009719F8]
+    }
+    W32(c.esi, 0x832788u);  // 002D8A2D mov dword ptr [esi], 0x832788
+    c.eax = R32(0x988780u);  // 002D8A33 mov eax, [0x00988780]
+    if (int32_t(c.eax) < int32_t(0x20u)) {  // 002D8A3B jnl 0x002D8A4E
+        W32(c.eax * 4 + 0x988784u, 0x1D0D0u);  // 002D8A3D mov dword ptr [eax*4+0x988784], 0x1D0D0
+        W32(0x988780u, R32(0x988780u) + 1u);  // 002D8A48 inc [0x00988780]
+    }
+    Push(c, c.edi);  // 002D8A4E push edi
+    W32(c.esi + 0xCu, 0x0u);  // 002D8A4F mov dword ptr [esi+0x0C], 0x00
+    c.eax = 0u;  // 002D8A56 xor eax, eax
+    c.edi = c.esi + 0x10u;  // 002D8A58 lea edi, [esi+0x10]
+    c.ecx = 0x63u;  // 002D8A5B mov ecx, 0x63
+    x86_rep_stos(c, kernel::g_base, 4);  // 002D8A60 rep stosd
+    c.eax = c.esi + 0x4u;  // 002D8A62 lea eax, [esi+0x04]
+    c.ecx = 0u;  // 002D8A65 xor ecx, ecx
+    c.edx = c.eax;  // 002D8A67 mov edx, eax
+    W32(c.edx, c.ecx);  // 002D8A69 mov [edx], ecx
+    W32(c.edx + 0x4u, c.ecx);  // 002D8A6B mov [edx+0x04], ecx
+    c.edi = R32(c.eax);  // 002D8A6E mov edi, [eax]
+    Push(c, 0x2AFB90u);  // 002D8A70 push 0x2AFB90
+    c.edi = c.edi & 0xFFFFFFFEu;  // 002D8A75 and edi, 0xFFFFFFFE
+    Push(c, 0x833520u);  // 002D8A78 push 0x833520
+    W32(c.eax, c.edi);  // 002D8A7D mov [eax], edi
+    CallAt(c, 0x002BA5C0, 0x002D8A84);  // 002D8A7F call 0x002BA5C0
+    c.esp = c.esp + 0x8u;  // 002D8A84 add esp, 0x08
+    c.eax = c.esi;  // 002D8A87 mov eax, esi
+    c.edi = Pop(c);  // 002D8A89 pop edi
+    return Ret(c);  // 002D8A8A ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(002D8A10) { decomp::exact::CM_WorldTrees_Construct(ctx); }
 
 DECOMP_FUNC(00378C10) {
     decomp::StaticInit_Mat44();
@@ -2260,16 +2275,6 @@ void Cmd_God_f(uint32_t ent) {
     SendPrint(at<uint32_t>(ent, 0x224), 0x00831D5C, (flags & 1) ? 0x0083BD04 : 0x0083BD14, true);
 }
 
-// Netchan_Init: the two network cvars made (flags 0x100) and the channel state (0x49e words) cleared. eax and ecx
-// 0 as the clear leaves them
-void Netchan_Init() {
-    X86Context& ctx = *t_ctx;
-    title_global<uint32_t>(0x00927C30) = CallScratch(kCvarGet, {}, {0x00833C5C, 0x0082E098, 0x100});
-    title_global<uint32_t>(0x00935118) = CallScratch(kCvarGet, {}, {0x00833C50, 0x0082E098, 0x100});
-    for (uint32_t i = 0; i < 0x49E; i++) title_global<uint32_t>(0x00928590 + i * 4) = 0;
-    ctx.eax = 0, ctx.ecx = 0;
-}
-
 // Loc_Init: the localization cvar made, the language flag set for languages 8 to 12, the language cvar set, then
 // the localized strings loaded (0x2ca5e0)
 void Loc_Init() {
@@ -2322,10 +2327,31 @@ DECOMP_FUNC(00251640) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(002C0CE0) {
-    decomp::Netchan_Init();
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// Netchan_Init: the two network cvars made (flags 0x100) and the channel state (0x49e words) cleared. eax and ecx
+// 0 as the clear leaves them
+static void Netchan_Init(X86Context& c) {
+    Push(c, c.edi);  // 002C0CE0 push edi
+    Push(c, 0x100u);  // 002C0CE1 push 0x100
+    Push(c, 0x82E098u);  // 002C0CE6 push 0x82E098
+    Push(c, 0x833C5Cu);  // 002C0CEB push 0x833C5C
+    CallAt(c, 0x0029C2D0, 0x002C0CF5);  // 002C0CF0 call 0x0029C2D0
+    Push(c, 0x100u);  // 002C0CF5 push 0x100
+    Push(c, 0x82E098u);  // 002C0CFA push 0x82E098
+    Push(c, 0x833C50u);  // 002C0CFF push 0x833C50
+    W32(0x927C30u, c.eax);  // 002C0D04 mov [0x00927C30], eax
+    CallAt(c, 0x0029C2D0, 0x002C0D0E);  // 002C0D09 call 0x0029C2D0
+    W32(0x935118u, c.eax);  // 002C0D0E mov [0x00935118], eax
+    c.ecx = 0x49Eu;  // 002C0D13 mov ecx, 0x49E
+    c.eax = 0u;  // 002C0D18 xor eax, eax
+    c.edi = 0x928590u;  // 002C0D1A mov edi, 0x928590
+    c.esp = c.esp + 0x18u;  // 002C0D1F add esp, 0x18
+    x86_rep_stos(c, kernel::g_base, 4);  // 002C0D22 rep stosd
+    c.edi = Pop(c);  // 002C0D24 pop edi
+    return Ret(c);  // 002C0D25 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(002C0CE0) { decomp::exact::Netchan_Init(ctx); }
 
 DECOMP_FUNC(002CA9E0) {
     decomp::Loc_Init();
@@ -8311,20 +8337,6 @@ inline double& ST(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
 inline void FstpF(X86Context& c, uint32_t a) {
     kernel::G<float>(a) = float(ST(c, 0));
     x87_pop(c);
-}
-// lahf after ucomiss a, b (or fucomip with st0 a, st(i) b): ah from the compare's flags (zf 0x40, pf 4, cf 1;
-// bit 1 is always set, sf and af clear)
-inline uint32_t LahfOf(double a, double b) {
-    const bool un = a != a || b != b;
-    return ((un || a == b) ? 0x40u : 0u) | (un ? 0x4u : 0u) | 0x2u | ((un || a < b) ? 0x1u : 0u);
-}
-// the parity flag: set when the low byte of a result has an even number of bits set
-inline bool EvenParity(uint32_t v) {
-    v &= 0xFF;
-    v ^= v >> 4;
-    v ^= v >> 2;
-    v ^= v >> 1;
-    return !(v & 1);
 }
 }  // namespace
 

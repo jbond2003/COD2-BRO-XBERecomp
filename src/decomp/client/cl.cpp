@@ -857,35 +857,6 @@ uint32_t Key_Unbindall_f() {
     return eax;
 }
 
-// "unbind key": the named key's (Key_StringToKeynum, edi) binding cleared; nothing without exactly one argument.
-// eax as the code leaves it (the caller's with the wrong argument count)
-uint32_t Key_Unbind_f(uint32_t eax) {
-    if (title_global<uint32_t>(kCmdArgc) != 2) return eax;
-    const uint32_t key = CallReg(&X86Context::edi, title_global<uint32_t>(kCmdArgv1), 0x002B3490, {});
-    if (key == 0xFFFFFFFFu) return key;
-    return ClearBinding(key);
-}
-
-// the local connection reset (0x933608, 0x830 bytes zeroed): the five given values at +8..+0x18, the qport (cvar
-// net_qport's value, truncated) at +0x1c, the state at +0x24 set to 1, and the client state (0x92bdf0) 5 with the
-// cgame running, else 1; eax that state
-uint32_t CL_ResetLocalConnection(const uint32_t (&v)[5]) {
-    const uint32_t cvar = Call(0x00299710, {0x008344A8});
-    const float qport = cvar != 0 ? at<float>(cvar, 0x1C) : 0.0f;
-    X86Context& ctx = *t_ctx;
-    ctx.xmm[0].f[0] = qport;  // xmm0 left holding it
-    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
-    for (uint32_t i = 0; i < 0x20C; i++) title_global<uint32_t>(0x00933608 + i * 4) = 0;
-    for (uint32_t i = 0; i < 5; i++) title_global<uint32_t>(0x00933610 + i * 4) = v[i];
-    title_global<int32_t>(0x00933624) = sse_cvtt(qport);
-    title_global<uint32_t>(0x00933608) = 0;
-    title_global<uint32_t>(0x00933628) = 0;
-    title_global<uint32_t>(0x0093362C) = 1;
-    const uint32_t state = (title_global<uint32_t>(0x0093F7F8) != 0 ? 4u : 0u) + 1;
-    title_global<uint32_t>(0x0092BDF0) = state;
-    return state;
-}
-
 // the controller config (esi, 1 to 3, else the fourth) stored in cg_controllerconfig and its style_e/f/g/h.cfg
 // executed (Cbuf_AddText 0x2aabb0 with eax, then 0x2c62b0)
 uint32_t CL_ExecControllerConfig(uint32_t config) {
@@ -1046,33 +1017,7 @@ uint32_t KeyHexName(int32_t key) {
     return 0x0098B5C8;
 }
 
-// a hex digit's value: 0-9 (isdigit, 0x2a9610 with eax), a-f, else 0
-int32_t HexDigit(int32_t c) {
-    if (CallEax(0x002A9610, uint32_t(c), {}) != 0) return c - 0x30;
-    if (c >= 0x61 && c <= 0x66) return c - 0x57;
-    return 0;
-}
 }  // namespace
-
-// a key's number from its name (edi): -1 for none or "", the character of a one-letter name, "0xHL" read as hex
-// (lowercase digits), else the name table's key (Q_strnicmp, 0x8d30b8) or -1
-uint32_t Key_StringToKeynum(uint32_t str) {
-    if (str == 0 || at<uint8_t>(str, 0) == 0) return 0xFFFFFFFFu;
-    const int8_t c0 = at<int8_t>(str, 0);
-    const uint8_t c1 = at<uint8_t>(str, 1);
-    if (c1 == 0) return uint32_t(int32_t(c0));
-    uint32_t len = 0;
-    while (at<uint8_t>(str, len) != 0) len++;
-    if (c0 == '0' && c1 == 'x' && len == 4) {
-        const int32_t hi = HexDigit(at<int8_t>(str, 2));
-        const int32_t lo = HexDigit(at<int8_t>(str, 3));
-        return uint32_t(hi << 4) + uint32_t(lo);
-    }
-    if (title_global<uint32_t>(0x008D30B8) == 0) return 0xFFFFFFFFu;
-    for (uint32_t t = 0x008D30B8; at<uint32_t>(t, 0) != 0; t += 8)
-        if (Call(0x000441C0, {str, at<uint32_t>(t, 0), 0x1869F}) == 0) return at<uint32_t>(t, 4);
-    return 0xFFFFFFFFu;
-}
 
 // the bindings listed: each bound key's name made as Key_KeynumToString does (the printing is gone from this build)
 uint32_t Key_Bindlist_f() {
@@ -1174,17 +1119,86 @@ DECOMP_FUNC(002C1D60) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(002C1DB0) {
-    ctx.eax = decomp::Key_Unbind_f(ctx.eax);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// "unbind key": the named key's (Key_StringToKeynum, edi) binding cleared; nothing without exactly one argument.
+// eax as the code leaves it (the caller's with the wrong argument count)
+static void Key_Unbind_f(X86Context& c) {
+    if (R32(0x934248u) == 0x2u) {  // 002C1DB7 jnz 0x002C1DFD
+        Push(c, c.esi);  // 002C1DB9 push esi
+        Push(c, c.edi);  // 002C1DBA push edi
+        c.edi = R32(0x92DF94u);  // 002C1DBB mov edi, [0x0092DF94]
+        CallAt(c, 0x002B3490, 0x002C1DC6);  // 002C1DC1 call 0x002B3490
+        c.esi = c.eax;  // 002C1DC6 mov esi, eax
+        if (c.esi != 0xFFFFFFFFu) {  // 002C1DCB jz 0x002C1DFB
+            c.eax = R32(c.esi * 8 + 0x93425Cu);  // 002C1DCD mov eax, [esi*8+0x93425C]
+            if (c.eax != 0) {  // 002C1DD6 jz 0x002C1DE1
+                Push(c, c.eax);  // 002C1DD8 push eax
+                CallAt(c, 0x000428D0, 0x002C1DDE);  // 002C1DD9 call 0x000428D0
+                c.esp = c.esp + 0x4u;  // 002C1DDE add esp, 0x04
+            }
+            Push(c, c.ebx);  // 002C1DE1 push ebx
+            c.ebx = 0x82DFEBu;  // 002C1DE2 mov ebx, 0x82DFEB
+            CallAt(c, 0x00299C80, 0x002C1DEC);  // 002C1DE7 call 0x00299C80
+            W32(c.esi * 8 + 0x93425Cu, c.eax);  // 002C1DEC mov [esi*8+0x93425C], eax
+            W32(0x9403ECu, R32(0x9403ECu) | 0x1u);  // 002C1DF3 or dword ptr [0x009403EC], 0x01
+            c.ebx = Pop(c);  // 002C1DFA pop ebx
+        }
+        c.edi = Pop(c);  // 002C1DFB pop edi
+        c.esi = Pop(c);  // 002C1DFC pop esi
+    }
+    return Ret(c);  // 002C1DFD ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(002C1DB0) { decomp::exact::Key_Unbind_f(ctx); }
 
 // cdecl: five values
-DECOMP_FUNC(002C1B80) {
-    const uint32_t v[5] = {decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3), decomp::Arg(ctx, 4)};
-    ctx.eax = decomp::CL_ResetLocalConnection(v);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// the local connection reset (0x933608, 0x830 bytes zeroed): the five given values at +8..+0x18, the qport (cvar
+// net_qport's value, truncated) at +0x1c, the state at +0x24 set to 1, and the client state (0x92bdf0) 5 with the
+// cgame running, else 1; eax that state
+static void CL_ResetLocalConnection(X86Context& c) {
+    Push(c, 0x8344A8u);  // 002C1B80 push 0x8344A8
+    CallAt(c, 0x00299710, 0x002C1B8A);  // 002C1B85 call 0x00299710
+    c.xmm[0] = X86Xmm{};  // 002C1B8A xorps xmm0, xmm0
+    c.edx = 0u;  // 002C1B8D xor edx, edx
+    c.esp = c.esp + 0x4u;  // 002C1B8F add esp, 0x04
+    if (c.eax != c.edx) {  // 002C1B94 jz 0x002C1B9B
+        LoadSS(c, 0, R32(c.eax + 0x1Cu));  // 002C1B96 movss xmm0, dword ptr [eax+0x1C]
+    }
+    c.eax = 0u;  // 002C1B9B xor eax, eax
+    Push(c, c.edi);  // 002C1B9D push edi
+    c.ecx = 0x20Cu;  // 002C1B9E mov ecx, 0x20C
+    c.edi = 0x933608u;  // 002C1BA3 mov edi, 0x933608
+    x86_rep_stos(c, kernel::g_base, 4);  // 002C1BA8 rep stosd
+    c.eax = R32(c.esp + 0x8u);  // 002C1BAA mov eax, [esp+0x08]
+    c.ecx = R32(c.esp + 0xCu);  // 002C1BAE mov ecx, [esp+0x0C]
+    W32(0x933610u, c.eax);  // 002C1BB2 mov [0x00933610], eax
+    c.eax = R32(c.esp + 0x10u);  // 002C1BB7 mov eax, [esp+0x10]
+    W32(0x933614u, c.ecx);  // 002C1BBB mov [0x00933614], ecx
+    c.ecx = R32(c.esp + 0x14u);  // 002C1BC1 mov ecx, [esp+0x14]
+    W32(0x933618u, c.eax);  // 002C1BC5 mov [0x00933618], eax
+    c.eax = R32(c.esp + 0x18u);  // 002C1BCA mov eax, [esp+0x18]
+    W32(0x93361Cu, c.ecx);  // 002C1BCE mov [0x0093361C], ecx
+    c.ecx = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 002C1BD4 cvttss2si ecx, xmm0
+    W32(0x933620u, c.eax);  // 002C1BD8 mov [0x00933620], eax
+    W32(0x933624u, c.ecx);  // 002C1BDD mov [0x00933624], ecx
+    c.ecx = R32(0x93F7F8u);  // 002C1BE3 mov ecx, [0x0093F7F8]
+    c.eax = 0u;  // 002C1BE9 xor eax, eax
+    SetLow8(c.eax, (c.ecx != c.edx) ? 1u : 0u);  // 002C1BED setnz al
+    W32(0x933608u, c.edx);  // 002C1BF0 mov [0x00933608], edx
+    W32(0x933628u, c.edx);  // 002C1BF6 mov [0x00933628], edx
+    W32(0x93362Cu, 0x1u);  // 002C1BFC mov dword ptr [0x0093362C], 0x01
+    c.edi = Pop(c);  // 002C1C06 pop edi
+    c.eax = c.eax * 4 + 0x1u;  // 002C1C07 lea eax, [eax*4+0x01]
+    W32(0x92BDF0u, c.eax);  // 002C1C0E mov [0x0092BDF0], eax
+    return Ret(c);  // 002C1C13 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(002C1B80) { decomp::exact::CL_ResetLocalConnection(ctx); }
 
 // the config in esi
 DECOMP_FUNC(00331030) {
@@ -1221,10 +1235,103 @@ DECOMP_FUNC(002CD450) {
 }
 
 // the name in edi
-DECOMP_FUNC(002B3490) {
-    ctx.eax = decomp::Key_StringToKeynum(ctx.edi);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// a key's number from its name (edi): -1 for none or "", the character of a one-letter name, "0xHL" read as hex
+// (lowercase digits), else the name table's key (Q_strnicmp, 0x8d30b8) or -1
+static void Key_StringToKeynum(X86Context& c) {
+    uint32_t ua = 0;
+    if (c.edi == 0) goto loc_002B356D;  // 002B3492 jz 0x002B356D
+    SetLow8(c.eax, uint32_t(R8(c.edi)));  // 002B3498 mov al, byte ptr [edi]
+    if ((c.eax & 0xFF) == 0) goto loc_002B356D;  // 002B349C jz 0x002B356D
+    SetLow8(c.ecx, uint32_t(R8(c.edi + 0x1u)));  // 002B34A2 mov cl, byte ptr [edi+0x01]
+    if ((c.ecx & 0xFF) == 0) {  // 002B34A7 jnz 0x002B34AD
+        c.eax = uint32_t(int32_t(int8_t((c.eax & 0xFF))));  // 002B34A9 movsx eax, al
+        return Ret(c);  // 002B34AC ret
+    }
+    if ((c.eax & 0xFF) != 0x30u) goto loc_002B352C;  // 002B34AF jnz 0x002B352C
+    if ((c.ecx & 0xFF) != 0x78u) goto loc_002B352C;  // 002B34B4 jnz 0x002B352C
+    c.eax = c.edi;  // 002B34B6 mov eax, edi
+    c.edx = c.eax + 0x1u;  // 002B34B8 lea edx, [eax+0x01]
+    goto loc_002B34C0;  // 002B34BB jmp 0x002B34C0
+loc_002B34C0:
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 002B34C0 mov cl, byte ptr [eax]
+    c.eax = c.eax + 1u;  // 002B34C2 inc eax
+    if ((c.ecx & 0xFF) != 0) goto loc_002B34C0;  // 002B34C5 jnz 0x002B34C0
+    c.eax = c.eax - c.edx;  // 002B34C7 sub eax, edx
+    if (c.eax != 0x4u) goto loc_002B352C;  // 002B34CC jnz 0x002B352C
+    c.edx = uint32_t(int32_t(int8_t(uint32_t(R8(c.edi + 0x2u)))));  // 002B34CE movsx edx, byte ptr [edi+0x02]
+    c.eax = c.edx;  // 002B34D2 mov eax, edx
+    CallAt(c, 0x002A9610, 0x002B34D9);  // 002B34D4 call 0x002A9610
+    if (c.eax != 0) {  // 002B34DB jz 0x002B34E2
+        c.edx = c.edx - 0x30u;  // 002B34DD sub edx, 0x30
+        goto loc_002B34F3;  // 002B34E0 jmp 0x002B34F3
+    }
+    if (int32_t(c.edx) < int32_t(0x61u)) goto loc_002B34F1;  // 002B34E5 jl 0x002B34F1
+    if (int32_t(c.edx) > int32_t(0x66u)) goto loc_002B34F1;  // 002B34EA jnle 0x002B34F1
+    c.edx = c.edx - 0x57u;  // 002B34EC sub edx, 0x57
+    goto loc_002B34F3;  // 002B34EF jmp 0x002B34F3
+loc_002B34F1:
+    c.edx = 0u;  // 002B34F1 xor edx, edx
+loc_002B34F3:
+    c.ecx = uint32_t(int32_t(int8_t(uint32_t(R8(c.edi + 0x3u)))));  // 002B34F3 movsx ecx, byte ptr [edi+0x03]
+    c.eax = c.ecx;  // 002B34F7 mov eax, ecx
+    CallAt(c, 0x002A9610, 0x002B34FE);  // 002B34F9 call 0x002A9610
+    if (c.eax != 0) {  // 002B3500 jz 0x002B350D
+        c.eax = c.edx;  // 002B3502 mov eax, edx
+        c.ecx = c.ecx - 0x30u;  // 002B3504 sub ecx, 0x30
+        c.eax = c.eax << 4u;  // 002B3507 shl eax, 0x04
+        c.eax = c.eax + c.ecx;  // 002B350A add eax, ecx
+        return Ret(c);  // 002B350C ret
+    }
+    if (int32_t(c.ecx) < int32_t(0x61u)) goto loc_002B3522;  // 002B3510 jl 0x002B3522
+    if (int32_t(c.ecx) > int32_t(0x66u)) goto loc_002B3522;  // 002B3515 jnle 0x002B3522
+    c.eax = c.edx;  // 002B3517 mov eax, edx
+    c.ecx = c.ecx - 0x57u;  // 002B3519 sub ecx, 0x57
+    c.eax = c.eax << 4u;  // 002B351C shl eax, 0x04
+    c.eax = c.eax + c.ecx;  // 002B351F add eax, ecx
+    return Ret(c);  // 002B3521 ret
+loc_002B3522:
+    c.eax = c.edx;  // 002B3522 mov eax, edx
+    c.ecx = 0u;  // 002B3524 xor ecx, ecx
+    c.eax = c.eax << 4u;  // 002B3526 shl eax, 0x04
+    c.eax = c.eax + c.ecx;  // 002B3529 add eax, ecx
+    return Ret(c);  // 002B352B ret
+loc_002B352C:
+    c.eax = R32(0x8D30B8u);  // 002B352C mov eax, [0x008D30B8]
+    ua = c.eax;
+    Push(c, c.esi);  // 002B3533 push esi
+    c.esi = 0x8D30B8u;  // 002B3534 mov esi, 0x8D30B8
+    if (ua == 0) goto loc_002B3563;  // 002B3539 jz 0x002B3563
+    goto loc_002B3540;  // 002B353B jmp 0x002B3540
+loc_002B3540:
+    c.eax = R32(c.esi);  // 002B3540 mov eax, [esi]
+    if (c.eax != 0) {  // 002B3544 jz 0x002B3559
+        Push(c, 0x1869Fu);  // 002B3546 push 0x1869F
+        Push(c, c.eax);  // 002B354B push eax
+        Push(c, c.edi);  // 002B354C push edi
+        CallAt(c, 0x000441C0, 0x002B3552);  // 002B354D call 0x000441C0
+        c.esp = c.esp + 0xCu;  // 002B3552 add esp, 0x0C
+        if (c.eax == 0) goto loc_002B3568;  // 002B3557 jz 0x002B3568
+    }
+    c.eax = R32(c.esi + 0x8u);  // 002B3559 mov eax, [esi+0x08]
+    c.esi = c.esi + 0x8u;  // 002B355C add esi, 0x08
+    if (c.eax != 0) goto loc_002B3540;  // 002B3561 jnz 0x002B3540
+loc_002B3563:
+    c.eax = c.eax | 0xFFFFFFFFu;  // 002B3563 or eax, 0xFFFFFFFF
+    c.esi = Pop(c);  // 002B3566 pop esi
+    return Ret(c);  // 002B3567 ret
+loc_002B3568:
+    c.eax = R32(c.esi + 0x4u);  // 002B3568 mov eax, [esi+0x04]
+    c.esi = Pop(c);  // 002B356B pop esi
+    return Ret(c);  // 002B356C ret
+loc_002B356D:
+    c.eax = c.eax | 0xFFFFFFFFu;  // 002B356D or eax, 0xFFFFFFFF
+    return Ret(c);  // 002B3570 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(002B3490) { decomp::exact::Key_StringToKeynum(ctx); }
 
 // the key in eax, translate in edi
 namespace decomp::exact {
@@ -1485,23 +1592,6 @@ constexpr uint32_t kSpace = 0x0082D6E4;     // " "
 constexpr uint32_t kArgc = 0x00934248;      // the command's argument count
 constexpr uint32_t kArgv = 0x0092DF90;      // its arguments
 
-uint32_t Argv(uint32_t i) { return i < title_global<uint32_t>(kArgc) ? title_global<uint32_t>(kArgv + i * 4) : kEmpty; }
-
-uint32_t StrEnd(uint32_t s) {
-    while (kernel::G<uint8_t>(s) != 0) s++;
-    return s;
-}
-
-// strcat as the game inlines it (the terminator copied too)
-void StrCat(uint32_t to, uint32_t from) {
-    uint32_t end = StrEnd(to);
-    for (;;) {
-        const uint8_t ch = kernel::G<uint8_t>(from++);
-        kernel::G<uint8_t>(end++) = ch;
-        if (ch == 0) return;
-    }
-}
-
 // CL_KeyState (0x2ABED0, the button in eax): the fraction of the frame a button was held, in xmm0
 float KeyState_cl_keys(uint32_t button) {
     CallEax(0x002ABED0, button, {});
@@ -1570,38 +1660,6 @@ void CL_KeyMove(uint32_t cmd) {
     at<uint8_t>(cmd, 0x16) = ClampChar(up);
 }
 
-// Key_Bind_f: "bind key command...": nothing with fewer than two arguments, nor for an unknown key
-// (Key_StringToKeynum 0x2B3490), nor with no command; else the rest of the arguments joined with spaces (the
-// command's own buffer) become the key's binding (its number lower-cased first; the old one freed, the bindings
-// marked changed). With 0x8DCE70 set, a command holding 0x82DFA8 is replaced by 0x82DFB0 (via "%s" 0x82DDD4)
-void Key_Bind_f() {
-    const uint32_t argc = title_global<uint32_t>(kArgc);
-    if (int32_t(argc) < 2) return;
-    const uint32_t name = argc > 1 ? title_global<uint32_t>(kArgv + 4) : kEmpty;
-    const uint32_t key = CallReg(&X86Context::edi, name, 0x002B3490, {});
-    if (key == 0xFFFFFFFF) return;
-    const uint32_t keynum = Call(0x001EED48, {key});  // tolower
-    if (argc == 2) return;
-    // the game's 0x400-byte buffer, in its frame (esp+0x18 under its four pushes)
-    X86Context& c = *t_ctx;
-    const uint32_t entry = c.esp;
-    const uint32_t buffer = entry - 0x400;
-    c.esp = entry - 0x418;
-    kernel::G<uint8_t>(buffer) = 0;
-    for (uint32_t i = 2; int32_t(i) < int32_t(argc); i++) {
-        StrCat(buffer, Argv(i));
-        if (i != argc - 1) StrCat(buffer, kSpace);
-    }
-    if (title_global<uint8_t>(0x008DCE70) != 0 && Call(0x001EFB10, {buffer, 0x0082DFA8}) != 0)
-        Call(0x001EE901, {buffer, 0x0082DDD4, 0x0082DFB0});
-    if (keynum != 0xFFFFFFFF) {
-        const uint32_t old = title_global<uint32_t>(kBindings + keynum * 8);
-        if (old != 0) Call(0x000428D0, {old});
-        title_global<uint32_t>(kBindings + keynum * 8) = CallReg(&X86Context::ebx, buffer, 0x00299C80, {});
-        title_global<uint32_t>(0x009403EC) |= 1;
-    }
-    c.esp = entry;
-}
 }  // namespace
 
 // the command in esi
@@ -1610,10 +1668,121 @@ DECOMP_FUNC(002B3F40) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(002C1C20) {
-    decomp::Key_Bind_f();
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// Key_Bind_f: "bind key command...": nothing with fewer than two arguments, nor for an unknown key
+// (Key_StringToKeynum 0x2B3490), nor with no command; else the rest of the arguments joined with spaces (the
+// command's own buffer) become the key's binding (its number lower-cased first; the old one freed, the bindings
+// marked changed). With 0x8DCE70 set, a command holding 0x82DFA8 is replaced by 0x82DFB0 (via "%s" 0x82DDD4)
+static void Key_Bind_f(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.esp = c.esp - 0x408u;  // 002C1C20 sub esp, 0x408
+    c.eax = R32(0x934248u);  // 002C1C26 mov eax, [0x00934248]
+    ua = c.eax; ub = 0x2u;
+    Push(c, c.ebp);  // 002C1C2E push ebp
+    c.ebp = c.eax;  // 002C1C2F mov ebp, eax
+    W32(c.esp + 0x8u, c.ebp);  // 002C1C31 mov [esp+0x08], ebp
+    if (int32_t(ua) < int32_t(ub)) goto loc_002C1D4D;  // 002C1C35 jl 0x002C1D4D
+    ua = c.eax; ub = 0x1u;
+    Push(c, c.edi);  // 002C1C3E push edi
+    c.edi = 0x82DFEBu;  // 002C1C3F mov edi, 0x82DFEB
+    if (ua > ub) {  // 002C1C44 jbe 0x002C1C4C
+        c.edi = R32(0x92DF94u);  // 002C1C46 mov edi, [0x0092DF94]
+    }
+    CallAt(c, 0x002B3490, 0x002C1C51);  // 002C1C4C call 0x002B3490
+    if (c.eax == 0xFFFFFFFFu) goto loc_002C1D4C;  // 002C1C54 jz 0x002C1D4C
+    Push(c, c.esi);  // 002C1C5A push esi
+    Push(c, c.eax);  // 002C1C5B push eax
+    CallAt(c, 0x001EED48, 0x002C1C61);  // 002C1C5C call 0x001EED48
+    c.esp = c.esp + 0x4u;  // 002C1C61 add esp, 0x04
+    ua = c.ebp; ub = 0x2u;
+    c.esi = c.eax;  // 002C1C67 mov esi, eax
+    W32(c.esp + 0xCu, c.esi);  // 002C1C69 mov [esp+0x0C], esi
+    if (ua == ub) goto loc_002C1D4B;  // 002C1C6D jz 0x002C1D4B
+    Push(c, c.ebx);  // 002C1C73 push ebx
+    W8(c.esp + 0x18u, uint8_t(0x0u));  // 002C1C74 mov byte ptr [esp+0x18], 0x00
+    c.ebx = 0x2u;  // 002C1C79 mov ebx, 0x02
+    if (int32_t(ua) <= int32_t(ub)) goto loc_002C1CE4;  // 002C1C7E jle 0x002C1CE4
+    c.ebp = c.ebp - 1u;  // 002C1C80 dec ebp
+loc_002C1C81:
+    ua = c.ebx; ub = R32(0x934248u);
+    c.eax = 0x82DFEBu;  // 002C1C87 mov eax, 0x82DFEB
+    if (ua < ub) {  // 002C1C8C jnb 0x002C1C95
+        c.eax = R32(c.ebx * 4 + 0x92DF90u);  // 002C1C8E mov eax, [ebx*4+0x92DF90]
+    }
+    c.edx = c.eax;  // 002C1C95 mov edx, eax
+loc_002C1C97:
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 002C1C97 mov cl, byte ptr [eax]
+    c.eax = c.eax + 1u;  // 002C1C99 inc eax
+    if ((c.ecx & 0xFF) != 0) goto loc_002C1C97;  // 002C1C9C jnz 0x002C1C97
+    c.edi = c.esp + 0x18u;  // 002C1C9E lea edi, [esp+0x18]
+    c.eax = c.eax - c.edx;  // 002C1CA2 sub eax, edx
+    c.edi = c.edi - 1u;  // 002C1CA4 dec edi
+loc_002C1CA5:
+    SetLow8(c.ecx, uint32_t(R8(c.edi + 0x1u)));  // 002C1CA5 mov cl, byte ptr [edi+0x01]
+    c.edi = c.edi + 1u;  // 002C1CA8 inc edi
+    if ((c.ecx & 0xFF) != 0) goto loc_002C1CA5;  // 002C1CAB jnz 0x002C1CA5
+    c.ecx = c.eax;  // 002C1CAD mov ecx, eax
+    c.ecx = c.ecx >> 2u;  // 002C1CAF shr ecx, 0x02
+    c.esi = c.edx;  // 002C1CB2 mov esi, edx
+    x86_rep_movs(c, kernel::g_base, 4);  // 002C1CB4 rep movsd
+    c.ecx = c.eax;  // 002C1CB6 mov ecx, eax
+    c.ecx = c.ecx & 0x3u;  // 002C1CB8 and ecx, 0x03
+    ua = c.ebx; ub = c.ebp;
+    x86_rep_movs(c, kernel::g_base, 1);  // 002C1CBD rep movsb
+    if (ua == ub) goto loc_002C1CD7;  // 002C1CBF jz 0x002C1CD7
+    c.edi = c.esp + 0x18u;  // 002C1CC1 lea edi, [esp+0x18]
+    c.edi = c.edi - 1u;  // 002C1CC5 dec edi
+loc_002C1CC6:
+    SetLow8(c.eax, uint32_t(R8(c.edi + 0x1u)));  // 002C1CC6 mov al, byte ptr [edi+0x01]
+    c.edi = c.edi + 1u;  // 002C1CC9 inc edi
+    if ((c.eax & 0xFF) != 0) goto loc_002C1CC6;  // 002C1CCC jnz 0x002C1CC6
+    SetLow16(c.eax, uint32_t(R16(0x82D6E4u)));  // 002C1CCE mov ax, word ptr [0x0082D6E4]
+    W16(c.edi, uint16_t((c.eax & 0xFFFF)));  // 002C1CD4 mov word ptr [edi], ax
+loc_002C1CD7:
+    c.eax = R32(c.esp + 0x14u);  // 002C1CD7 mov eax, [esp+0x14]
+    c.ebx = c.ebx + 1u;  // 002C1CDB inc ebx
+    if (int32_t(c.ebx) < int32_t(c.eax)) goto loc_002C1C81;  // 002C1CDE jl 0x002C1C81
+    c.esi = R32(c.esp + 0x10u);  // 002C1CE0 mov esi, [esp+0x10]
+loc_002C1CE4:
+    SetLow8(c.eax, uint32_t(R8(0x8DCE70u)));  // 002C1CE4 mov al, byte ptr [0x008DCE70]
+    if ((c.eax & 0xFF) == 0) goto loc_002C1D1A;  // 002C1CEB jz 0x002C1D1A
+    c.ecx = c.esp + 0x18u;  // 002C1CED lea ecx, [esp+0x18]
+    Push(c, 0x82DFA8u);  // 002C1CF1 push 0x82DFA8
+    Push(c, c.ecx);  // 002C1CF6 push ecx
+    CallAt(c, 0x001EFB10, 0x002C1CFC);  // 002C1CF7 call 0x001EFB10
+    c.esp = c.esp + 0x8u;  // 002C1CFC add esp, 0x08
+    if (c.eax == 0) goto loc_002C1D1A;  // 002C1D01 jz 0x002C1D1A
+    Push(c, 0x82DFB0u);  // 002C1D03 push 0x82DFB0
+    c.edx = c.esp + 0x1Cu;  // 002C1D08 lea edx, [esp+0x1C]
+    Push(c, 0x82DDD4u);  // 002C1D0C push 0x82DDD4
+    Push(c, c.edx);  // 002C1D11 push edx
+    CallAt(c, 0x001EE901, 0x002C1D17);  // 002C1D12 call 0x001EE901
+    c.esp = c.esp + 0xCu;  // 002C1D17 add esp, 0x0C
+loc_002C1D1A:
+    if (c.esi != 0xFFFFFFFFu) {  // 002C1D1D jz 0x002C1D4A
+        c.eax = R32(c.esi * 8 + 0x93425Cu);  // 002C1D1F mov eax, [esi*8+0x93425C]
+        if (c.eax != 0) {  // 002C1D28 jz 0x002C1D33
+            Push(c, c.eax);  // 002C1D2A push eax
+            CallAt(c, 0x000428D0, 0x002C1D30);  // 002C1D2B call 0x000428D0
+            c.esp = c.esp + 0x4u;  // 002C1D30 add esp, 0x04
+        }
+        c.ebx = c.esp + 0x18u;  // 002C1D33 lea ebx, [esp+0x18]
+        CallAt(c, 0x00299C80, 0x002C1D3C);  // 002C1D37 call 0x00299C80
+        W32(c.esi * 8 + 0x93425Cu, c.eax);  // 002C1D3C mov [esi*8+0x93425C], eax
+        W32(0x9403ECu, R32(0x9403ECu) | 0x1u);  // 002C1D43 or dword ptr [0x009403EC], 0x01
+    }
+    c.ebx = Pop(c);  // 002C1D4A pop ebx
+loc_002C1D4B:
+    c.esi = Pop(c);  // 002C1D4B pop esi
+loc_002C1D4C:
+    c.edi = Pop(c);  // 002C1D4C pop edi
+loc_002C1D4D:
+    c.ebp = Pop(c);  // 002C1D4D pop ebp
+    c.esp = c.esp + 0x408u;  // 002C1D4E add esp, 0x408
+    return Ret(c);  // 002C1D54 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(002C1C20) { decomp::exact::Key_Bind_f(ctx); }
 
 // ---- from cl_main.cpp ----
 // The client's small pieces: its snapshot and user command queries for the cgame, the reliable commands, the

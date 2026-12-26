@@ -3632,32 +3632,82 @@ uint32_t RootDeltaFrame(uint32_t dir, uint32_t pos, uint32_t esp, uint32_t below
 }
 }  // namespace
 
-// DObj_GetRootAnimDelta: the root motion of the object's (eax) first clip state (+0x68 -> state) as it stands
-// (0x00086d30, ecx the state), when the object has a tree (+0x20) and both its first model's parts' anim data (+0x38)
-// and the state are generic NAL ones (their first word 0x00903fdc); its direction to dir (ebx), its translation to pos (edi)
-uint32_t DObj_GetRootAnimDelta(uint32_t obj, uint32_t dir, uint32_t pos, uint32_t esp) {
-    return RootDeltaFrame(dir, pos, esp, 0x10, [obj](uint32_t frame) {
-        if (at<uint32_t>(obj, 0x20) == 0) return;
-        const uint32_t models = at<uint32_t>(obj, 0x38);
-        uint32_t i = 0;
-        while (at<uint32_t>(models, 0x24 + i * 4) == 0) i++;
-        const uint32_t data = at<uint32_t>(at<uint32_t>(at<uint32_t>(models, 0x24 + i * 4), 8), 0x38);
-        const uint32_t type = title_global<uint32_t>(0x00903FDC);
-        if (data == 0 || at<uint32_t>(data, 0) != type) return;
-        const uint32_t tree = at<uint32_t>(obj, 0x68);
-        if (tree == 0) return;
-        const uint32_t first = at<uint32_t>(tree, 0);
-        if (first == 0 || at<uint32_t>(first, 0) != type) return;
-        CallReg(&X86Context::ecx, first, 0x00086D30, {tree, frame});
-    });
-}
 }  // namespace
 
 // the object in eax, dir in ebx, pos in edi
-DECOMP_FUNC(002D7E30) {
-    ctx.eax = decomp::DObj_GetRootAnimDelta(ctx.eax, ctx.ebx, ctx.edi, ctx.esp);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// DObj_GetRootAnimDelta: the root motion of the object's (eax) first clip state (+0x68 -> state) as it stands
+// (0x00086d30, ecx the state), when the object has a tree (+0x20) and both its first model's parts' anim data (+0x38)
+// and the state are generic NAL ones (their first word 0x00903fdc); its direction to dir (ebx), its translation to pos (edi)
+static void DObj_GetRootAnimDelta(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ebp);  // 002D7E30 push ebp
+    c.ebp = c.esp;  // 002D7E31 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 002D7E33 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0x6Cu;  // 002D7E36 sub esp, 0x6C
+    LoadSS(c, 0, R32(0x83EB20u));  // 002D7E39 movss xmm0, dword ptr [0x0083EB20]
+    Push(c, c.esi);  // 002D7E41 push esi
+    W32(c.esp + 0x1Cu, c.xmm[0].u[0]);  // 002D7E42 movss [esp+0x1C], xmm0
+    c.xmm[0] = X86Xmm{};  // 002D7E48 xorps xmm0, xmm0
+    c.esi = c.eax;  // 002D7E4B mov esi, eax
+    c.eax = R32(c.esi + 0x20u);  // 002D7E4D mov eax, [esi+0x20]
+    ua = c.eax;
+    W32(c.esp + 0x18u, c.xmm[0].u[0]);  // 002D7E52 movss [esp+0x18], xmm0
+    W32(c.esp + 0x14u, c.xmm[0].u[0]);  // 002D7E58 movss [esp+0x14], xmm0
+    W32(c.esp + 0x10u, c.xmm[0].u[0]);  // 002D7E5E movss [esp+0x10], xmm0
+    { uint32_t ea = (uint32_t)(c.esp + 0x10u); c.xmm[1] = kernel::G<X86Xmm>(ea); }  // 002D7E64 movaps xmm1, [esp+0x10]
+    { uint32_t ea = (uint32_t)(c.esp + 0x10u); kernel::G<X86Xmm>(ea) = c.xmm[1]; }  // 002D7E69 movaps [esp+0x10], xmm1
+    W32(c.esp + 0x20u, c.xmm[0].u[0]);  // 002D7E6E movss [esp+0x20], xmm0
+    W32(c.esp + 0x24u, c.xmm[0].u[0]);  // 002D7E74 movss [esp+0x24], xmm0
+    W32(c.esp + 0x28u, c.xmm[0].u[0]);  // 002D7E7A movss [esp+0x28], xmm0
+    if (ua == 0) goto loc_002D7ECD;  // 002D7E80 jz 0x002D7ECD
+    c.edx = R32(c.esi + 0x38u);  // 002D7E82 mov edx, [esi+0x38]
+    c.ecx = 0u;  // 002D7E85 xor ecx, ecx
+    ua = R32(c.edx + 0x24u); ub = c.ecx;
+    c.eax = c.edx + 0x24u;  // 002D7E8A lea eax, [edx+0x24]
+    if (ua != ub) goto loc_002D7E99;  // 002D7E8D jnz 0x002D7E99
+loc_002D7E90:
+    c.eax = c.eax + 0x4u;  // 002D7E90 add eax, 0x04
+    c.ecx = c.ecx + 1u;  // 002D7E93 inc ecx
+    if (R32(c.eax) == 0x0u) goto loc_002D7E90;  // 002D7E97 jz 0x002D7E90
+loc_002D7E99:
+    c.eax = R32(c.edx + c.ecx * 4 + 0x24u);  // 002D7E99 mov eax, [edx+ecx*4+0x24]
+    c.ecx = R32(c.eax + 0x8u);  // 002D7E9D mov ecx, [eax+0x08]
+    c.eax = R32(c.ecx + 0x38u);  // 002D7EA0 mov eax, [ecx+0x38]
+    if (c.eax == 0) goto loc_002D7ECD;  // 002D7EA5 jz 0x002D7ECD
+    c.edx = R32(0x903FDCu);  // 002D7EA7 mov edx, [0x00903FDC]
+    if (R32(c.eax) != c.edx) goto loc_002D7ECD;  // 002D7EAF jnz 0x002D7ECD
+    c.eax = R32(c.esi + 0x68u);  // 002D7EB1 mov eax, [esi+0x68]
+    if (c.eax == 0) goto loc_002D7ECD;  // 002D7EB6 jz 0x002D7ECD
+    c.ecx = R32(c.eax);  // 002D7EB8 mov ecx, [eax]
+    if (c.ecx == 0) goto loc_002D7ECD;  // 002D7EBC jz 0x002D7ECD
+    if (R32(c.ecx) != c.edx) goto loc_002D7ECD;  // 002D7EC0 jnz 0x002D7ECD
+    c.edx = c.esp + 0x10u;  // 002D7EC2 lea edx, [esp+0x10]
+    Push(c, c.edx);  // 002D7EC6 push edx
+    Push(c, c.eax);  // 002D7EC7 push eax
+    CallAt(c, 0x00086D30, 0x002D7ECD);  // 002D7EC8 call 0x00086D30
+loc_002D7ECD:
+    c.eax = c.esp + 0x10u;  // 002D7ECD lea eax, [esp+0x10]
+    Push(c, c.eax);  // 002D7ED1 push eax
+    c.ecx = c.esp + 0x34u;  // 002D7ED2 lea ecx, [esp+0x34]
+    CallAt(c, 0x0001C890, 0x002D7EDB);  // 002D7ED6 call 0x0001C890
+    LoadSS(c, 0, R32(c.esp + 0x30u));  // 002D7EDB movss xmm0, dword ptr [esp+0x30]
+    W32(c.ebx, c.xmm[0].u[0]);  // 002D7EE1 movss [ebx], xmm0
+    LoadSS(c, 0, R32(c.esp + 0x34u));  // 002D7EE5 movss xmm0, dword ptr [esp+0x34]
+    W32(c.ebx + 0x4u, c.xmm[0].u[0]);  // 002D7EEB movss [ebx+0x04], xmm0
+    LoadSS(c, 0, R32(c.esp + 0x20u));  // 002D7EF0 movss xmm0, dword ptr [esp+0x20]
+    W32(c.edi, c.xmm[0].u[0]);  // 002D7EF6 movss [edi], xmm0
+    LoadSS(c, 0, R32(c.esp + 0x24u));  // 002D7EFA movss xmm0, dword ptr [esp+0x24]
+    W32(c.edi + 0x4u, c.xmm[0].u[0]);  // 002D7F00 movss [edi+0x04], xmm0
+    LoadSS(c, 0, R32(c.esp + 0x28u));  // 002D7F05 movss xmm0, dword ptr [esp+0x28]
+    W32(c.edi + 0x8u, c.xmm[0].u[0]);  // 002D7F0B movss [edi+0x08], xmm0
+    c.esi = Pop(c);  // 002D7F10 pop esi
+    c.esp = c.ebp;  // 002D7F11 mov esp, ebp
+    c.ebp = Pop(c);  // 002D7F13 pop ebp
+    return Ret(c);  // 002D7F14 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(002D7E30) { decomp::exact::DObj_GetRootAnimDelta(ctx); }
 
 // the tree info in esi
 namespace decomp::exact {

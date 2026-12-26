@@ -57,86 +57,6 @@ bool UcomissLahf(X86Context& c, float a, float b) {
 }
 }  // namespace
 
-// CameraShake_ComputeOffset (eax the shake's mode, esi the shake, the 16-byte offset on the stack): the shake's two
-// noise channels (+0x1c and +0xc) scaled by its strength (+4) and added to the offset's x and y (ADDPS of all four
-// lanes, z and w adding 0). The strength fades in over the last ON_EPSILON of the time left (+0x30, times 0x83eb98);
-// mode 1 only while the time left is not 0, mode 0 always and also by +0x2c and the time left; other modes add
-// nothing. Pops its argument.
-void CameraShake_ComputeOffset(X86Context& c) {
-    const uint32_t esp0 = c.esp, ebx0 = c.ebx, edi0 = c.edi;
-    const uint32_t a = ((esp0 - 4) & ~15u) - 0x28;  // the game's aligned locals
-    const uint32_t out = R(esp0 + 4);
-    const uint32_t s = c.esi;
-    c.ebx = out;
-    c.esp = a - 8;
-    Ld(c, 0, F_cg_camshake(s + 0x30));
-    kernel::G<float>(a + 0x10) = c.xmm[0].f[0];
-    Ld(c, 0, F_cg_camshake(s + 4));
-    kernel::G<float>(a + 0x0C) = c.xmm[0].f[0];
-    const uint32_t mode = c.eax;
-    if (mode == 0 || mode == 1) {
-        bool fade;
-        if (mode == 1) {
-            c.eax = 0;
-            Ld(c, 1, F_cg_camshake(s + 0x30));
-            fade = !UcomissLahf(c, c.xmm[1].f[0], g(0x0083EAFC));
-            if (fade) {
-                Ld(c, 1, g(0x0083EBF8));
-                fade = c.xmm[1].f[0] > F_cg_camshake(s + 0x30);
-            }
-        } else {
-            Ld(c, 1, g(0x0083EBF8));
-            fade = c.xmm[1].f[0] > F_cg_camshake(s + 0x30);
-        }
-        if (fade) {
-            Ld(c, 1, F_cg_camshake(s + 0x30));
-            c.xmm[1].f[0] = c.xmm[1].f[0] * g(0x0083EB98);
-            c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];
-            kernel::G<float>(a + 0x0C) = c.xmm[1].f[0];
-        }
-        // the x channel, then the y channel
-        c.edi = s + 0x1C;
-        Raw(kNoiseSample, {});
-        if (mode == 0) {
-            c.xmm[0].f[0] = c.xmm[0].f[0] * F_cg_camshake(s + 0x2C);
-            c.xmm[0].f[0] = c.xmm[0].f[0] * F_cg_camshake(a + 0x0C);
-            c.xmm[0].f[0] = c.xmm[0].f[0] * F_cg_camshake(a + 0x10);
-            c.edi = s + 0x0C;
-            kernel::G<float>(a + 0x14) = c.xmm[0].f[0];
-            Raw(kNoiseSample, {});
-            c.xmm[0].f[0] = c.xmm[0].f[0] * F_cg_camshake(s + 0x2C);
-            c.xmm[1].u[0] = c.xmm[1].u[1] = c.xmm[1].u[2] = c.xmm[1].u[3] = 0;
-            c.xmm[0].f[0] = c.xmm[0].f[0] * F_cg_camshake(a + 0x0C);
-            c.xmm[0].f[0] = c.xmm[0].f[0] * F_cg_camshake(a + 0x10);
-            Ld(c, 1, F_cg_camshake(a + 0x14));
-        } else {
-            c.xmm[0].f[0] = c.xmm[0].f[0] * F_cg_camshake(a + 0x0C);
-            c.edi = s + 0x0C;
-            kernel::G<float>(a + 0x10) = c.xmm[0].f[0];
-            Raw(kNoiseSample, {});
-            c.xmm[1].u[0] = c.xmm[1].u[1] = c.xmm[1].u[2] = c.xmm[1].u[3] = 0;
-            c.xmm[0].f[0] = c.xmm[0].f[0] * F_cg_camshake(a + 0x0C);
-            Ld(c, 1, F_cg_camshake(a + 0x10));
-        }
-        // {y, x, 0, 0} added to the offset
-        const uint32_t v = a + 0x18;
-        kernel::W32(v + 0xC, 0);
-        kernel::W32(v + 0x8, 0);
-        kernel::G<float>(v + 4) = c.xmm[1].f[0];
-        kernel::G<float>(v) = c.xmm[0].f[0];
-        for (int i = 0; i < 4; i++) {
-            c.xmm[1].f[i] = F_cg_camshake(out + i * 4);
-            c.xmm[0].u[i] = R(v + i * 4);
-        }
-        for (int i = 0; i < 4; i++) c.xmm[1].f[i] = c.xmm[1].f[i] + c.xmm[0].f[i];
-        for (int i = 0; i < 4; i++) kernel::G<float>(out + i * 4) = c.xmm[1].f[i];
-    } else {
-        c.eax = mode - 1;
-    }
-    c.ebx = ebx0, c.edi = edi0;
-    c.esp = esp0 + 8;
-}
-
 // CameraShake_Evaluate (ecx the shakes, the view matrix on the stack): unless paused (0x94c7a4), each of the 5 shakes
 // (+0xc, 0x40 apart) that is active (+0x3c) advances its phase (+4) by its rate (+8) times the frame time (0x8ddaa0),
 // and when its type (+0, in the table at 0x8d5138, 0x20 per type) is timed (+4 > 0) its time left (+0x30), going off
@@ -295,7 +215,116 @@ void CameraShake_Evaluate(X86Context& c) {
 }  // namespace
 
 // the mode in eax, the shake in esi, the offset on the stack (popped)
-DECOMP_FUNC(002C3710) { decomp::CameraShake_ComputeOffset(ctx); }
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// lahf after ucomiss a, b (or fucomip with st0 a, st(i) b): ah from the compare's flags (zf 0x40, pf 4, cf 1;
+// bit 1 is always set, sf and af clear)
+[[maybe_unused]] static inline uint32_t LahfOf(double a, double b) {
+    const bool un = a != a || b != b;
+    return ((un || a == b) ? 0x40u : 0u) | (un ? 0x4u : 0u) | 0x2u | ((un || a < b) ? 0x1u : 0u);
+}
+// the parity flag: set when the low byte of a result has an even number of bits set
+[[maybe_unused]] static inline bool EvenParity(uint32_t v) {
+    v &= 0xFF;
+    v ^= v >> 4;
+    v ^= v >> 2;
+    v ^= v >> 1;
+    return !(v & 1);
+}
+// CameraShake_ComputeOffset (eax the shake's mode, esi the shake, the 16-byte offset on the stack): the shake's two
+// noise channels (+0x1c and +0xc) scaled by its strength (+4) and added to the offset's x and y (ADDPS of all four
+// lanes, z and w adding 0). The strength fades in over the last ON_EPSILON of the time left (+0x30, times 0x83eb98);
+// mode 1 only while the time left is not 0, mode 0 always and also by +0x2c and the time left; other modes add
+// nothing. Pops its argument.
+static void CameraShake_ComputeOffset(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ebp);  // 002C3710 push ebp
+    c.ebp = c.esp;  // 002C3711 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 002C3713 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0x28u;  // 002C3716 sub esp, 0x28
+    ua = c.eax; ub = 0x0u;
+    c.eax = c.eax - 0x0u;  // 002C3719 sub eax, 0x00
+    LoadSS(c, 0, R32(c.esi + 0x30u));  // 002C371C movss xmm0, dword ptr [esi+0x30]
+    Push(c, c.ebx);  // 002C3721 push ebx
+    c.ebx = R32(c.ebp + 0x8u);  // 002C3722 mov ebx, [ebp+0x08]
+    W32(c.esp + 0x14u, c.xmm[0].u[0]);  // 002C3725 movss [esp+0x14], xmm0
+    LoadSS(c, 0, R32(c.esi + 0x4u));  // 002C372B movss xmm0, dword ptr [esi+0x04]
+    Push(c, c.edi);  // 002C3730 push edi
+    W32(c.esp + 0x14u, c.xmm[0].u[0]);  // 002C3731 movss [esp+0x14], xmm0
+    if (ua == ub) goto loc_002C37D4;  // 002C3737 jz 0x002C37D4
+    c.eax = c.eax - 1u;  // 002C373D dec eax
+    if (c.eax != 0) goto loc_002C3860;  // 002C373E jnz 0x002C3860
+    LoadSS(c, 1, R32(c.esi + 0x30u));  // 002C3744 movss xmm1, dword ptr [esi+0x30]
+    SetHigh8(c.eax, LahfOf(c.xmm[1].f[0], F(0x83EAFCu)));  // 002C3750 lahf
+    if (!EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_002C377B;  // 002C3754 jnp 0x002C377B
+    LoadSS(c, 1, R32(0x83EBF8u));  // 002C3756 movss xmm1, dword ptr [0x0083EBF8]
+    if (!(c.xmm[1].f[0] > F(c.esi + 0x30u))) goto loc_002C377B;  // 002C3762 jbe 0x002C377B
+    LoadSS(c, 1, R32(c.esi + 0x30u));  // 002C3764 movss xmm1, dword ptr [esi+0x30]
+    c.xmm[1].f[0] = c.xmm[1].f[0] * F(0x83EB98u);  // 002C3769 mulss xmm1, [0x0083EB98]
+    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 002C3771 mulss xmm1, xmm0
+    W32(c.esp + 0x14u, c.xmm[1].u[0]);  // 002C3775 movss [esp+0x14], xmm1
+loc_002C377B:
+    c.edi = c.esi + 0x1Cu;  // 002C377B lea edi, [esi+0x1C]
+    CallAt(c, 0x002B7060, 0x002C3783);  // 002C377E call 0x002B7060
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x14u);  // 002C3783 mulss xmm0, [esp+0x14]
+    c.edi = c.esi + 0xCu;  // 002C3789 lea edi, [esi+0x0C]
+    W32(c.esp + 0x18u, c.xmm[0].u[0]);  // 002C378C movss [esp+0x18], xmm0
+    CallAt(c, 0x002B7060, 0x002C3797);  // 002C3792 call 0x002B7060
+    c.xmm[1] = X86Xmm{};  // 002C3797 xorps xmm1, xmm1
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x14u);  // 002C379A mulss xmm0, [esp+0x14]
+    W32(c.esp + 0x2Cu, c.xmm[1].u[0]);  // 002C37A0 movss [esp+0x2C], xmm1
+    W32(c.esp + 0x28u, c.xmm[1].u[0]);  // 002C37A6 movss [esp+0x28], xmm1
+    LoadSS(c, 1, R32(c.esp + 0x18u));  // 002C37AC movss xmm1, dword ptr [esp+0x18]
+    W32(c.esp + 0x24u, c.xmm[1].u[0]);  // 002C37B2 movss [esp+0x24], xmm1
+    { uint32_t ea = (uint32_t)(c.ebx); c.xmm[1] = kernel::G<X86Xmm>(ea); }  // 002C37B8 movaps xmm1, [ebx]
+    W32(c.esp + 0x20u, c.xmm[0].u[0]);  // 002C37BB movss [esp+0x20], xmm0
+    { uint32_t ea = (uint32_t)(c.esp + 0x20u); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 002C37C1 movaps xmm0, [esp+0x20]
+    { X86Xmm v = c.xmm[0]; for (int i = 0; i < 4; i++) { float a = c.xmm[1].f[i], b = v.f[i]; (void)a; c.xmm[1].f[i] = a + b; } }  // 002C37C6 addps xmm1, xmm0
+    { uint32_t ea = (uint32_t)(c.ebx); kernel::G<X86Xmm>(ea) = c.xmm[1]; }  // 002C37C9 movaps [ebx], xmm1
+    c.edi = Pop(c);  // 002C37CC pop edi
+    c.ebx = Pop(c);  // 002C37CD pop ebx
+    c.esp = c.ebp;  // 002C37CE mov esp, ebp
+    c.ebp = Pop(c);  // 002C37D0 pop ebp
+    return Ret(c, 0x4);  // 002C37D1 ret 0x04
+loc_002C37D4:
+    LoadSS(c, 1, R32(0x83EBF8u));  // 002C37D4 movss xmm1, dword ptr [0x0083EBF8]
+    if (c.xmm[1].f[0] > F(c.esi + 0x30u)) {  // 002C37E0 jbe 0x002C37F9
+        LoadSS(c, 1, R32(c.esi + 0x30u));  // 002C37E2 movss xmm1, dword ptr [esi+0x30]
+        c.xmm[1].f[0] = c.xmm[1].f[0] * F(0x83EB98u);  // 002C37E7 mulss xmm1, [0x0083EB98]
+        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 002C37EF mulss xmm1, xmm0
+        W32(c.esp + 0x14u, c.xmm[1].u[0]);  // 002C37F3 movss [esp+0x14], xmm1
+    }
+    c.edi = c.esi + 0x1Cu;  // 002C37F9 lea edi, [esi+0x1C]
+    CallAt(c, 0x002B7060, 0x002C3801);  // 002C37FC call 0x002B7060
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esi + 0x2Cu);  // 002C3801 mulss xmm0, [esi+0x2C]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x14u);  // 002C3806 mulss xmm0, [esp+0x14]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x18u);  // 002C380C mulss xmm0, [esp+0x18]
+    c.edi = c.esi + 0xCu;  // 002C3812 lea edi, [esi+0x0C]
+    W32(c.esp + 0x1Cu, c.xmm[0].u[0]);  // 002C3815 movss [esp+0x1C], xmm0
+    CallAt(c, 0x002B7060, 0x002C3820);  // 002C381B call 0x002B7060
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esi + 0x2Cu);  // 002C3820 mulss xmm0, [esi+0x2C]
+    c.xmm[1] = X86Xmm{};  // 002C3825 xorps xmm1, xmm1
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x14u);  // 002C3828 mulss xmm0, [esp+0x14]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x18u);  // 002C382E mulss xmm0, [esp+0x18]
+    W32(c.esp + 0x2Cu, c.xmm[1].u[0]);  // 002C3834 movss [esp+0x2C], xmm1
+    W32(c.esp + 0x28u, c.xmm[1].u[0]);  // 002C383A movss [esp+0x28], xmm1
+    LoadSS(c, 1, R32(c.esp + 0x1Cu));  // 002C3840 movss xmm1, dword ptr [esp+0x1C]
+    W32(c.esp + 0x24u, c.xmm[1].u[0]);  // 002C3846 movss [esp+0x24], xmm1
+    { uint32_t ea = (uint32_t)(c.ebx); c.xmm[1] = kernel::G<X86Xmm>(ea); }  // 002C384C movaps xmm1, [ebx]
+    W32(c.esp + 0x20u, c.xmm[0].u[0]);  // 002C384F movss [esp+0x20], xmm0
+    { uint32_t ea = (uint32_t)(c.esp + 0x20u); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 002C3855 movaps xmm0, [esp+0x20]
+    { X86Xmm v = c.xmm[0]; for (int i = 0; i < 4; i++) { float a = c.xmm[1].f[i], b = v.f[i]; (void)a; c.xmm[1].f[i] = a + b; } }  // 002C385A addps xmm1, xmm0
+    { uint32_t ea = (uint32_t)(c.ebx); kernel::G<X86Xmm>(ea) = c.xmm[1]; }  // 002C385D movaps [ebx], xmm1
+loc_002C3860:
+    c.edi = Pop(c);  // 002C3860 pop edi
+    c.ebx = Pop(c);  // 002C3861 pop ebx
+    c.esp = c.ebp;  // 002C3862 mov esp, ebp
+    c.ebp = Pop(c);  // 002C3864 pop ebp
+    return Ret(c, 0x4);  // 002C3865 ret 0x04
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(002C3710) { decomp::exact::CameraShake_ComputeOffset(ctx); }
 
 // the shakes in ecx, the view matrix on the stack (popped)
 DECOMP_FUNC(002C9270) { decomp::CameraShake_Evaluate(ctx); }
@@ -2013,20 +2042,6 @@ void AnglesToRightNoPitch(uint32_t angles, uint32_t right, uint32_t esp) {
 namespace decomp::exact {
 using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
     regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
-// lahf after ucomiss a, b (or fucomip with st0 a, st(i) b): ah from the compare's flags (zf 0x40, pf 4, cf 1;
-// bit 1 is always set, sf and af clear)
-[[maybe_unused]] static inline uint32_t LahfOf(double a, double b) {
-    const bool un = a != a || b != b;
-    return ((un || a == b) ? 0x40u : 0u) | (un ? 0x4u : 0u) | 0x2u | ((un || a < b) ? 0x1u : 0u);
-}
-// the parity flag: set when the low byte of a result has an even number of bits set
-[[maybe_unused]] static inline bool EvenParity(uint32_t v) {
-    v &= 0xFF;
-    v ^= v >> 4;
-    v ^= v >> 2;
-    v ^= v >> 1;
-    return !(v & 1);
-}
 static void CG_ShellShockScreenParams(X86Context& c) {
     c.eax = R32(c.ecx + 0x68u);  // 00278ED0 mov eax, [ecx+0x68]
     if (c.eax == 0) goto loc_00278F75;  // 00278ED5 jz 0x00278F75

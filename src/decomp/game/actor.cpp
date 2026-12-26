@@ -646,25 +646,6 @@ uint32_t Actor_FindSentientSlot(uint32_t actor, uint32_t sentient) {
     return best;
 }
 
-// runs the actor's (by entity handle) current state's slot 5 callback (0x00830c3c) with 0x0095f704 set to its
-// entity; eax as the game leaves it
-uint32_t Actor_CallStateSlot5(uint32_t handle) {
-    const uint32_t index = handle & 0xFFF;
-    if (int32_t(index) >= 0x540) return index;
-    if ((handle >> 12) != title_global<uint32_t>(0x0097A96C + index * 8)) return index;
-    const uint32_t ent = title_global<uint32_t>(0x0097A968 + index * 8);
-    if (ent == 0) return 0;
-    const uint32_t actor = at<uint32_t>(ent, 0x240);
-    if (actor == 0) return ent;
-    title_global<uint32_t>(0x0095F704) = at<uint32_t>(actor, 0);
-    const uint32_t top = at<uint32_t>(actor, 0x20);
-    const uint32_t row = at<uint32_t>(actor, top * 4 + 8) * 9;
-    const uint32_t eax = CallRegs(title_global<uint32_t>(0x00830C3C + row * 4),
-                                  {{&X86Context::eax, row}, {&X86Context::ecx, actor}, {&X86Context::edx, top}}, {});
-    title_global<uint32_t>(0x0095F704) = 0;
-    return eax;
-}
-
 // a Touch: the actor's path is cleared when the toucher is the entity it is moving to (+0x39c) and that entity has
 // +0x23c; eax as the game leaves it
 uint32_t Actor_DefaultTouch(uint32_t actor, uint32_t other) {
@@ -733,17 +714,6 @@ uint32_t Sentient_SetClaimedNode(uint32_t sentient, uint32_t handle, uint32_t ea
     if (node == 0) return 0;
     return CallRegs(0x002BA360, {{&X86Context::eax, sentient}, {&X86Context::ecx, node}, {&X86Context::ebx, sentient},
                                  {&X86Context::esi, slot}, {&X86Context::edi, edi}}, {});
-}
-
-// the path node is free for the sentient: not claimed by another (+4) within its time (+8), and no other axis
-// sentient (team mask 4) has it as its goal node (+0x50)
-bool PathNode_IsAvailableFor(uint32_t node, uint32_t sentient) {
-    if (at<uint32_t>(node, 4) != sentient && int32_t(title_global<uint32_t>(kLevelTime)) <= at<int32_t>(node, 8))
-        return false;
-    for (uint32_t s = Sentient_FirstOfTeams(4); s != 0; s = Sentient_NextOfTeams(s, 4)) {
-        if (s != sentient && at<uint16_t>(node, 0) == at<uint16_t>(s, 0x50)) return false;
-    }
-    return true;
 }
 
 // the sentient claims its goal node (+0x50) when it differs from the claimed one and is available; eax as the game
@@ -4082,10 +4052,33 @@ DECOMP_FUNC(001FA950) {
     ctx.esp += 8;
 }
 
-DECOMP_FUNC(002F9020) {
-    ctx.eax = decomp::Actor_CallStateSlot5(Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// runs the actor's (by entity handle) current state's slot 5 callback (0x00830c3c) with 0x0095f704 set to its
+// entity; eax as the game leaves it
+static void Actor_CallStateSlot5(X86Context& c) {
+    c.ecx = R32(c.esp + 0x4u);  // 002F9020 mov ecx, [esp+0x04]
+    c.eax = c.ecx;  // 002F9024 mov eax, ecx
+    c.eax = c.eax & 0xFFFu;  // 002F9026 and eax, 0xFFF
+    if (int32_t(c.eax) >= int32_t(0x540u)) goto loc_002F9077;  // 002F9030 jnl 0x002F9077
+    c.edx = R32(c.eax * 8 + 0x97A96Cu);  // 002F9032 mov edx, [eax*8+0x97A96C]
+    c.ecx = c.ecx >> 12u;  // 002F9039 shr ecx, 0x0C
+    if (c.ecx != c.edx) goto loc_002F9077;  // 002F903E jnz 0x002F9077
+    c.eax = R32(c.eax * 8 + 0x97A968u);  // 002F9040 mov eax, [eax*8+0x97A968]
+    if (c.eax == 0) goto loc_002F9077;  // 002F9049 jz 0x002F9077
+    c.ecx = R32(c.eax + 0x240u);  // 002F904B mov ecx, [eax+0x240]
+    if (c.ecx == 0) goto loc_002F9077;  // 002F9053 jz 0x002F9077
+    c.eax = R32(c.ecx);  // 002F9055 mov eax, [ecx]
+    c.edx = R32(c.ecx + 0x20u);  // 002F9057 mov edx, [ecx+0x20]
+    W32(0x95F704u, c.eax);  // 002F905A mov [0x0095F704], eax
+    c.eax = R32(c.ecx + c.edx * 4 + 0x8u);  // 002F905F mov eax, [ecx+edx*4+0x08]
+    c.eax = c.eax + c.eax * 8;  // 002F9063 lea eax, [eax+eax*8]
+    CallAt(c, R32(c.eax * 4 + 0x830C3Cu), 0x002F906D);  // 002F9066 call [eax*4+0x830C3C]
+    W32(0x95F704u, 0x0u);  // 002F906D mov dword ptr [0x0095F704], 0x00
+loc_002F9077:
+    return Ret(c);  // 002F9077 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(002F9020) { decomp::exact::Actor_CallStateSlot5(ctx); }
 
 // the actor in ecx, the toucher in edx
 DECOMP_FUNC(00201280) {
@@ -4123,10 +4116,49 @@ DECOMP_FUNC(002009C0) {
 }
 
 // the node in ebx, the sentient on the stack
-DECOMP_FUNC(002B1240) {
-    ctx.eax = decomp::PathNode_IsAvailableFor(ctx.ebx, Arg(ctx, 0)) ? 1 : 0;
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// the path node is free for the sentient: not claimed by another (+4) within its time (+8), and no other axis
+// sentient (team mask 4) has it as its goal node (+0x50)
+static void PathNode_IsAvailableFor(X86Context& c) {
+    c.eax = R32(c.ebx + 0x4u);  // 002B1240 mov eax, [ebx+0x04]
+    Push(c, c.ebp);  // 002B1243 push ebp
+    c.ebp = R32(c.esp + 0x8u);  // 002B1244 mov ebp, [esp+0x08]
+    if (c.eax != c.ebp) {  // 002B124A jz 0x002B1256
+        c.eax = R32(0x98540Cu);  // 002B124C mov eax, [0x0098540C]
+        if (int32_t(c.eax) <= int32_t(R32(c.ebx + 0x8u))) goto loc_002B1290;  // 002B1254 jle 0x002B1290
+    }
+    Push(c, c.esi);  // 002B1256 push esi
+    Push(c, c.edi);  // 002B1257 push edi
+    c.esi = 0x4u;  // 002B1258 mov esi, 0x04
+    CallAt(c, 0x001FA570, 0x002B1262);  // 002B125D call 0x001FA570
+    if (c.eax == 0) goto loc_002B1281;  // 002B1264 jz 0x002B1281
+loc_002B1266:
+    if (c.eax != c.ebp) {  // 002B1268 jz 0x002B1273
+        SetLow16(c.ecx, uint32_t(R16(c.ebx)));  // 002B126A mov cx, word ptr [ebx]
+        if ((c.ecx & 0xFFFF) == uint32_t(R16(c.eax + 0x50u))) goto loc_002B128A;  // 002B1271 jz 0x002B128A
+    }
+    c.edi = 0x4u;  // 002B1273 mov edi, 0x04
+    CallAt(c, 0x001FA510, 0x002B127D);  // 002B1278 call 0x001FA510
+    if (c.eax != 0) goto loc_002B1266;  // 002B127F jnz 0x002B1266
+loc_002B1281:
+    c.edi = Pop(c);  // 002B1281 pop edi
+    c.esi = Pop(c);  // 002B1282 pop esi
+    c.eax = 0x1u;  // 002B1283 mov eax, 0x01
+    c.ebp = Pop(c);  // 002B1288 pop ebp
+    return Ret(c);  // 002B1289 ret
+loc_002B128A:
+    c.edi = Pop(c);  // 002B128A pop edi
+    c.esi = Pop(c);  // 002B128B pop esi
+    c.eax = 0u;  // 002B128C xor eax, eax
+    c.ebp = Pop(c);  // 002B128E pop ebp
+    return Ret(c);  // 002B128F ret
+loc_002B1290:
+    c.eax = 0u;  // 002B1290 xor eax, eax
+    c.ebp = Pop(c);  // 002B1292 pop ebp
+    return Ret(c);  // 002B1293 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(002B1240) { decomp::exact::PathNode_IsAvailableFor(ctx); }
 
 // the actor in esi, the threat in ecx, the node on the stack (ret 4)
 DECOMP_FUNC(00204610) {

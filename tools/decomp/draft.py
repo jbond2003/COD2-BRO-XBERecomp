@@ -359,7 +359,7 @@ def draft(addr, nm, plain=False):
             return None
         kind, a, b, size, slot, after = flags
         ran = any(o[0] == 'code' for o in out[after:])
-        if not ran or a == 'da':
+        if not ran or a in ('da', 'ua', 'fa'):  # (already in its temporaries: used once before)
             return (kind, a, b, size)
         fl = kind == 'fcmp'
         ta, tb = ('fa', 'fb') if fl else ('ua', 'ub')

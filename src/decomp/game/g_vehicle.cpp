@@ -3739,40 +3739,6 @@ int32_t BoneByHash(uint32_t model, uint32_t name) {
     return index;
 }
 
-// BG_InitDefaultWeapon: weapon def 0 made (BG_AllocWeaponDef 0x002b5df0, index 0 in ebx, the fields at 0x008d2440)
-// with the name 0x00832430 and its hash (made the first time: 0x0098bc4c, bit 1 of 0x0098bc50), the weapon count
-// (0x0095f4d4) cleared, then the name at 0x00835620 passed to 0x00024820 with the callback 0x002bc7d0, as the game
-// calls it: in the game's own frame, a local word made from ecx with its low byte cleared, passed both by address and
-// by value, and the text as {text, length, callback} on the stack
-uint32_t BG_InitDefaultWeapon() {
-    X86Context& c = *t_ctx;
-    const uint32_t entry = c.esp;
-    struct Restore {
-        X86Context& c;
-        uint32_t esp;
-        ~Restore() { c.esp = esp; }
-    } restore{c, entry};
-    const uint32_t local = entry - 4;
-    title_global<uint32_t>(local) = c.ecx;
-    c.esp = entry - 0x10;
-    const uint32_t def = CallReg(&X86Context::ebx, 0, 0x002B5DF0, {0x008D2440, 0x10A});
-    at<uint32_t>(def, 8) = 0x00832430;
-    if (!(title_global<uint8_t>(0x0098BC50) & 1)) {
-        title_global<uint32_t>(0x0098BC50) |= 1;
-        title_global<uint32_t>(0x0098BC4C) = CallReg(&X86Context::edx, 0x00832430, 0x00292FE0, {});
-    }
-    at<uint32_t>(def, 4) = title_global<uint32_t>(0x0098BC4C);
-    title_global<uint32_t>(0x0095F4D4) = 0;
-    title_global<uint8_t>(local) = 0;
-    constexpr uint32_t kText = 0x00835620;
-    const uint32_t length = uint32_t(std::strlen(static_cast<const char*>(kernel::HostPtr(kText))));
-    const uint32_t level = title_global<uint32_t>(0x0095F638);
-    return CallRegs(0x00024820,
-                    {{&X86Context::eax, title_global<uint32_t>(0x0095F5D4)}, {&X86Context::ecx, level},
-                     {&X86Context::edx, at<uint32_t>(level, 0x34)}, {&X86Context::ebx, 0}, {&X86Context::esi, 0x002BC7D0},
-                     {&X86Context::edi, kText + 1}},
-                    {title_global<uint32_t>(0x0095F5D4), local, kText, length, 0x002BC7D0, title_global<uint32_t>(local)});
-}
 }  // namespace
 
 // the answer in eax
@@ -4802,10 +4768,70 @@ loc_0024DF4D:
 }
 }  // namespace decomp::exact
 DECOMP_FUNC(0024DC70) { decomp::exact::Vehicle_CacheTags(ctx); }
-DECOMP_HOOKED_FUNC(002C2AA0) {
-    ctx.eax = decomp::BG_InitDefaultWeapon();
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// BG_InitDefaultWeapon: weapon def 0 made (BG_AllocWeaponDef 0x002b5df0, index 0 in ebx, the fields at 0x008d2440)
+// with the name 0x00832430 and its hash (made the first time: 0x0098bc4c, bit 1 of 0x0098bc50), the weapon count
+// (0x0095f4d4) cleared, then the name at 0x00835620 passed to 0x00024820 with the callback 0x002bc7d0, as the game
+// calls it: in the game's own frame, a local word made from ecx with its low byte cleared, passed both by address and
+// by value, and the text as {text, length, callback} on the stack
+static void BG_InitDefaultWeapon(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ecx);  // 002C2AA0 push ecx
+    Push(c, c.ebx);  // 002C2AA1 push ebx
+    Push(c, c.esi);  // 002C2AA2 push esi
+    Push(c, c.edi);  // 002C2AA3 push edi
+    Push(c, 0x10Au);  // 002C2AA4 push 0x10A
+    Push(c, 0x8D2440u);  // 002C2AA9 push 0x8D2440
+    c.ebx = 0u;  // 002C2AAE xor ebx, ebx
+    CallAt(c, 0x002B5DF0, 0x002C2AB5);  // 002C2AB0 call 0x002B5DF0
+    SetLow8(c.ecx, uint32_t(R8(0x98BC50u)));  // 002C2AB5 mov cl, byte ptr [0x0098BC50]
+    c.esi = c.eax;  // 002C2ABB mov esi, eax
+    c.eax = 0x1u;  // 002C2ABD mov eax, 0x01
+    c.esp = c.esp + 0x8u;  // 002C2AC2 add esp, 0x08
+    ua = (c.eax & 0xFF); ub = (c.ecx & 0xFF);
+    c.edx = 0x832430u;  // 002C2AC7 mov edx, 0x832430
+    W32(c.esi + 0x8u, c.edx);  // 002C2ACC mov [esi+0x08], edx
+    if ((ua & ub) == 0) {  // 002C2ACF jnz 0x002C2AE1
+        W32(0x98BC50u, R32(0x98BC50u) | c.eax);  // 002C2AD1 or [0x0098BC50], eax
+        CallAt(c, 0x00292FE0, 0x002C2ADC);  // 002C2AD7 call 0x00292FE0
+        W32(0x98BC4Cu, c.eax);  // 002C2ADC mov [0x0098BC4C], eax
+    }
+    c.eax = R32(0x98BC4Cu);  // 002C2AE1 mov eax, [0x0098BC4C]
+    W32(c.esi + 0x4u, c.eax);  // 002C2AE6 mov [esi+0x04], eax
+    c.edx = 0x835620u;  // 002C2AE9 mov edx, 0x835620
+    c.ebx = 0u;  // 002C2AEE xor ebx, ebx
+    c.eax = c.edx;  // 002C2AF0 mov eax, edx
+    W32(0x95F4D4u, c.ebx);  // 002C2AF2 mov [0x0095F4D4], ebx
+    W8(c.esp + 0xCu, uint8_t((c.ebx & 0xFF)));  // 002C2AF8 mov byte ptr [esp+0x0C], bl
+    c.esi = 0x2BC7D0u;  // 002C2AFC mov esi, 0x2BC7D0
+    c.edi = c.eax + 0x1u;  // 002C2B01 lea edi, [eax+0x01]
+loc_002C2B04:
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 002C2B04 mov cl, byte ptr [eax]
+    c.eax = c.eax + 1u;  // 002C2B06 inc eax
+    if ((c.ecx & 0xFF) != (c.ebx & 0xFF)) goto loc_002C2B04;  // 002C2B09 jnz 0x002C2B04
+    c.ecx = R32(c.esp + 0xCu);  // 002C2B0B mov ecx, [esp+0x0C]
+    Push(c, c.ecx);  // 002C2B0F push ecx
+    c.esp = c.esp - 0xCu;  // 002C2B10 sub esp, 0x0C
+    c.ecx = c.esp;  // 002C2B13 mov ecx, esp
+    W32(c.ecx, c.edx);  // 002C2B15 mov [ecx], edx
+    c.eax = c.eax - c.edi;  // 002C2B17 sub eax, edi
+    W32(c.ecx + 0x4u, c.eax);  // 002C2B19 mov [ecx+0x04], eax
+    c.eax = R32(0x95F5D4u);  // 002C2B1C mov eax, [0x0095F5D4]
+    c.edx = c.esp + 0x1Cu;  // 002C2B21 lea edx, [esp+0x1C]
+    W32(c.ecx + 0x8u, c.esi);  // 002C2B25 mov [ecx+0x08], esi
+    c.ecx = R32(0x95F638u);  // 002C2B28 mov ecx, [0x0095F638]
+    Push(c, c.edx);  // 002C2B2E push edx
+    c.edx = R32(c.ecx + 0x34u);  // 002C2B2F mov edx, [ecx+0x34]
+    Push(c, c.eax);  // 002C2B32 push eax
+    CallAt(c, 0x00024820, 0x002C2B38);  // 002C2B33 call 0x00024820
+    c.edi = Pop(c);  // 002C2B38 pop edi
+    c.esi = Pop(c);  // 002C2B39 pop esi
+    c.ebx = Pop(c);  // 002C2B3A pop ebx
+    c.ecx = Pop(c);  // 002C2B3B pop ecx
+    return Ret(c);  // 002C2B3C ret
 }
+}  // namespace decomp::exact
+DECOMP_HOOKED_FUNC(002C2AA0) { decomp::exact::BG_InitDefaultWeapon(ctx); }
 
 // ---- from g_vehicle_input.cpp ----
 // The server game's vehicles, the driver's stick: Vehicle_PlayerInputToMove, a player's movement command turned into
