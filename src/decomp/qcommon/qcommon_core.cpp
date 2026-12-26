@@ -3368,16 +3368,6 @@ void CountAlloc(uint32_t heap, uint32_t block) {
     if (at<uint32_t>(heap, 0x48C) < used) at<uint32_t>(heap, 0x48C) = used;
 }
 
-// a handle pool: items +0 (each stride +0x1c bytes, handle at item +8), free list's head +4, used list's head +0x10,
-// count +0x20 and index mask +0x24; a list node is next +0, previous +4
-uint32_t PoolItem(uint32_t pool, int32_t handle) {
-    if (handle < 0) return 0;
-    const uint32_t index = at<uint32_t>(pool, 0x24) & uint32_t(handle);
-    if (index >= at<uint32_t>(pool, 0x20)) return 0;
-    const uint32_t item = at<uint32_t>(pool, 0x1C) * index + at<uint32_t>(pool, 0);
-    return at<uint32_t>(item, 8) == uint32_t(handle) ? item : 0;
-}
-
 // node taken out of its list and put last in the list whose head is at head
 void MoveToTail(uint32_t node, uint32_t head) {
     const uint32_t next = at<uint32_t>(node, 0);
@@ -3536,14 +3526,6 @@ uint32_t HandlePool_Alloc(uint32_t pool) {
     return at<uint32_t>(item, 8);
 }
 
-// HandlePool_Free: a live handle's item marked free (top bit of its handle) and moved to the end of the free list
-void HandlePool_Free(uint32_t pool, int32_t handle) {
-    const uint32_t item = PoolItem(pool, handle);
-    if (item == 0) return;
-    at<uint32_t>(item, 8) |= 0x80000000u;
-    MoveToTail(item, pool + 4);
-}
-
 // an open file's handle as its record says to use it: its alias (+8) when its +0x20 is 1, else the handle itself; -1
 // when it is not open. ecx the records when it is
 uint32_t FileAlias(int32_t handle) {
@@ -3564,21 +3546,6 @@ uint32_t File_GetRecord(int32_t handle) {
     if (found == 0xFFFFFFFFu) return 0;
     c.edx = found * 9;
     return title_global<uint32_t>(kFileRecords) + c.edx * 4;
-}
-
-// File_GetDriverData: an open file's driver data (0x00920824 + 0x00920828 * its index, through its alias like
-// File_GetRecord), 0 when it is not open. ecx the index found, edx as the game leaves it
-uint32_t File_GetDriverData(int32_t handle) {
-    X86Context& c = *t_ctx;
-    c.ecx = CallScratch(kHandlePoolResolve, {}, {kFilePool, FileAlias(handle)});
-    if (c.ecx == 0xFFFFFFFFu) return 0;
-    return title_global<uint32_t>(0x00920828) * c.ecx + title_global<uint32_t>(0x00920824);
-}
-
-// File_GetDeviceBit: an open file's device bit (its record's +4), -1 when it is not open
-uint32_t File_GetDeviceBit(int32_t handle) {
-    const uint32_t record = File_GetRecord(handle);
-    return record != 0 ? at<uint32_t>(record, 4) : 0xFFFFFFFFu;
 }
 
 // File_RequestStateToStatus: a request's state 0..7 as a status, through the game's jump table ({4, 4, 0, 1, 1, 2, 3,
@@ -3607,18 +3574,6 @@ uint32_t File_GetSize(int32_t handle) {
     return record != 0 ? at<uint32_t>(record, 0) : 0xFFFFFFFFu;
 }
 
-// File_GetRequestStatus: a request's status from its state (+0x2c), -1 when the handle is not live. edx as the game
-// leaves it
-uint32_t File_GetRequestStatus(int32_t handle) {
-    X86Context& c = *t_ctx;
-    const uint32_t index = CallScratch(kHandlePoolResolve, {}, {kRequestPool, uint32_t(handle)});
-    if (index == 0xFFFFFFFFu) return 0xFFFFFFFFu;
-    c.edx = title_global<uint32_t>(kRequestRecords);
-    const uint32_t record = index * 0x44 + c.edx;
-    if (record == 0) return 0xFFFFFFFFu;
-    return File_RequestStateToStatus(at<uint32_t>(record, 0x2C));
-}
-
 // File_FindDeviceForBit: the first of the devices (count 0x008bfe7c, their addresses at 0x008bfe80) whose mask (the
 // word at their +8's address) has bit set, -1 when none has. edx the bit's mask and ecx the devices when there are any
 uint32_t File_FindDeviceForBit(X86Context& c, uint32_t bit) {
@@ -3630,25 +3585,6 @@ uint32_t File_FindDeviceForBit(X86Context& c, uint32_t bit) {
         if (at<uint32_t>(at<uint32_t>(at<uint32_t>(c.ecx, uint32_t(i) * 4), 8), 0) & c.edx) return uint32_t(i);
     }
     return 0xFFFFFFFFu;
-}
-
-// File_GetDeviceInfoForBit: out = the device info words (its +0x14: +8, +0, +4) of the device for bit, returning out;
-// 0 when there is none. ecx and edx as the game leaves them
-uint32_t File_GetDeviceInfoForBit(X86Context& c, uint32_t bit, uint32_t out) {
-    c.ecx = bit;
-    const uint32_t index = File_FindDeviceForBit(c, bit);
-    if (index == 0xFFFFFFFFu) return 0;
-    c.ecx = at<uint32_t>(title_global<uint32_t>(0x008BFE80), index * 4);
-    if (c.ecx == 0) return 0;
-    const uint32_t info = at<uint32_t>(c.ecx, 0x14);
-    c.edx = at<uint32_t>(info, 8);
-    at<uint32_t>(out, 0) = c.edx;
-    c.edx = at<uint32_t>(info, 0);
-    at<uint32_t>(out, 4) = c.edx;
-    c.ecx = info;
-    c.edx = at<uint32_t>(info, 4);
-    at<uint32_t>(out, 8) = c.edx;
-    return out;
 }
 
 // Str_AppendBounded: src (nothing for none) appended to buf at the length *len, one character at a time while the
@@ -4416,10 +4352,43 @@ DECOMP_FUNC(000CB510) {
 }
 
 // the pool and the handle on the stack
-DECOMP_FUNC(000CB580) {
-    decomp::HandlePool_Free(decomp::Arg(ctx, 0), int32_t(decomp::Arg(ctx, 1)));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// HandlePool_Free: a live handle's item marked free (top bit of its handle) and moved to the end of the free list
+static void HandlePool_Free(X86Context& c) {
+    Push(c, c.esi);  // 000CB580 push esi
+    c.esi = R32(c.esp + 0xCu);  // 000CB581 mov esi, [esp+0x0C]
+    if (int32_t(c.esi) < 0) goto loc_000CB5D3;  // 000CB587 js 0x000CB5D3
+    c.ecx = R32(c.esp + 0x8u);  // 000CB589 mov ecx, [esp+0x08]
+    c.edx = R32(c.ecx + 0x24u);  // 000CB58D mov edx, [ecx+0x24]
+    c.eax = R32(c.ecx + 0x20u);  // 000CB590 mov eax, [ecx+0x20]
+    c.edx = c.edx & c.esi;  // 000CB593 and edx, esi
+    if (c.edx >= c.eax) goto loc_000CB5D3;  // 000CB597 jnb 0x000CB5D3
+    c.eax = R32(c.ecx + 0x1Cu);  // 000CB599 mov eax, [ecx+0x1C]
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(c.edx));  // 000CB59C imul eax, edx
+    c.eax = c.eax + R32(c.ecx);  // 000CB59F add eax, [ecx]
+    c.edx = R32(c.eax + 0x8u);  // 000CB5A1 mov edx, [eax+0x08]
+    if (c.esi != c.edx) goto loc_000CB5D3;  // 000CB5A6 jnz 0x000CB5D3
+    c.esi = R32(c.eax);  // 000CB5A8 mov esi, [eax]
+    c.edx = c.edx | 0x80000000u;  // 000CB5AA or edx, 0x80000000
+    W32(c.eax + 0x8u, c.edx);  // 000CB5B0 mov [eax+0x08], edx
+    c.edx = R32(c.eax + 0x4u);  // 000CB5B3 mov edx, [eax+0x04]
+    W32(c.edx, c.esi);  // 000CB5B6 mov [edx], esi
+    c.edx = R32(c.eax);  // 000CB5B8 mov edx, [eax]
+    c.esi = R32(c.eax + 0x4u);  // 000CB5BA mov esi, [eax+0x04]
+    W32(c.edx + 0x4u, c.esi);  // 000CB5BD mov [edx+0x04], esi
+    c.ecx = c.ecx + 0x4u;  // 000CB5C0 add ecx, 0x04
+    W32(c.eax, c.ecx);  // 000CB5C3 mov [eax], ecx
+    c.edx = R32(c.ecx + 0x4u);  // 000CB5C5 mov edx, [ecx+0x04]
+    W32(c.eax + 0x4u, c.edx);  // 000CB5C8 mov [eax+0x04], edx
+    c.edx = R32(c.ecx + 0x4u);  // 000CB5CB mov edx, [ecx+0x04]
+    W32(c.edx, c.eax);  // 000CB5CE mov [edx], eax
+    W32(c.ecx + 0x4u, c.eax);  // 000CB5D0 mov [ecx+0x04], eax
+loc_000CB5D3:
+    c.esi = Pop(c);  // 000CB5D3 pop esi
+    return Ret(c);  // 000CB5D4 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000CB580) { decomp::exact::HandlePool_Free(ctx); }
 
 // File_GetRecord: the handle in esi
 namespace decomp::exact {
@@ -4459,10 +4428,24 @@ loc_000C9355:
 DECOMP_FUNC(000C9320) { decomp::exact::File_GetRecord(ctx); }
 
 // the handle on the stack
-DECOMP_FUNC(000C9390) {
-    ctx.eax = decomp::File_GetDeviceBit(int32_t(decomp::Arg(ctx, 0)));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// File_GetDeviceBit: an open file's device bit (its record's +4), -1 when it is not open
+static void File_GetDeviceBit(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.esi);  // 000C9390 push esi
+    c.esi = R32(c.esp + 0x8u);  // 000C9391 mov esi, [esp+0x08]
+    CallAt(c, 0x000C9320, 0x000C939A);  // 000C9395 call 0x000C9320
+    ua = c.eax;
+    c.esi = Pop(c);  // 000C939C pop esi
+    if (ua != 0) {  // 000C939D jz 0x000C93A3
+        c.eax = R32(c.eax + 0x4u);  // 000C939F mov eax, [eax+0x04]
+        return Ret(c);  // 000C93A2 ret
+    }
+    c.eax = c.eax | 0xFFFFFFFFu;  // 000C93A3 or eax, 0xFFFFFFFF
+    return Ret(c);  // 000C93A6 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000C9390) { decomp::exact::File_GetDeviceBit(ctx); }
 
 // the state in eax (ecx and edx kept)
 DECOMP_FUNC(000C9490) {
@@ -4471,22 +4454,90 @@ DECOMP_FUNC(000C9490) {
 }
 
 // the handle on the stack
-DECOMP_FUNC(000C9D10) {
-    ctx.eax = decomp::File_GetSize(int32_t(decomp::Arg(ctx, 0)));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void File_GetSize(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 000C9D10 mov eax, [esp+0x04]
+    Push(c, c.eax);  // 000C9D14 push eax
+    Push(c, 0x9207E8u);  // 000C9D15 push 0x9207E8
+    CallAt(c, 0x000CB440, 0x000C9D1F);  // 000C9D1A call 0x000CB440
+    c.esp = c.esp + 0x8u;  // 000C9D1F add esp, 0x08
+    if (c.eax == 0xFFFFFFFFu) goto loc_000C9D3A;  // 000C9D25 jz 0x000C9D3A
+    c.edx = R32(0x920820u);  // 000C9D27 mov edx, [0x00920820]
+    c.ecx = c.eax + c.eax * 8;  // 000C9D2D lea ecx, [eax+eax*8]
+    c.eax = c.edx + c.ecx * 4;  // 000C9D30 lea eax, [edx+ecx*4]
+    if (c.eax == 0) goto loc_000C9D3A;  // 000C9D35 jz 0x000C9D3A
+    c.eax = R32(c.eax);  // 000C9D37 mov eax, [eax]
+    return Ret(c);  // 000C9D39 ret
+loc_000C9D3A:
+    c.eax = c.eax | 0xFFFFFFFFu;  // 000C9D3A or eax, 0xFFFFFFFF
+    return Ret(c);  // 000C9D3D ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000C9D10) { decomp::exact::File_GetSize(ctx); }
 
 // the handle on the stack
-DECOMP_FUNC(000C9DB0) {
-    ctx.eax = decomp::File_GetRequestStatus(int32_t(decomp::Arg(ctx, 0)));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// File_GetRequestStatus: a request's status from its state (+0x2c), -1 when the handle is not live. edx as the game
+// leaves it
+static void File_GetRequestStatus(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 000C9DB0 mov eax, [esp+0x04]
+    Push(c, c.eax);  // 000C9DB4 push eax
+    Push(c, 0x920798u);  // 000C9DB5 push 0x920798
+    CallAt(c, 0x000CB440, 0x000C9DBF);  // 000C9DBA call 0x000CB440
+    c.esp = c.esp + 0x8u;  // 000C9DBF add esp, 0x08
+    if (c.eax == 0xFFFFFFFFu) goto loc_000C9DDE;  // 000C9DC5 jz 0x000C9DDE
+    c.edx = R32(0x920810u);  // 000C9DC7 mov edx, [0x00920810]
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x44u));  // 000C9DCD imul eax, eax, 0x44
+    c.eax = c.eax + c.edx;  // 000C9DD0 add eax, edx
+    if (c.eax == 0) goto loc_000C9DDE;  // 000C9DD4 jz 0x000C9DDE
+    c.eax = R32(c.eax + 0x2Cu);  // 000C9DD6 mov eax, [eax+0x2C]
+    return Jump(c, 0x000C9490);  // 000C9DD9 jmp 0x000C9490
+loc_000C9DDE:
+    c.eax = c.eax | 0xFFFFFFFFu;  // 000C9DDE or eax, 0xFFFFFFFF
+    return Ret(c);  // 000C9DE1 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000C9DB0) { decomp::exact::File_GetRequestStatus(ctx); }
 
 // File_GetDriverData: the handle in esi
-DECOMP_FUNC(000C93D0) {
-    ctx.eax = decomp::File_GetDriverData(int32_t(ctx.esi));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// File_GetDriverData: an open file's driver data (0x00920824 + 0x00920828 * its index, through its alias like
+// File_GetRecord), 0 when it is not open. ecx the index found, edx as the game leaves it
+static void File_GetDriverData(X86Context& c) {
+    Push(c, c.esi);  // 000C93D0 push esi
+    Push(c, 0x9207E8u);  // 000C93D1 push 0x9207E8
+    CallAt(c, 0x000CB440, 0x000C93DB);  // 000C93D6 call 0x000CB440
+    c.esp = c.esp + 0x8u;  // 000C93DB add esp, 0x08
+    if (c.eax == 0xFFFFFFFFu) goto loc_000C9402;  // 000C93E1 jz 0x000C9402
+    c.ecx = R32(0x920820u);  // 000C93E3 mov ecx, [0x00920820]
+    c.eax = c.eax + c.eax * 8;  // 000C93E9 lea eax, [eax+eax*8]
+    c.eax = c.ecx + c.eax * 4;  // 000C93EC lea eax, [ecx+eax*4]
+    if (c.eax == 0) goto loc_000C9402;  // 000C93F1 jz 0x000C9402
+    if (R32(c.eax + 0x20u) == 0x1u) {  // 000C93F7 jnz 0x000C93FE
+        c.eax = R32(c.eax + 0x8u);  // 000C93F9 mov eax, [eax+0x08]
+        goto loc_000C9405;  // 000C93FC jmp 0x000C9405
+    }
+    c.eax = c.esi;  // 000C93FE mov eax, esi
+    goto loc_000C9405;  // 000C9400 jmp 0x000C9405
+loc_000C9402:
+    c.eax = c.eax | 0xFFFFFFFFu;  // 000C9402 or eax, 0xFFFFFFFF
+loc_000C9405:
+    Push(c, c.eax);  // 000C9405 push eax
+    Push(c, 0x9207E8u);  // 000C9406 push 0x9207E8
+    CallAt(c, 0x000CB440, 0x000C9410);  // 000C940B call 0x000CB440
+    c.ecx = c.eax;  // 000C9410 mov ecx, eax
+    c.esp = c.esp + 0x8u;  // 000C9412 add esp, 0x08
+    if (c.ecx != 0xFFFFFFFFu) {  // 000C9418 jz 0x000C9429
+        c.eax = R32(0x920828u);  // 000C941A mov eax, [0x00920828]
+        c.eax = uint32_t(uint32_t(c.eax) * uint32_t(c.ecx));  // 000C941F imul eax, ecx
+        c.eax = c.eax + R32(0x920824u);  // 000C9422 add eax, [0x00920824]
+        return Ret(c);  // 000C9428 ret
+    }
+    c.eax = 0u;  // 000C9429 xor eax, eax
+    return Ret(c);  // 000C942B ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000C93D0) { decomp::exact::File_GetDriverData(ctx); }
 
 // the buffer, the length's address, the most and the string on the stack
 DECOMP_FUNC(00044330) {
@@ -4539,10 +4590,34 @@ DECOMP_FUNC(000C9250) {
 }
 
 // the bit and out on the stack
-DECOMP_FUNC(000C9940) {
-    ctx.eax = decomp::File_GetDeviceInfoForBit(ctx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// File_GetDeviceInfoForBit: out = the device info words (its +0x14: +8, +0, +4) of the device for bit, returning out;
+// 0 when there is none. ecx and edx as the game leaves them
+static void File_GetDeviceInfoForBit(X86Context& c) {
+    c.ecx = R32(c.esp + 0x4u);  // 000C9940 mov ecx, [esp+0x04]
+    CallAt(c, 0x000C9250, 0x000C9949);  // 000C9944 call 0x000C9250
+    if (c.eax != 0xFFFFFFFFu) {  // 000C994C jz 0x000C995B
+        c.ecx = R32(0x8BFE80u);  // 000C994E mov ecx, [0x008BFE80]
+        c.ecx = R32(c.ecx + c.eax * 4);  // 000C9954 mov ecx, [ecx+eax*4]
+        if (c.ecx != 0) goto loc_000C995E;  // 000C9959 jnz 0x000C995E
+    }
+    c.eax = 0u;  // 000C995B xor eax, eax
+    return Ret(c);  // 000C995D ret
+loc_000C995E:
+    c.edx = R32(c.ecx + 0x14u);  // 000C995E mov edx, [ecx+0x14]
+    c.edx = R32(c.edx + 0x8u);  // 000C9961 mov edx, [edx+0x08]
+    c.eax = R32(c.esp + 0x8u);  // 000C9964 mov eax, [esp+0x08]
+    W32(c.eax, c.edx);  // 000C9968 mov [eax], edx
+    c.edx = R32(c.ecx + 0x14u);  // 000C996A mov edx, [ecx+0x14]
+    c.edx = R32(c.edx);  // 000C996D mov edx, [edx]
+    W32(c.eax + 0x4u, c.edx);  // 000C996F mov [eax+0x04], edx
+    c.ecx = R32(c.ecx + 0x14u);  // 000C9972 mov ecx, [ecx+0x14]
+    c.edx = R32(c.ecx + 0x4u);  // 000C9975 mov edx, [ecx+0x04]
+    W32(c.eax + 0x8u, c.edx);  // 000C9978 mov [eax+0x08], edx
+    return Ret(c);  // 000C997B ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000C9940) { decomp::exact::File_GetDeviceInfoForBit(ctx); }
 
 // IntHashMap_Find: the map in esi, the key's address in ecx, out in eax
 DECOMP_FUNC(00014E40) {
@@ -5285,15 +5360,6 @@ void Save_SetDriveNames(X86Context& c, uint32_t names) {
     c.eax = uint32_t(Save_LastPort());
 }
 
-// the save system set up: the value kept, the default drive names, no port (8) and no result; returns the result (0)
-uint32_t Save_Init(X86Context& c, uint32_t value) {
-    title_global<uint32_t>(kInitValue) = value;
-    Save_SetDriveNames(c, kDefaultDriveNames);
-    Save_SetPort(8);
-    Save_SetLastResult(0);
-    return Save_GetLastResult();
-}
-
 // a device error as the game's own code: none 0, 0x70 (disk full) -3, 0x55 -17, 0x48f -10, anything else -1
 int32_t Save_TranslateError(int32_t error) {
     switch (error) {
@@ -5500,10 +5566,22 @@ DECOMP_FUNC(000D13D0) {
 }
 
 // Save_Init: the value on the stack
-DECOMP_FUNC(000D1410) {
-    ctx.eax = decomp::Save_Init(ctx, Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// the save system set up: the value kept, the default drive names, no port (8) and no result; returns the result (0)
+static void Save_Init(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 000D1410 mov eax, [esp+0x04]
+    Push(c, 0x7CFA40u);  // 000D1414 push 0x7CFA40
+    W32(0x920AFCu, c.eax);  // 000D1419 mov [0x00920AFC], eax
+    CallAt(c, 0x000D0E60, 0x000D1423);  // 000D141E call 0x000D0E60
+    Push(c, 0x8u);  // 000D1423 push 0x08
+    CallAt(c, 0x000D0C90, 0x000D142A);  // 000D1425 call 0x000D0C90
+    Push(c, 0x0u);  // 000D142A push 0x00
+    CallAt(c, 0x000D0C50, 0x000D1431);  // 000D142C call 0x000D0C50
+    c.esp = c.esp + 0xCu;  // 000D1431 add esp, 0x0C
+    return Jump(c, 0x000D0C40);  // 000D1434 jmp 0x000D0C40
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000D1410) { decomp::exact::Save_Init(ctx); }
 
 // BytesToBlocks: the size's low and high words on the stack
 DECOMP_FUNC(000D1610) {

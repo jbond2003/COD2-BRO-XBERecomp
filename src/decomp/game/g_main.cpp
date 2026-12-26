@@ -6541,41 +6541,6 @@ uint32_t R32_g_misc_lists(uint32_t a) { return kernel::R32(a); }
 void W32_g_misc_lists(uint32_t a, uint32_t v) { kernel::W32(a, v); }
 }  // namespace
 
-// Entity_ReleasePhysics (eax the entity): a body in the physics world (+0x244) is let go by 0x22fb30 (esi its +0x238)
-// when it has one; otherwise a vehicle (+0x248) whose type is 1 has its body (+0x300) let go by 0x225520 (esi the
-// body) and cleared; anything else goes through 0x225ae0
-void Entity_ReleasePhysics(X86Context& c) {
-    const uint32_t esp0 = c.esp, esi0 = c.esi, edi0 = c.edi;
-    c.esp = esp0 - 8;
-    c.edi = c.eax;
-    c.eax = R32_g_misc_lists(c.edi + 0x244);
-    if (c.eax != 0) {
-        c.esi = R32_g_misc_lists(c.edi + 0x238);
-        if (c.esi != 0) Raw(0x0022FB30, {});
-    } else {
-        c.eax = R32_g_misc_lists(c.edi + 0x248);
-        bool other = c.eax == 0;
-        if (!other) {
-            c.ecx = uint32_t(int32_t(kernel::G<int16_t>(c.eax + 0x178)));
-            c.edx = R32_g_misc_lists(c.ecx * 4 + 0x00950A28);
-            other = kernel::G<uint16_t>(c.edx + 0x20) != 1;
-        }
-        if (other) {
-            Raw(0x00225AE0, {});
-        } else {
-            c.eax = R32_g_misc_lists(c.eax + 0x300);
-            if (c.eax != 0) {
-                c.esi = c.eax;
-                Raw(0x00225520, {});
-                c.eax = R32_g_misc_lists(c.edi + 0x248);
-                W32_g_misc_lists(c.eax + 0x300, 0);
-            }
-        }
-    }
-    c.esi = esi0, c.edi = edi0;
-    c.esp = esp0 + 4;
-}
-
 // EntityList_Remove (value): the value taken out of the list at 0x987a78 (its count at 0x987a80; the last value moved
 // into its place) with 0x97a648 counted down when it is not 0 (the list's count itself left as it is); a value not in
 // the list goes through 0x280f0 (esi the list, its address on the stack)
@@ -6678,7 +6643,48 @@ void RegisteredObject_Construct(X86Context& c) {
 }
 }  // namespace
 // eax the entity
-DECOMP_FUNC(00231670) { decomp::Entity_ReleasePhysics(ctx); }
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// Entity_ReleasePhysics (eax the entity): a body in the physics world (+0x244) is let go by 0x22fb30 (esi its +0x238)
+// when it has one; otherwise a vehicle (+0x248) whose type is 1 has its body (+0x300) let go by 0x225520 (esi the
+// body) and cleared; anything else goes through 0x225ae0
+static void Entity_ReleasePhysics(X86Context& c) {
+    Push(c, c.esi);  // 00231670 push esi
+    Push(c, c.edi);  // 00231671 push edi
+    c.edi = c.eax;  // 00231672 mov edi, eax
+    c.eax = R32(c.edi + 0x244u);  // 00231674 mov eax, [edi+0x244]
+    if (c.eax != 0) {  // 0023167C jz 0x00231690
+        c.esi = R32(c.edi + 0x238u);  // 0023167E mov esi, [edi+0x238]
+        if (c.esi == 0) goto loc_002316D8;  // 00231686 jz 0x002316D8
+        CallAt(c, 0x0022FB30, 0x0023168D);  // 00231688 call 0x0022FB30
+        c.edi = Pop(c);  // 0023168D pop edi
+        c.esi = Pop(c);  // 0023168E pop esi
+        return Ret(c);  // 0023168F ret
+    }
+    c.eax = R32(c.edi + 0x248u);  // 00231690 mov eax, [edi+0x248]
+    if (c.eax == 0) goto loc_002316D3;  // 00231698 jz 0x002316D3
+    c.ecx = uint32_t(int32_t(int16_t(uint32_t(R16(c.eax + 0x178u)))));  // 0023169A movsx ecx, word ptr [eax+0x178]
+    c.edx = R32(c.ecx * 4 + 0x950A28u);  // 002316A1 mov edx, [ecx*4+0x950A28]
+    if (uint32_t(R16(c.edx + 0x20u)) != 0x1u) goto loc_002316D3;  // 002316AD jnz 0x002316D3
+    c.eax = R32(c.eax + 0x300u);  // 002316AF mov eax, [eax+0x300]
+    if (c.eax == 0) goto loc_002316D8;  // 002316B7 jz 0x002316D8
+    c.esi = c.eax;  // 002316B9 mov esi, eax
+    CallAt(c, 0x00225520, 0x002316C0);  // 002316BB call 0x00225520
+    c.eax = R32(c.edi + 0x248u);  // 002316C0 mov eax, [edi+0x248]
+    c.edi = Pop(c);  // 002316C6 pop edi
+    W32(c.eax + 0x300u, 0x0u);  // 002316C7 mov dword ptr [eax+0x300], 0x00
+    c.esi = Pop(c);  // 002316D1 pop esi
+    return Ret(c);  // 002316D2 ret
+loc_002316D3:
+    CallAt(c, 0x00225AE0, 0x002316D8);  // 002316D3 call 0x00225AE0
+loc_002316D8:
+    c.edi = Pop(c);  // 002316D8 pop edi
+    c.esi = Pop(c);  // 002316D9 pop esi
+    return Ret(c);  // 002316DA ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00231670) { decomp::exact::Entity_ReleasePhysics(ctx); }
 // the value on the stack (cdecl)
 DECOMP_FUNC(0024CAB0) { decomp::EntityList_Remove(ctx); }
 DECOMP_FUNC(0024FE60) { decomp::G_ResizeCorpseQueue(ctx); }

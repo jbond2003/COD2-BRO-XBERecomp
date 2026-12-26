@@ -230,20 +230,6 @@ uint32_t Actor_EventNoticeSentient(uint32_t actor, uint32_t sentient) {
     return CallRegs(0x00200050, {{&X86Context::ecx, sentient}, {&X86Context::esi, actor}}, {});
 }
 
-// the animscripted state's Finish: unless the next state is 10, frees the script's memory (+0x3d4 of the actor's
-// first word, Z_Free); eax as the game leaves it
-uint32_t Actor_AnimScripted_Finish(uint32_t actor, uint32_t next, uint32_t eax) {
-    X86Context& ctx = *t_ctx;
-    Pushed esi(ctx.esi);
-    const uint32_t owner = at<uint32_t>(actor, 0);
-    if (next == 10) return eax;
-    eax = at<uint32_t>(owner, 0x3D4);
-    if (eax == 0) return eax;
-    eax = Call(0x000428D0, {eax});
-    at<uint32_t>(owner, 0x3D4) = 0;
-    return eax;
-}
-
 // clears the actor's path; 0
 uint32_t Actor_ClearPath(uint32_t actor) {
     X86Context& ctx = *t_ctx;
@@ -483,25 +469,6 @@ void Path_Copy(uint32_t src, uint32_t dst) {
     const uint32_t size = uint32_t(int32_t(at<int16_t>(src, 0x382))) * 0x1C;
     for (uint32_t i = 0; i < size; i++) at<uint8_t>(dst, i) = at<uint8_t>(src, i);
     for (uint32_t i = 0; i < 0x5C; i += 4) at<uint32_t>(dst, 0x380 + i) = at<uint32_t>(src, 0x380 + i);
-}
-
-// sets the top state slot (+0x20 index of the slots at +8) and runs its Start (the state table 0x00830c28, 0x24
-// bytes a state, ecx the actor), again with the state it returns, at most 13 times; +0x24 = level time when the top
-// is slot 0
-uint32_t Actor_StartState(uint32_t actor, uint32_t state) {
-    X86Context& ctx = *t_ctx;
-    if (at<uint32_t>(actor, 0x20) == 0) at<uint32_t>(actor, 0x24) = title_global<uint32_t>(kLevelTime);
-    Pushed edi(ctx.edi);
-    for (uint32_t i = 1; i <= 13; i++) {
-        const uint32_t slot = actor + at<uint32_t>(actor, 0x20) * 4 + 8;
-        const uint32_t old = title_global<uint32_t>(slot);
-        title_global<uint32_t>(slot) = state;
-        const uint32_t row = state * 9;
-        state = CallRegs(title_global<uint32_t>(0x00830C28 + row * 4),
-                         {{&X86Context::eax, row}, {&X86Context::ecx, actor}, {&X86Context::edx, old}, {&X86Context::edi, i}}, {});
-        if (state == 0) break;
-    }
-    return state;
 }
 
 // the squared distance from the entity's origin to the node's (+0x44), as the game's x87 code computes it (the
@@ -1115,34 +1082,6 @@ uint32_t Actor_Lmg_Start(uint32_t actor) {
     return at<uint32_t>(at<uint32_t>(actor, 4), 0x3C) != 0 ? 2 : 5;
 }
 
-// adds the actor's move (+0x75c, +0x760, times 0x0083ebf8) to the current history slot (+0x1394, 8 bytes each from
-// +0x1398), on every tenth frame advancing to a new slot (Actor_AdvanceMoveHistory) first; eax as the game leaves it
-uint32_t Actor_RecordMoveHistory(uint32_t actor) {
-    const int32_t frame = int32_t(title_global<uint32_t>(kLevelTime)) / title_global<int32_t>(0x008DDA9C);
-    const float k = g(0x0083EBF8);
-    uint32_t eax;
-    float y;
-    if (frame % 10 != 0) {
-        const uint32_t x_at = actor + at<uint32_t>(actor, 0x1394) * 8 + 0x1398;
-        float x = at<float>(actor, 0x75C) * k;
-        x = x + title_global<float>(x_at);
-        title_global<float>(x_at) = x;
-        eax = actor + at<uint32_t>(actor, 0x1394) * 8 + 0x139C;
-        y = at<float>(actor, 0x760) * k;
-        y = y + title_global<float>(eax);
-        title_global<float>(eax) = y;
-    } else {
-        eax = CallRegs(0x001FB8B0, {{&X86Context::eax, actor}, {&X86Context::ebx, actor}}, {});
-        const float x = at<float>(actor, 0x75C) * k;
-        at<float>(actor, at<uint32_t>(actor, 0x1394) * 8 + 0x1398) = x;
-        y = at<float>(actor, 0x760) * k;
-        at<float>(actor, at<uint32_t>(actor, 0x1394) * 8 + 0x139C) = y;
-    }
-    SetXmmScalar(0, Bits(k));
-    SetXmmScalar(1, Bits(y));
-    return eax;
-}
-
 // an event from the entity (by its number, +0x224) is worth noticing: it has a sentient the actor's record of which
 // has a future +0x1c, or no +0x18 time, or one 2 s old or more
 bool Actor_IsEventWorthNoticing(uint32_t ent, uint32_t actor) {
@@ -1219,39 +1158,6 @@ uint32_t Sentient_Alloc() {
     at<uint32_t>(title_global<uint32_t>(kSentients), off + 0x5C) = title_global<uint32_t>(kLevelTime);
     t_ctx->ecx = 0;
     return title_global<uint32_t>(kSentients) + off;
-}
-
-// an actor spawner's entity fields; +0x370 = 1 unless the spawner's class string (0x0098b5d0, made once from
-// 0x0083ae84 by 0x00292fe0) is one of the classes listed at 0x00985424 (count 0x00985420); 1
-uint32_t Actor_InitSpawner(uint32_t ent) {
-    const uint8_t guard = title_global<uint8_t>(0x0098B5D4);
-    at<uint32_t>(ent, 0x2A8) = 0;
-    at<uint32_t>(ent, 0x134) = 0;
-    at<uint32_t>(ent, 0xD4) = 1;
-    at<uint8_t>(ent, 0) = 0x0C;
-    at<uint32_t>(ent, 0x2F0) = 0xFFFFFFFFu;
-    at<uint32_t>(ent, 0x3B4) = 0;
-    uint32_t name;
-    if (!(guard & 1)) {
-        const uint32_t flags = title_global<uint32_t>(0x0098B5D4) | 1;
-        title_global<uint32_t>(0x0098B5D4) = flags;
-        name = CallRegs(0x00292FE0, {{&X86Context::eax, flags}, {&X86Context::edx, 0x0083AE84}, {&X86Context::ebx, 1},
-                                     {&X86Context::edi, 0}, {&X86Context::esi, ent}}, {});
-        title_global<uint32_t>(0x0098B5D0) = name;
-    } else {
-        name = title_global<uint32_t>(0x0098B5D0);
-    }
-    if (at<uint32_t>(ent, 0x370) == 0) {
-        at<uint32_t>(ent, 0x370) = 1;
-        const int32_t n = title_global<int32_t>(0x00985420);
-        for (int32_t i = 0; i < n; i++) {
-            if (title_global<uint32_t>(0x00985424 + uint32_t(i) * 8) == name) {
-                at<uint32_t>(ent, 0x370) = 0;
-                break;
-            }
-        }
-    }
-    return 1;
 }
 
 // the set suppression slots' planes: {+8, +0xc} into the pairs at pairs, +0x10 into dists; the count
@@ -1395,20 +1301,6 @@ uint32_t EntBits_IterNext(uint32_t it) {
     const uint32_t number = (at<uint32_t>(it, 8) << 5) + bit;
     at<uint32_t>(it, 0x0C) = number;
     return number;
-}
-
-// clears the +0x1c threat time of the actor's record of every sentient of the enemy team; eax as the game leaves it
-uint32_t Actor_ClearSentientThreatTimes(uint32_t actor) {
-    const uint32_t sentient = at<uint32_t>(actor, 4);
-    const uint32_t enemy = Sentient_EnemyTeam(at<uint32_t>(sentient, 4));
-    if (enemy == 0) return sentient;
-    const uint32_t mask = 1u << (enemy & 31);
-    uint32_t s = Sentient_FirstOfTeams(mask);
-    while (s != 0) {
-        at<uint32_t>(SentientRecord(actor, s), 0x1C) = 0;
-        s = Sentient_NextOfTeams(s, mask);
-    }
-    return 0;
 }
 
 // pops every state from the first (above the bottom) that the state's row of 0x00830ea8 lists as blocking it
@@ -2219,26 +2111,6 @@ int32_t Actor_MainCharacterPriority(uint32_t ent) {
     return priority;
 }
 
-// the yaw is within the sentient's goal arc: no goal yaw (+0x20 is -1), or the yaw's difference from it within
-// +-(+0x24); xmm0..xmm2 as the game leaves them
-bool Sentient_IsYawInGoalArc(uint32_t sentient, uint32_t yaw_slot) {
-    const float goal = at<float>(sentient, 0x20);
-    SetXmmScalar(0, Bits(goal));
-    if (goal == g(0x0083EB34)) return true;
-    float full;
-    float raw;
-    const float v = AngleWrap(goal, title_global<float>(yaw_slot), full, nullptr, &raw);
-    title_global<float>(yaw_slot) = raw;  // the game keeps fmod's answer in its argument's slot
-    SetXmmScalar(0, Bits(v));
-    SetXmmScalar(2, Bits(g(0x0083EBD0)));
-    const float arc = at<float>(sentient, 0x24);
-    const float low = 0.0f - arc;
-    SetXmmScalar(1, Bits(low));
-    if (!(v >= low)) return false;
-    SetXmmScalar(1, Bits(arc));
-    return arc >= v;
-}
-
 // turns the actor's entity toward its desired yaw (+0x14c on a node, else +0x138, kept at +0x154) by at most the
 // turn rate (0x0083ec44, or 0x00830c08 while a timed turn of +0x19c/+0x1a0 runs) times the frame time; the yaw goes
 // through a 16-bit angle; eax and xmm0..xmm3 as the game leaves them
@@ -2290,57 +2162,6 @@ uint32_t Actor_UpdateYaw(uint32_t actor, int32_t msec) {
     x3.u[0] = 0, x3.u[1] = 0, x3.u[2] = 0, x3.u[3] = 0;
     ctx.edx = s;
     return eax;
-}
-
-// the move history slot from the actor's move: by the frame's blend f (0x0083eb9c / frame time * the argument, less
-// 0x0083ee28, over it) the old move (+0x75c) for f <= 0, the new one (+0x768) for f >= 1, else their blend scaled
-// to unit length; then Actor_AdvanceMoveHistory; eax as that leaves it
-uint32_t Actor_RecordMoveHistoryBlended(uint32_t actor, float frac) {
-    X86Context& ctx = *t_ctx;
-    float f = g(0x0083EB9C) / float(title_global<int32_t>(0x008DDA9C));
-    const float k = g(0x0083EE28);
-    f = f * frac;
-    f = f - k;
-    f = f / k;
-    const uint32_t slot = actor + at<uint32_t>(actor, 0x1394) * 8;
-    SetXmmScalar(0, Bits(f));
-    X86Xmm& x1 = ctx.xmm[1];
-    if (0.0f >= f) {
-        x1.u[0] = 0, x1.u[1] = 0, x1.u[2] = 0, x1.u[3] = 0;
-        at<uint32_t>(slot, 0x1398) = at<uint32_t>(actor, 0x75C);
-        at<uint32_t>(slot, 0x139C) = at<uint32_t>(actor, 0x760);
-    } else if (f >= g(0x0083EB20)) {
-        x1.u[0] = 0, x1.u[1] = 0, x1.u[2] = 0, x1.u[3] = 0;
-        SetXmmScalar(2, Bits(g(0x0083EB20)));
-        at<uint32_t>(slot, 0x1398) = at<uint32_t>(actor, 0x768);
-        at<uint32_t>(slot, 0x139C) = at<uint32_t>(actor, 0x76C);
-    } else {
-        const float a = at<float>(actor, 0x768) * f;
-        const float rest = g(0x0083EB20) - f;
-        const float b = at<float>(actor, 0x76C) * f;
-        float x = at<float>(actor, 0x75C) * rest;
-        x = x + a;
-        float y = at<float>(actor, 0x760) * rest;
-        y = y + b;
-        const float yy = y * y;
-        const float xx = x * x;
-        const float sum = yy + xx;
-        const float len = float(CrtSqrt(double(sum)));
-        title_global<float>(ctx.esp + 4) = len;  // the game keeps the length in its argument's slot
-        float ox = x, oy = y;
-        if (!(len == g(0x0083EAFC))) {
-            const float inv = g(0x0083EB20) / len;
-            ox = inv * x;
-            oy = inv * y;
-        }
-        at<float>(slot, 0x1398) = ox;
-        at<float>(slot, 0x139C) = oy;
-        SetXmmScalar(0, Bits(oy));
-        SetXmmScalar(1, Bits(ox));
-        SetXmmScalar(2, Bits(sum));
-        SetXmmScalar(3, Bits(b));
-    }
-    return CallRegs(0x001FB8B0, {{&X86Context::eax, actor}, {&X86Context::ebx, actor}}, {});
 }
 
 // ages the move history: from the slot after the current one round to the one before it, each slot's move is
@@ -2602,55 +2423,6 @@ uint32_t Path_GetNegotiationEndNode(uint32_t path) {
     return 0;
 }
 
-// adds to the path's trim (+0x3b4) how far the origin (ebx) lies off the path's last legs: from the next-to-last
-// corner (+0x380 - 1, corners 0x1c bytes) on to +0x382, while the sum of each leg's sideways offset times its length
-// (+0x14) stays within 0x0083ebc8, the sum at the corner nearest the origin, plus the last leg's offset times its
-// length less +0x3c8. Nothing when the current corner (+0x386) is at or past the next-to-last. eax and xmm0..xmm2
-// as the game leaves them
-uint32_t Path_AccumulateTrim(uint32_t path, uint32_t origin) {
-    const int32_t cur = at<int16_t>(path, 0x386);
-    int32_t i = int32_t(at<int16_t>(path, 0x380)) - 1;
-    if (i <= cur) return uint32_t(cur);
-    const float ox = at<float>(origin, 0), oy = at<float>(origin, 4);
-    float dx = float(X87(double(ox) - double(at<float>(path + uint32_t(i - 1) * 0x1C, 0))));
-    float dy = float(X87(double(oy) - double(at<float>(path + uint32_t(i - 1) * 0x1C, 4))));
-    float best = float(CrtSqrt(X87(X87(double(dy) * double(dy)) + X87(double(dx) * double(dx)))));
-    float sum = 0.0f, best_sum = 0.0f;
-    for (uint32_t corner = path + uint32_t(i) * 0x1C;;) {
-        dx = float(X87(double(at<float>(corner, 0)) - double(ox)));
-        dy = float(X87(double(at<float>(corner, 4)) - double(oy)));
-        const float d = float(CrtSqrt(X87(X87(double(dy) * double(dy)) + X87(double(dx) * double(dx)))));
-        if (!(best < d)) {
-            best = d;
-            best_sum = sum;
-        }
-        i++;
-        if (i >= at<int16_t>(path, 0x382)) break;
-        float side = at<float>(corner, 0xC) * dy;
-        const float b = at<float>(corner, 0x10) * dx;
-        side = side - b;
-        float w = at<float>(corner, 0x14) * std::bit_cast<float>(Bits(side) & 0x7FFFFFFFu);
-        w = w + sum;
-        sum = w;
-        if (!(g(0x0083EBC8) >= w)) break;
-        corner += 0x1C;
-    }
-    const uint32_t last = path + uint32_t(int32_t(at<int16_t>(path, 0x380)) - 2) * 0x1C;
-    const float ly = at<float>(last, 4) - oy;
-    const float lx = at<float>(last, 0) - ox;
-    float side = at<float>(last, 0xC) * ly;
-    const float b = at<float>(last, 0x10) * lx;
-    float w = at<float>(last, 0x14) - at<float>(path, 0x3C8);
-    side = side - b;
-    w = w * std::bit_cast<float>(Bits(side) & 0x7FFFFFFFu);
-    w = w + best_sum;
-    const float trim = at<float>(path, 0x3B4) + w;
-    at<float>(path, 0x3B4) = trim;
-    SetXmmScalar(0, Bits(w));
-    SetXmmScalar(1, Bits(trim));
-    SetXmmScalar(2, Bits(side));
-    return last;
-}
 namespace {
 // xmm registers a function leaves behind (lane 0 only, the rest cleared), set when it returns
 struct XmmOut {
@@ -2919,176 +2691,8 @@ uint32_t LahfCompare(uint32_t eax, float a, float b) {
     return (eax & 0xFFFF00FFu) | (ah << 8);
 }
 
-// the end of Path_RefreshForwardLookahead: the lookahead direction (+0x3a8) to unit length unless its length is
-// already 0x0083eafc; eax as the square root and the game's lahf leave it
-uint32_t NormalizeLookahead(uint32_t path, XmmOut& x, bool last) {
-    uint32_t eax;
-    const float len = float(CrtSqrt(double(x[2]), &eax));
-    const uint32_t r = LahfCompare(eax, len, g(0x0083EAFC));
-    if (len == g(0x0083EAFC)) return r;
-    x[0] = g(0x0083EB20) / len;
-    x[1] = at<float>(path, 0x3A8) * x[0];
-    if (last) {
-        x[0] = x[0] * at<float>(path, 0x3AC);
-        at<float>(path, 0x3A8) = x[1];
-        at<float>(path, 0x3AC) = x[0];
-        return r;
-    }
-    at<float>(path, 0x3A8) = x[1];
-    x[1] = at<float>(path, 0x3AC) * x[0];
-    at<float>(path, 0x3AC) = x[1];
-    return r;
-}
 }  // namespace
 
-// the path's forward lookahead direction (+0x3a8): the lookahead (+0x39c) itself for a path of one leg, flag 1 of
-// +0x3bc, or an end (+0x3cc) ahead along it from the origin (ecx) moved on by the lookahead length (+0x3b0, at most
-// 0x0083eb3c); otherwise toward the point on the legs behind, from the last corner ahead of that point back to the
-// current one (+0x386), where the sideways offsets times the leg lengths add up to the trim (+0x3b4), as a unit
-// vector. eax and xmm0..xmm7 as the game leaves them
-uint32_t Path_RefreshForwardLookahead(uint32_t path, uint32_t origin) {
-    XmmOut x;
-    const int32_t n = at<int16_t>(path, 0x380);
-    uint32_t eax;
-    if (n <= 1 || (at<uint8_t>(path, 0x3BC) & 1)) {
-        eax = at<uint32_t>(path, 0x39C);
-        at<uint32_t>(path, 0x3A8) = eax;
-        at<uint32_t>(path, 0x3AC) = at<uint32_t>(path, 0x3A0);
-        return eax;
-    }
-    x[1] = at<float>(path, 0x3B0);
-    x[0] = g(0x0083EB3C);
-    if (x[1] > x[0]) {
-        x[2] = at<float>(path, 0x39C) * x[0];
-        x[3] = at<float>(path, 0x3A0);
-        x[2] = x[2] + at<float>(origin, 0);
-        x[3] = x[3] * x[0];
-    } else {
-        x[2] = at<float>(path, 0x3B0) * at<float>(path, 0x39C);
-        x[3] = at<float>(path, 0x3B0);
-        x[2] = x[2] + at<float>(origin, 0);
-        x[3] = x[3] * at<float>(path, 0x3A0);
-    }
-    x[3] = x[3] + at<float>(origin, 4);
-    x[6] = at<float>(path, 0x3CC) - x[2];
-    x[5] = at<float>(path, 0x3D0) - x[3];
-    x[4] = at<float>(path, 0x39C);
-    x[7] = 0.0f;
-    x[1] = x[6];
-    x[0] = x[5] * at<float>(path, 0x3A0);
-    x[4] = x[4] * x[1];
-    x[4] = x[4] + x[0];
-    if (x[4] > x[7]) {
-        at<uint32_t>(path, 0x3A8) = at<uint32_t>(path, 0x39C);
-        eax = at<uint32_t>(path, 0x3A0);
-        at<uint32_t>(path, 0x3AC) = eax;
-        return x.Done(eax);
-    }
-    const int32_t current = at<int16_t>(path, 0x386);
-    int32_t i = n - 2;
-    bool first = true;
-    uint32_t c = path + uint32_t(i) * 0x1C;
-    for (;; first = false) {
-        if (i < current) {
-            eax = at<uint32_t>(path, 0x39C);
-            at<uint32_t>(path, 0x3A8) = eax;
-            at<uint32_t>(path, 0x3AC) = at<uint32_t>(path, 0x3A0);
-            return x.Done(eax);
-        }
-        x[1] = at<float>(c, 0) - x[2];
-        x[0] = at<float>(c, 4) - x[3];
-        x[4] = at<float>(path, 0x39C);
-        x[0] = x[0] * at<float>(path, 0x3A0);
-        x[4] = x[4] * x[1];
-        x[4] = x[4] + x[0];
-        if (!(x[7] >= x[4])) break;
-        i--;
-        c -= 0x1C;
-    }
-    if (first) {
-        x[0] = at<float>(path, 0x3C8);
-    } else {
-        x[6] = at<float>(c, 0x1C) - x[2];
-        x[5] = at<float>(c, 0x20) - x[3];
-        x[0] = at<float>(c, 0x14);
-    }
-    x[5] = x[5] * at<float>(path, 0x3A0);
-    x[1] = at<float>(path, 0x39C);
-    x[7] = at<float>(c, 0xC);
-    x[1] = x[1] * x[6];
-    x[6] = at<float>(c, 4);
-    x[1] = x[1] + x[5];
-    x[5] = x[1];
-    x[5] = x[5] - x[4];
-    x[4] = at<float>(path, 0x3B4);
-    x[1] = x[1] / x[5];
-    x[5] = at<float>(c, 0);
-    x[6] = x[6] - x[3];
-    x[7] = x[7] * x[6];
-    x[6] = at<float>(c, 0x10);
-    x[5] = x[5] - x[2];
-    x[6] = x[6] * x[5];
-    x[7] = x[7] - x[6];
-    x[1] = x[1] * x[0];
-    x[0] = x[0] - x[1];
-    x[1] = std::bit_cast<float>(Bits(x[7]) & 0x7FFFFFFFu);
-    x[0] = x[0] * x[1];
-    if (x[0] >= x[4]) {
-        x[0] = x[0] - x[4];
-        x[4] = at<float>(c, 0);
-        x[0] = x[0] / x[1];
-    } else {
-        for (;;) {
-            if (i <= current) {
-                c = path + uint32_t(current) * 0x1C;
-                x[0] = at<float>(c, 0) - x[2];
-                at<float>(path, 0x3A8) = x[0];
-                x[0] = at<float>(c, 4) - x[3];
-                at<float>(path, 0x3AC) = x[0];
-                x[1] = at<float>(path, 0x3A8);
-                x[2] = x[1] * x[1];
-                x[1] = x[0];
-                x[1] = x[1] * x[0];
-                x[2] = x[2] + x[1];
-                return x.Done(NormalizeLookahead(path, x, true));
-            }
-            const uint32_t prev = c - 0x1C;
-            x[5] = at<float>(prev, 0) - x[2];
-            x[1] = at<float>(prev, 4) - x[3];
-            x[6] = at<float>(prev, 0x10);
-            x[1] = x[1] * at<float>(prev, 0xC);
-            x[6] = x[6] * x[5];
-            x[5] = at<float>(prev, 0x14);
-            x[1] = x[1] - x[6];
-            x[1] = std::bit_cast<float>(Bits(x[1]) & 0x7FFFFFFFu);
-            x[5] = x[5] * x[1];
-            x[5] = x[5] + x[0];
-            i--;
-            c = prev;
-            x[0] = x[5];
-            if (!(x[4] > x[0])) break;
-        }
-        x[0] = x[0] - x[4];
-        x[4] = at<float>(c, 0);
-        x[0] = x[0] / x[1];
-    }
-    x[1] = at<float>(c, 0xC) * x[0];
-    x[4] = x[4] - x[1];
-    x[4] = x[4] - x[2];
-    at<float>(path, 0x3A8) = x[4];
-    x[1] = at<float>(c, 0x10) * x[0];
-    x[0] = at<float>(c, 4);
-    x[0] = x[0] - x[1];
-    x[1] = x[4];
-    x[2] = x[1];
-    x[0] = x[0] - x[3];
-    x[2] = x[2] * x[1];
-    x[1] = x[0];
-    x[1] = x[1] * x[0];
-    x[2] = x[2] + x[1];
-    at<float>(path, 0x3AC) = x[0];
-    return x.Done(NormalizeLookahead(path, x, false));
-}
 namespace {
 // atan(t) for t in [0, 0x0083eb24] by the game's odd polynomial (t + c3 t^3 + c5 t^5 + c7 t^7)
 void AtanSmall(XmmOut& x, float t) {
@@ -3348,33 +2952,6 @@ bool Path_EndsOnNewNode(uint32_t path) {
         if (!(v == at<float>(end - 0x1C, i))) return true;
     }
     return false;
-}
-
-// the leader the actor follows (+0x7c8, with its entity +0x7cc), in move modes 1 and 7 (+0x278) only: up the chain
-// of leaders (+0x7c8) to the one that leads itself, kept while its time (+0x7c0, plus 0x008dda9c once the time at
-// +0x328 of its entity has come) has not run out and it does not follow this actor's entity; else none
-void Actor_UpdateFollowLeader(uint32_t actor) {
-    const uint32_t mode = at<uint32_t>(actor, 0x278);
-    if (mode == 1 || mode == 7) {
-        if (at<uint32_t>(actor, 0x7C8) == actor) return;
-        uint32_t lead = actor;
-        for (;;) {
-            lead = at<uint32_t>(lead, 0x7C8);
-            if (lead == 0) break;
-            if (at<uint32_t>(lead, 0x7C8) != lead) continue;
-            uint32_t until = at<uint32_t>(lead, 0x7C0);
-            const int32_t now = title_global<int32_t>(kLevelTime);
-            if (now >= at<int32_t>(at<uint32_t>(lead, 0), 0x328)) until += title_global<uint32_t>(0x008DDA9C);
-            if (now < Wrap(until) && at<uint32_t>(actor, 0) != at<uint32_t>(lead, 0x7CC)) {
-                at<uint32_t>(actor, 0x7C8) = lead;
-                at<uint32_t>(actor, 0x7CC) = at<uint32_t>(lead, 0x7CC);
-                return;
-            }
-            break;
-        }
-    }
-    at<uint32_t>(actor, 0x7C8) = 0;
-    at<uint32_t>(actor, 0x7CC) = 0;
 }
 
 // the list (a count +4, a hit counter +6, 0x1c-byte entries from +8) has an entry at exactly the point a (+0xc) and
@@ -3968,80 +3545,6 @@ uint32_t Sentient_Remove(uint32_t esp) {
     return 0;
 }
 
-// the path (esi) stays near the height of the point p (edi) ahead, looking along dir (2D, on the stack): 1 unless,
-// with at least 300 ms since +0x3c0 and the path longer than 0x0083ebe8, a window set by how far dir turns from the
-// lookahead direction (+0x39c; length 0x0083ecdc - k * 0x0083ecd8, height 0x0083eccc - k * 0x0083ecd0, time k *
-// 0x0083ecd4 + 0x0083ebec, k = (dot + 1) * 0.5) is within the lookahead (+0x3b0) and its time, and the path's points
-// inside that length along the lookahead (from the last back to the current +0x388; the lookahead end +0x3cc on the
-// last leg, interpolated where the length runs out) leave the height. xmm0 as the game leaves it
-bool Path_StaysLevelAhead(uint32_t path, uint32_t p, uint32_t dir) {
-    const int32_t since = Wrap(title_global<uint32_t>(kLevelTime) - at<uint32_t>(path, 0x3C0));
-    if (since < 0x12C) return true;
-    if (!Path_IsLongerThan(path, g(0x0083EBE8))) return true;
-    float k = at<float>(dir, 4) * at<float>(path, 0x3A0);
-    const float kx = at<float>(path, 0x39C) * at<float>(dir, 0);
-    k = k + kx;
-    k = k + g(0x0083EB20);
-    k = k * g(0x0083EB24);
-    SetXmmScalar(0, Bits(k));
-    const float lk = k * g(0x0083ECD8);
-    const float len = g(0x0083ECDC) - lk;
-    if (len > at<float>(path, 0x3B0)) return false;
-    float t = k * g(0x0083ECD4);
-    t = t + g(0x0083EBEC);
-    if (float(since) >= t) return false;
-    const int32_t last = int32_t(at<int16_t>(path, 0x380)) - 1;
-    const float hk = k * g(0x0083ECD0);
-    const int32_t current = at<int16_t>(path, 0x388);
-    const float h = g(0x0083ECCC) - hk;
-    float dz = at<float>(path, 0x3D4) - at<float>(p, 8);
-    const float h2 = h * h;
-    SetXmmScalar(0, Bits(dz));
-    if (current == last) {
-        dz = dz / at<float>(path, 0x3B0);
-        dz = dz * len;
-        dz = dz + at<float>(p, 8);
-        dz = dz - at<float>(p, 8);
-        SetXmmScalar(0, Bits(dz));
-        return !(dz * dz > h2);
-    }
-    if (dz * dz > h2) return false;
-    auto along = [&](int32_t i) {
-        const uint32_t pt = path + uint32_t(i) * 0x1C;
-        const float y = at<float>(pt, 4) - at<float>(p, 4);
-        const float x = at<float>(pt, 0) - at<float>(p, 0);
-        float a = at<float>(path, 0x3A0) * y;
-        const float b = at<float>(path, 0x39C) * x;
-        a = a + b;
-        a = a - len;
-        return std::pair<float, float>(a, x);
-    };
-    auto [prev, x0] = along(last);
-    SetXmmScalar(0, Bits(x0));
-    if (prev > 0.0f) return true;
-    for (int32_t i = last - 1; i >= current; i--) {
-        const float d = along(i).first;
-        SetXmmScalar(0, Bits(d));
-        const uint32_t pt = path + uint32_t(i) * 0x1C;
-        if (d > 0.0f) {
-            // the height where the length runs out, between this point and the next
-            float z = at<float>(pt, 8) - at<float>(pt, 0x24);
-            z = z * prev;
-            const float span = prev - d;
-            z = z / span;
-            z = z + at<float>(pt, 0x24);
-            z = z - at<float>(p, 8);
-            const float zz = z * z;
-            SetXmmScalar(0, Bits(zz));
-            return !(zz > h2);
-        }
-        const float z = at<float>(pt, 8) - at<float>(p, 8);
-        if (z * z > h2) return false;
-        prev = d;
-    }
-    return true;
-}
-
 // the entity (an actor's or not) is put on a free path node (+4 is 0) near the node given: a free linked node
 // (int16 count +0x62, 12-byte links from +0x64, the handle in each link's first word) of the node, else the walk
 // goes on from its first linked node, at most 8 steps in all (counted at 0x0095f70c, which the caller zeroes). The
@@ -4092,216 +3595,22 @@ uint32_t Actor_MoveToFreeNodeNear(uint32_t ent, uint32_t node) {
     return (s & 0xFFFFFF00u) | 1;
 }
 namespace {
-// a vector to unit length unless its length (by __CIsqrt, as a float) is 0x0083eafc; eax as the game's lahf leaves it
-uint32_t NormalizeBySqrt(float& x, float& y, float& z, float sum) {
-    uint32_t eax;
-    const float len = float(CrtSqrt(double(sum), &eax));
-    eax = LahfCompare(eax, len, g(0x0083EAFC));
-    if (len == g(0x0083EAFC)) return eax;
-    const float inv = g(0x0083EB20) / len;
-    x = inv * x;
-    y = inv * y;
-    z = inv * z;
-    return eax;
-}
-
-// a random spread factor: (rand / 0x0083ebc8 * 0x0083eba8 - 0x0083eb20) * 0x0083ed78
-float RandomSpread() {
-    float k = float(int32_t(Call(0x001EFCC0, {})));
-    k = k / g(0x0083EBC8);
-    k = k * g(0x0083EBA8);
-    k = k - g(0x0083EB20);
-    return k * g(0x0083ED78);
-}
 }  // namespace
 
-// a direction from the shooter's origin (+0x24) toward the target point, spread at random: the target moved along
-// the side vector (the shooter's axis +0x18 crossed with the direction to the target, both to unit length) and along
-// the axis by six rand() factors (x, y, z of each in turn), then the direction to it to unit length into out. xmm0
-// to xmm4 and eax as the game leaves them
-void AI_SpreadDirection(uint32_t target, uint32_t shooter, uint32_t out) {
-    float dz = at<float>(target, 8) - at<float>(shooter, 0x2C);
-    float dy = at<float>(target, 4) - at<float>(shooter, 0x28);
-    float dx = at<float>(target, 0) - at<float>(shooter, 0x24);
-    float sum = dz * dz;
-    float yy = dy * dy;
-    sum = sum + yy;
-    float xx = dx * dx;
-    sum = sum + xx;
-    NormalizeBySqrt(dx, dy, dz, sum);
-    const float ax = at<float>(shooter, 0x18), ay = at<float>(shooter, 0x1C), az = at<float>(shooter, 0x20);
-    float t = ay * dz;
-    float sx = az * dy;
-    sx = sx - t;
-    float sy = ax * dz;
-    t = az * dx;
-    sy = sy - t;
-    float sz = ay * dx;
-    t = ax * dy;
-    sz = sz - t;
-    sum = sz * sz;
-    yy = sy * sy;
-    sum = sum + yy;
-    xx = sx * sx;
-    sum = sum + xx;
-    NormalizeBySqrt(sx, sy, sz, sum);
-    float px = RandomSpread() * sx;
-    px = px + at<float>(target, 0);
-    float py = RandomSpread() * sy;
-    py = py + at<float>(target, 4);
-    float pz = RandomSpread() * sz;
-    pz = pz + at<float>(target, 8);
-    t = RandomSpread() * at<float>(shooter, 0x18);
-    px = t + px;
-    t = RandomSpread() * at<float>(shooter, 0x1C);
-    py = t + py;
-    const float k = RandomSpread();
-    at<float>(out, 0) = px - at<float>(shooter, 0x24);
-    t = k * at<float>(shooter, 0x20);
-    pz = t + pz;
-    const float ox = at<float>(out, 0);
-    at<float>(out, 4) = py - at<float>(shooter, 0x28);
-    const float oy = at<float>(out, 4);
-    const float oz = pz - at<float>(shooter, 0x2C);
-    at<float>(out, 8) = oz;
-    sum = ox * ox;
-    yy = oy * oy;
-    sum = sum + yy;
-    const float zz = oz * oz;
-    sum = sum + zz;
-    SetXmmScalar(2, Bits(yy));
-    SetXmmScalar(3, Bits(sum));
-    SetXmmScalar(4, Bits(dy));
-    uint32_t eax;
-    const float len = float(CrtSqrt(double(sum), &eax));
-    t_ctx->eax = LahfCompare(eax, len, g(0x0083EAFC));
-    if (len == g(0x0083EAFC)) {
-        SetXmmScalar(0, Bits(oz));
-        SetXmmScalar(1, Bits(zz));
-        return;
-    }
-    const float inv = g(0x0083EB20) / len;
-    at<float>(out, 0) = at<float>(out, 0) * inv;
-    const float y = at<float>(out, 4) * inv;
-    const float z = inv * at<float>(out, 8);
-    at<float>(out, 4) = y;
-    at<float>(out, 8) = z;
-    SetXmmScalar(0, Bits(z));
-    SetXmmScalar(1, Bits(y));
-}
-
-// a direction from the shooter's origin (+0x24) that misses the target point: the miss distance (0x008ff044, made
-// once from 0x0098a554 as sqrt(2 r^2 * 0x0083ec9c) while it is 0x0083ee24) to one side (the side vector, the
-// shooter's axis +0x18 crossed with the direction to the target, to unit length; the side picked by the game's own
-// generator 0x008db488 against the double 0x0083ecb0), from the target pulled back by 1 + 0x00984d00 along the
-// direction, and moved along the axis by a rand() factor; then to unit length into out. xmm0 to xmm6 and eax as the
-// game leaves them
-void AI_MissDirection(uint32_t target, uint32_t shooter, uint32_t out) {
-    X86Context& ctx = *t_ctx;
-    if (g(0x008FF044) == g(0x0083EE24)) {
-        const double r = double(g(0x0098A554));
-        double v = X87(r * r);
-        v = X87(v + v);
-        v = X87(v * double(g(0x0083EC9C)));
-        title_global<float>(0x008FF044) = float(CrtSqrt(double(float(v))));
-    }
-    float dz = at<float>(target, 8) - at<float>(shooter, 0x2C);
-    float dy = at<float>(target, 4) - at<float>(shooter, 0x28);
-    float dx = at<float>(target, 0) - at<float>(shooter, 0x24);
-    float sum = dz * dz;
-    float t = dy * dy;
-    sum = sum + t;
-    t = dx * dx;
-    sum = sum + t;
-    NormalizeBySqrt(dx, dy, dz, sum);
-    const float ax = at<float>(shooter, 0x18), ay = at<float>(shooter, 0x1C), az = at<float>(shooter, 0x20);
-    float c0 = dy * az;
-    t = dz * ay;
-    c0 = c0 - t;
-    float c1 = ax * dz;
-    t = dx * az;
-    c1 = c1 - t;
-    float c2 = dx * ay;
-    t = ax * dy;
-    c2 = c2 - t;
-    sum = c2 * c2;
-    t = c1 * c1;
-    sum = sum + t;
-    t = c0 * c0;
-    sum = sum + t;
-    NormalizeBySqrt(c0, c1, c2, sum);
-    const uint32_t seed = title_global<uint32_t>(0x008DB488) * 0x10DCDu + 1;
-    title_global<uint32_t>(0x008DB488) = seed;
-    const double q = X87(double(float(int32_t(seed & 0xFFFF))) / double(g(0x0083EB40)));
-    const int32_t side = q > title_global<double>(0x0083ECB0) ? 1 : -1;
-    float m = g(0x00984D00) + g(0x0083EB20);
-    m = 0.0f - m;
-    float px = m * dx;
-    px = px + at<float>(target, 0);
-    float py = m * dy;
-    float pz = m * dz;
-    py = py + at<float>(target, 4);
-    pz = pz + at<float>(target, 8);
-    float s = float(side);
-    s = s * g(0x008FF044);
-    c0 = c0 * s;
-    c1 = c1 * s;
-    c2 = c2 * s;
-    c0 = c0 + px;
-    c1 = c1 + py;
-    c2 = c2 + pz;
-    SetXmmScalar(4, Bits(c0));
-    SetXmmScalar(5, Bits(c1));
-    SetXmmScalar(6, Bits(c2));
-    float k = float(int32_t(Call(0x001EFCC0, {})));
-    k = k / g(0x0083EBC8);
-    k = k * g(0x0083EBA8);
-    k = k - g(0x0083EB20);
-    k = k * g(0x0083ECCC);
-    float ox = at<float>(shooter, 0x18) * k;
-    ox = ox + c0;
-    ox = ox - at<float>(shooter, 0x24);
-    float oy = at<float>(shooter, 0x1C) * k;
-    oy = oy + c1;
-    float oz = at<float>(shooter, 0x20) * k;
-    oz = oz + c2;
-    at<float>(out, 0) = ox;
-    oy = oy - at<float>(shooter, 0x28);
-    at<float>(out, 4) = oy;
-    oz = oz - at<float>(shooter, 0x2C);
-    sum = ox * ox;
-    const float yy = oy * oy;
-    const float zz = oz * oz;
-    sum = sum + yy;
-    sum = sum + zz;
-    at<float>(out, 8) = oz;
-    SetXmmScalar(2, Bits(sum));
-    SetXmmScalar(3, Bits(oz));
-    uint32_t eax;
-    const float len = float(CrtSqrt(double(sum), &eax));
-    ctx.eax = LahfCompare(eax, len, g(0x0083EAFC));
-    if (len == g(0x0083EAFC)) {
-        SetXmmScalar(0, Bits(zz));
-        SetXmmScalar(1, Bits(yy));
-        return;
-    }
-    const float inv = g(0x0083EB20) / len;
-    at<float>(out, 0) = at<float>(out, 0) * inv;
-    at<float>(out, 4) = inv * at<float>(out, 4);
-    const float z = at<float>(out, 8) * inv;
-    at<float>(out, 8) = z;
-    SetXmmScalar(0, Bits(inv));
-    SetXmmScalar(1, Bits(z));
-}
 }  // namespace
 
 using decomp::Arg;
 
 // the sentient in ecx, the actor in esi; the record in eax
-DECOMP_FUNC(00200050) {
-    ctx.eax = decomp::Actor_RecordSentientPosition(ctx.ecx, ctx.esi);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+static void Actor_RecordSentientPosition(X86Context& c) {
+    c.eax = R32(0x985378u);  // 00200050 mov eax, [0x00985378]
+    return Jump(c, 0x00200055);  // 00200050 runs on into 00200055
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00200050) { decomp::exact::Actor_RecordSentientPosition(ctx); }
 
 // the actor in ecx
 DECOMP_FUNC(001FB460) {
@@ -4413,16 +3722,47 @@ static void Actor_ForgetEnemyLastKnownTime(X86Context& c) {
 DECOMP_FUNC(001FA680) { decomp::exact::Actor_ForgetEnemyLastKnownTime(ctx); }
 
 // the actor in ecx, the next state in edx
-DECOMP_FUNC(001FD320) {
-    ctx.eax = decomp::Actor_AnimScripted_Finish(ctx.ecx, ctx.edx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// the animscripted state's Finish: unless the next state is 10, frees the script's memory (+0x3d4 of the actor's
+// first word, Z_Free); eax as the game leaves it
+static void Actor_AnimScripted_Finish(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    ua = c.edx; ub = 0xAu;
+    Push(c, c.esi);  // 001FD323 push esi
+    c.esi = R32(c.ecx);  // 001FD324 mov esi, [ecx]
+    if (ua == ub) goto loc_001FD345;  // 001FD326 jz 0x001FD345
+    c.eax = R32(c.esi + 0x3D4u);  // 001FD328 mov eax, [esi+0x3D4]
+    if (c.eax == 0) goto loc_001FD345;  // 001FD330 jz 0x001FD345
+    Push(c, c.eax);  // 001FD332 push eax
+    CallAt(c, 0x000428D0, 0x001FD338);  // 001FD333 call 0x000428D0
+    c.esp = c.esp + 0x4u;  // 001FD338 add esp, 0x04
+    W32(c.esi + 0x3D4u, 0x0u);  // 001FD33B mov dword ptr [esi+0x3D4], 0x00
+loc_001FD345:
+    c.esi = Pop(c);  // 001FD345 pop esi
+    return Ret(c);  // 001FD346 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(001FD320) { decomp::exact::Actor_AnimScripted_Finish(ctx); }
 
 // the actor in edi; 0 in eax
-DECOMP_FUNC(001FFDB0) {
-    ctx.eax = decomp::Actor_ClearPath(ctx.edi);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void Actor_ClearPath(X86Context& c) {
+    Push(c, c.ebx);  // 001FFDB0 push ebx
+    c.ebx = R32(c.edi);  // 001FFDB1 mov ebx, [edi]
+    Push(c, c.esi);  // 001FFDB3 push esi
+    c.esi = c.edi + 0x3C0u;  // 001FFDB4 lea esi, [edi+0x3C0]
+    c.ebx = c.ebx + 0x140u;  // 001FFDBA add ebx, 0x140
+    CallAt(c, 0x001FEE70, 0x001FFDC5);  // 001FFDC0 call 0x001FEE70
+    c.eax = 0u;  // 001FFDC5 xor eax, eax
+    W16(c.esi + 0x380u, uint16_t((c.eax & 0xFFFF)));  // 001FFDC7 mov word ptr [esi+0x380], ax
+    W16(c.esi + 0x382u, uint16_t((c.eax & 0xFFFF)));  // 001FFDCE mov word ptr [esi+0x382], ax
+    c.esi = Pop(c);  // 001FFDD5 pop esi
+    W32(c.edi + 0x7C4u, c.eax);  // 001FFDD6 mov [edi+0x7C4], eax
+    c.ebx = Pop(c);  // 001FFDDC pop ebx
+    return Ret(c);  // 001FFDDD ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(001FFDB0) { decomp::exact::Actor_ClearPath(ctx); }
 
 // the actor in eax, the attacker sentient in edi
 DECOMP_FUNC(00202BA0) {
@@ -4584,10 +3924,36 @@ DECOMP_FUNC(001FBDA0) {
 }
 
 // the actor in esi, the state on the stack (the function pops it); the last Start's answer in eax
-DECOMP_FUNC(001FC020) {
-    ctx.eax = decomp::Actor_StartState(ctx.esi, Arg(ctx, 0));
-    ctx.esp += 8;
+namespace decomp::exact {
+// sets the top state slot (+0x20 index of the slots at +8) and runs its Start (the state table 0x00830c28, 0x24
+// bytes a state, ecx the actor), again with the state it returns, at most 13 times; +0x24 = level time when the top
+// is slot 0
+static void Actor_StartState(X86Context& c) {
+    c.eax = R32(c.esi + 0x20u);  // 001FC020 mov eax, [esi+0x20]
+    if (c.eax == 0) {  // 001FC025 jnz 0x001FC02F
+        c.eax = R32(0x98540Cu);  // 001FC027 mov eax, [0x0098540C]
+        W32(c.esi + 0x24u, c.eax);  // 001FC02C mov [esi+0x24], eax
+    }
+    c.eax = R32(c.esp + 0x4u);  // 001FC02F mov eax, [esp+0x04]
+    Push(c, c.edi);  // 001FC033 push edi
+    c.edi = 0u;  // 001FC034 xor edi, edi
+loc_001FC036:
+    c.edi = c.edi + 1u;  // 001FC036 inc edi
+    if (int32_t(c.edi) <= int32_t(0xDu)) {  // 001FC03A jnle 0x001FC059
+        c.ecx = R32(c.esi + 0x20u);  // 001FC03C mov ecx, [esi+0x20]
+        c.edx = R32(c.esi + c.ecx * 4 + 0x8u);  // 001FC03F mov edx, [esi+ecx*4+0x08]
+        c.ecx = c.esi + c.ecx * 4 + 0x8u;  // 001FC043 lea ecx, [esi+ecx*4+0x08]
+        W32(c.ecx, c.eax);  // 001FC047 mov [ecx], eax
+        c.eax = c.eax + c.eax * 8;  // 001FC049 lea eax, [eax+eax*8]
+        c.ecx = c.esi;  // 001FC04C mov ecx, esi
+        CallAt(c, R32(c.eax * 4 + 0x830C28u), 0x001FC055);  // 001FC04E call [eax*4+0x830C28]
+        if (c.eax != 0) goto loc_001FC036;  // 001FC057 jnz 0x001FC036
+    }
+    c.edi = Pop(c);  // 001FC059 pop edi
+    return Ret(c, 0x4);  // 001FC05A ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(001FC020) { decomp::exact::Actor_StartState(ctx); }
 
 // the entity pointer in ecx, the node in edx; the answer on the x87 stack
 DECOMP_FUNC(001FD2B0) {
@@ -4881,10 +4247,50 @@ DECOMP_FUNC(001FD1F0) {
 }
 
 // the actor in eax
-DECOMP_FUNC(001FD5A0) {
-    ctx.eax = decomp::Actor_RecordMoveHistory(ctx.eax);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// adds the actor's move (+0x75c, +0x760, times 0x0083ebf8) to the current history slot (+0x1394, 8 bytes each from
+// +0x1398), on every tenth frame advancing to a new slot (Actor_AdvanceMoveHistory) first; eax as the game leaves it
+static void Actor_RecordMoveHistory(X86Context& c) {
+    Push(c, c.ebx);  // 001FD5A0 push ebx
+    c.ebx = c.eax;  // 001FD5A1 mov ebx, eax
+    c.eax = R32(0x98540Cu);  // 001FD5A3 mov eax, [0x0098540C]
+    c.edx = int32_t(c.eax) < 0 ? 0xFFFFFFFFu : 0u;  // 001FD5A8 cdq
+    { uint32_t ea = (uint32_t)(0x8DDA9Cu); int64_t n = (int64_t)(((uint64_t)c.edx << 32) | c.eax); int32_t d = (int32_t)kernel::G<uint32_t>(ea); if (!d) x86_trap(c, 0x1FD5A9, "divide error"); if (n == INT64_MIN && d == -1) x86_trap(c, 0x1FD5A9, "divide error"); int64_t q = n / d; if (q != (int32_t)q) x86_trap(c, 0x1FD5A9, "divide error"); c.eax = (uint32_t)q; c.edx = (uint32_t)(n % d); }  // 001FD5A9 idiv [0x008DDA9C]
+    c.ecx = 0xAu;  // 001FD5AF mov ecx, 0x0A
+    c.edx = int32_t(c.eax) < 0 ? 0xFFFFFFFFu : 0u;  // 001FD5B4 cdq
+    { int64_t n = (int64_t)(((uint64_t)c.edx << 32) | c.eax); int32_t d = (int32_t)c.ecx; if (!d) x86_trap(c, 0x1FD5B5, "divide error"); if (n == INT64_MIN && d == -1) x86_trap(c, 0x1FD5B5, "divide error"); int64_t q = n / d; if (q != (int32_t)q) x86_trap(c, 0x1FD5B5, "divide error"); c.eax = (uint32_t)q; c.edx = (uint32_t)(n % d); }  // 001FD5B5 idiv ecx
+    if (c.edx != 0) {  // 001FD5B9 jz 0x001FD607
+        c.edx = R32(c.ebx + 0x1394u);  // 001FD5BB mov edx, [ebx+0x1394]
+        LoadSS(c, 1, R32(c.ebx + 0x75Cu));  // 001FD5C1 movss xmm1, dword ptr [ebx+0x75C]
+        LoadSS(c, 0, R32(0x83EBF8u));  // 001FD5C9 movss xmm0, dword ptr [0x0083EBF8]
+        c.eax = c.ebx + c.edx * 8 + 0x1398u;  // 001FD5D1 lea eax, [ebx+edx*8+0x1398]
+        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FD5D8 mulss xmm1, xmm0
+        c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.eax);  // 001FD5DC addss xmm1, [eax]
+        W32(c.eax, c.xmm[1].u[0]);  // 001FD5E0 movss [eax], xmm1
+        c.eax = R32(c.ebx + 0x1394u);  // 001FD5E4 mov eax, [ebx+0x1394]
+        LoadSS(c, 1, R32(c.ebx + 0x760u));  // 001FD5EA movss xmm1, dword ptr [ebx+0x760]
+        c.eax = c.ebx + c.eax * 8 + 0x139Cu;  // 001FD5F2 lea eax, [ebx+eax*8+0x139C]
+        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FD5F9 mulss xmm1, xmm0
+        c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.eax);  // 001FD5FD addss xmm1, [eax]
+        W32(c.eax, c.xmm[1].u[0]);  // 001FD601 movss [eax], xmm1
+        c.ebx = Pop(c);  // 001FD605 pop ebx
+        return Ret(c);  // 001FD606 ret
+    }
+    CallAt(c, 0x001FB8B0, 0x001FD60C);  // 001FD607 call 0x001FB8B0
+    LoadSS(c, 1, R32(c.ebx + 0x75Cu));  // 001FD60C movss xmm1, dword ptr [ebx+0x75C]
+    c.ecx = R32(c.ebx + 0x1394u);  // 001FD614 mov ecx, [ebx+0x1394]
+    LoadSS(c, 0, R32(0x83EBF8u));  // 001FD61A movss xmm0, dword ptr [0x0083EBF8]
+    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FD622 mulss xmm1, xmm0
+    W32(c.ebx + c.ecx * 8 + 0x1398u, c.xmm[1].u[0]);  // 001FD626 movss [ebx+ecx*8+0x1398], xmm1
+    LoadSS(c, 1, R32(c.ebx + 0x760u));  // 001FD62F movss xmm1, dword ptr [ebx+0x760]
+    c.edx = R32(c.ebx + 0x1394u);  // 001FD637 mov edx, [ebx+0x1394]
+    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FD63D mulss xmm1, xmm0
+    W32(c.ebx + c.edx * 8 + 0x139Cu, c.xmm[1].u[0]);  // 001FD641 movss [ebx+edx*8+0x139C], xmm1
+    c.ebx = Pop(c);  // 001FD64A pop ebx
+    return Ret(c);  // 001FD64B ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(001FD5A0) { decomp::exact::Actor_RecordMoveHistory(ctx); }
 
 // the entity in eax, the actor on the stack (ret 4)
 DECOMP_FUNC(001FE110) {
@@ -4910,10 +4316,57 @@ DECOMP_FUNC(001FC2F0) {
 }
 
 // the entity in esi
-DECOMP_FUNC(001FC480) {
-    ctx.eax = decomp::Actor_InitSpawner(ctx.esi);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// an actor spawner's entity fields; +0x370 = 1 unless the spawner's class string (0x0098b5d0, made once from
+// 0x0083ae84 by 0x00292fe0) is one of the classes listed at 0x00985424 (count 0x00985420); 1
+static void Actor_InitSpawner(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    SetLow8(c.eax, uint32_t(R8(0x98B5D4u)));  // 001FC480 mov al, byte ptr [0x0098B5D4]
+    Push(c, c.ebx);  // 001FC485 push ebx
+    c.ebx = 0x1u;  // 001FC486 mov ebx, 0x01
+    Push(c, c.edi);  // 001FC48B push edi
+    c.edi = 0u;  // 001FC48C xor edi, edi
+    ua = (c.ebx & 0xFF); ub = (c.eax & 0xFF);
+    W32(c.esi + 0x2A8u, c.edi);  // 001FC490 mov [esi+0x2A8], edi
+    W32(c.esi + 0x134u, c.edi);  // 001FC496 mov [esi+0x134], edi
+    W32(c.esi + 0xD4u, c.ebx);  // 001FC49C mov [esi+0xD4], ebx
+    W8(c.esi, uint8_t(0xCu));  // 001FC4A2 mov byte ptr [esi], 0x0C
+    W32(c.esi + 0x2F0u, 0xFFFFFFFFu);  // 001FC4A5 mov dword ptr [esi+0x2F0], 0xFFFFFFFF
+    W32(c.esi + 0x3B4u, c.edi);  // 001FC4AF mov [esi+0x3B4], edi
+    if ((ua & ub) == 0) {  // 001FC4B5 jnz 0x001FC4D4
+        c.eax = R32(0x98B5D4u);  // 001FC4B7 mov eax, [0x0098B5D4]
+        c.eax = c.eax | c.ebx;  // 001FC4BC or eax, ebx
+        c.edx = 0x83AE84u;  // 001FC4BE mov edx, 0x83AE84
+        W32(0x98B5D4u, c.eax);  // 001FC4C3 mov [0x0098B5D4], eax
+        CallAt(c, 0x00292FE0, 0x001FC4CD);  // 001FC4C8 call 0x00292FE0
+        W32(0x98B5D0u, c.eax);  // 001FC4CD mov [0x0098B5D0], eax
+        goto loc_001FC4D9;  // 001FC4D2 jmp 0x001FC4D9
+    }
+    c.eax = R32(0x98B5D0u);  // 001FC4D4 mov eax, [0x0098B5D0]
+loc_001FC4D9:
+    if (R32(c.esi + 0x370u) != c.edi) goto loc_001FC50C;  // 001FC4DF jnz 0x001FC50C
+    W32(c.esi + 0x370u, c.ebx);  // 001FC4E1 mov [esi+0x370], ebx
+    c.edx = R32(0x985420u);  // 001FC4E7 mov edx, [0x00985420]
+    c.ecx = 0u;  // 001FC4ED xor ecx, ecx
+    if (int32_t(c.edx) <= int32_t(c.edi)) goto loc_001FC50C;  // 001FC4F1 jle 0x001FC50C
+loc_001FC4F3:
+    if (R32(c.ecx * 8 + 0x985424u) != c.eax) {  // 001FC4FA jz 0x001FC506
+        c.ecx = c.ecx + 1u;  // 001FC4FC inc ecx
+        if (int32_t(c.ecx) < int32_t(c.edx)) goto loc_001FC4F3;  // 001FC4FF jl 0x001FC4F3
+        c.edi = Pop(c);  // 001FC501 pop edi
+        c.eax = c.ebx;  // 001FC502 mov eax, ebx
+        c.ebx = Pop(c);  // 001FC504 pop ebx
+        return Ret(c);  // 001FC505 ret
+    }
+    W32(c.esi + 0x370u, c.edi);  // 001FC506 mov [esi+0x370], edi
+loc_001FC50C:
+    c.edi = Pop(c);  // 001FC50C pop edi
+    c.eax = c.ebx;  // 001FC50D mov eax, ebx
+    c.ebx = Pop(c);  // 001FC50F pop ebx
+    return Ret(c);  // 001FC510 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(001FC480) { decomp::exact::Actor_InitSpawner(ctx); }
 
 // the actor in ecx, the plane pairs in edx, the distances in esi
 DECOMP_FUNC(001FA6E0) {
@@ -4958,10 +4411,58 @@ DECOMP_FUNC(00014BD0) {
 }
 
 // the actor on the stack (ret 4)
-DECOMP_FUNC(001FC360) {
-    ctx.eax = decomp::Actor_ClearSentientThreatTimes(Arg(ctx, 0));
-    ctx.esp += 8;
+namespace decomp::exact {
+// clears the +0x1c threat time of the actor's record of every sentient of the enemy team; eax as the game leaves it
+static void Actor_ClearSentientThreatTimes(X86Context& c) {
+    c.esp = c.esp - 0x14u;  // 001FC360 sub esp, 0x14
+    Push(c, c.ebx);  // 001FC363 push ebx
+    c.ebx = R32(c.esp + 0x1Cu);  // 001FC364 mov ebx, [esp+0x1C]
+    c.eax = R32(c.ebx + 0x4u);  // 001FC368 mov eax, [ebx+0x04]
+    c.ecx = R32(c.eax + 0x4u);  // 001FC36B mov ecx, [eax+0x04]
+    Push(c, c.ebp);  // 001FC36E push ebp
+    c.ebp = 0u;  // 001FC36F xor ebp, ebp
+    Push(c, c.esi);  // 001FC371 push esi
+    c.esi = 0x1u;  // 001FC372 mov esi, 0x01
+    W32(c.esp + 0xCu, c.ebp);  // 001FC377 mov [esp+0x0C], ebp
+    W32(c.esp + 0x10u, 0x2u);  // 001FC37B mov dword ptr [esp+0x10], 0x02
+    W32(c.esp + 0x14u, c.esi);  // 001FC383 mov [esp+0x14], esi
+    W32(c.esp + 0x18u, c.ebp);  // 001FC387 mov [esp+0x18], ebp
+    W32(c.esp + 0x1Cu, c.ebp);  // 001FC38B mov [esp+0x1C], ebp
+    c.ecx = R32(c.esp + c.ecx * 4 + 0xCu);  // 001FC38F mov ecx, [esp+ecx*4+0x0C]
+    if (c.ecx == c.ebp) goto loc_001FC3DD;  // 001FC395 jz 0x001FC3DD
+    c.esi = c.esi << (c.ecx & 31);  // 001FC397 shl esi, cl
+    CallAt(c, 0x001FA570, 0x001FC39E);  // 001FC399 call 0x001FA570
+    c.ecx = c.eax;  // 001FC39E mov ecx, eax
+    if (c.ecx == c.ebp) goto loc_001FC3DD;  // 001FC3A2 jz 0x001FC3DD
+    Push(c, c.edi);  // 001FC3A4 push edi
+loc_001FC3A5:
+    c.edi = R32(0x985378u);  // 001FC3A5 mov edi, [0x00985378]
+    c.edx = c.ecx;  // 001FC3AB mov edx, ecx
+    c.edx = c.edx - c.edi;  // 001FC3AD sub edx, edi
+    c.eax = 0x2AAAAAABu;  // 001FC3AF mov eax, 0x2AAAAAAB
+    { const int64_t p = int64_t(int32_t(c.eax)) * int32_t(c.edx); c.eax = uint32_t(p); c.edx = uint32_t(uint64_t(p) >> 32); }  // 001FC3B4 imul edx
+    c.edx = uint32_t(int32_t(c.edx) >> 4u);  // 001FC3B6 sar edx, 0x04
+    c.eax = c.edx;  // 001FC3B9 mov eax, edx
+    c.eax = c.eax >> 31u;  // 001FC3BB shr eax, 0x1F
+    c.eax = c.eax + c.edx;  // 001FC3BE add eax, edx
+    c.edx = c.eax + c.eax * 4;  // 001FC3C0 lea edx, [eax+eax*4]
+    c.edx = c.edx << 4u;  // 001FC3C3 shl edx, 0x04
+    c.edi = c.esi;  // 001FC3C6 mov edi, esi
+    c.eax = c.ecx;  // 001FC3C8 mov eax, ecx
+    W32(c.edx + c.ebx * 1 + 0x86Cu, c.ebp);  // 001FC3CA mov [edx+ebx*1+0x86C], ebp
+    CallAt(c, 0x001FA510, 0x001FC3D6);  // 001FC3D1 call 0x001FA510
+    c.ecx = c.eax;  // 001FC3D6 mov ecx, eax
+    if (c.ecx != c.ebp) goto loc_001FC3A5;  // 001FC3DA jnz 0x001FC3A5
+    c.edi = Pop(c);  // 001FC3DC pop edi
+loc_001FC3DD:
+    c.esi = Pop(c);  // 001FC3DD pop esi
+    c.ebp = Pop(c);  // 001FC3DE pop ebp
+    c.ebx = Pop(c);  // 001FC3DF pop ebx
+    c.esp = c.esp + 0x14u;  // 001FC3E0 add esp, 0x14
+    return Ret(c, 0x4);  // 001FC3E3 ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(001FC360) { decomp::exact::Actor_ClearSentientThreatTimes(ctx); }
 
 // the actor in eax (kept there), the state in ecx
 DECOMP_FUNC(00200150) {
@@ -5061,10 +4562,80 @@ DECOMP_FUNC(002025C0) {
 }
 
 // the count in eax, the path in esi
-DECOMP_FUNC(001FED20) {
-    ctx.eax = decomp::Path_DropPassedPoints(ctx.esi, ctx.eax);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void Path_DropPassedPoints(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.edi);  // 001FED20 push edi
+    c.edi = 0u;  // 001FED21 xor edi, edi
+    if (c.eax == c.edi) goto loc_001FEE30;  // 001FED25 jz 0x001FEE30
+    W16(c.esi + 0x380u, uint16_t(uint32_t(R16(c.esi + 0x380u)) - (c.eax & 0xFFFF)));  // 001FED2B sub word ptr [esi+0x380], ax
+    W16(c.esi + 0x382u, uint16_t(uint32_t(R16(c.esi + 0x382u)) - (c.eax & 0xFFFF)));  // 001FED32 sub word ptr [esi+0x382], ax
+    SetLow16(c.edx, uint32_t(R16(c.esi + 0x380u)));  // 001FED39 mov dx, word ptr [esi+0x380]
+    c.ecx = 0u;  // 001FED40 xor ecx, ecx
+    SetLow16(c.ecx, uint32_t(R16(c.esi + 0x384u)));  // 001FED42 mov cx, word ptr [esi+0x384]
+    ua = (c.ecx & 0xFFFF); ub = (c.edi & 0xFFFF);
+    Push(c, c.ebx);  // 001FED4C push ebx
+    SetLow16(c.ebx, uint32_t(R16(c.esi + 0x382u)));  // 001FED4D mov bx, word ptr [esi+0x382]
+    if (int16_t(ua) < int16_t(ub)) goto loc_001FED6B;  // 001FED54 jl 0x001FED6B
+    c.ecx = c.ecx - c.eax;  // 001FED56 sub ecx, eax
+    ua = (c.ecx & 0xFFFF); ub = (c.edi & 0xFFFF);
+    W16(c.esi + 0x384u, uint16_t((c.ecx & 0xFFFF)));  // 001FED5B mov word ptr [esi+0x384], cx
+    if (int16_t(ua) >= int16_t(ub)) goto loc_001FED6B;  // 001FED62 jnl 0x001FED6B
+    W16(c.esi + 0x384u, uint16_t((c.edi & 0xFFFF)));  // 001FED64 mov word ptr [esi+0x384], di
+loc_001FED6B:
+    W16(c.esi + 0x388u, uint16_t(uint32_t(R16(c.esi + 0x388u)) - (c.eax & 0xFFFF)));  // 001FED6B sub word ptr [esi+0x388], ax
+    ua = uint32_t(R16(c.esi + 0x388u)); ub = (c.edi & 0xFFFF);
+    c.xmm[0] = X86Xmm{};  // 001FED79 xorps xmm0, xmm0
+    if (int16_t(ua) < int16_t(ub)) {  // 001FED7C jnl 0x001FED8D
+        W16(c.esi + 0x388u, uint16_t((c.edi & 0xFFFF)));  // 001FED7E mov word ptr [esi+0x388], di
+        W32(c.esi + 0x3B8u, c.xmm[0].u[0]);  // 001FED85 movss [esi+0x3B8], xmm0
+    }
+    W16(c.esi + 0x386u, uint16_t(uint32_t(R16(c.esi + 0x386u)) - (c.eax & 0xFFFF)));  // 001FED8D sub word ptr [esi+0x386], ax
+    if (int16_t(uint32_t(R16(c.esi + 0x386u))) < int16_t((c.edi & 0xFFFF))) {  // 001FED9B jnl 0x001FEDA4
+        W16(c.esi + 0x386u, uint16_t((c.edi & 0xFFFF)));  // 001FED9D mov word ptr [esi+0x386], di
+    }
+    if (int16_t((c.edx & 0xFFFF)) > int16_t(0x1u)) {  // 001FEDA8 jle 0x001FEDC2
+        c.ecx = uint32_t(int32_t(int16_t((c.ebx & 0xFFFF))));  // 001FEDAA movsx ecx, bx
+        c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x1Cu));  // 001FEDAD imul eax, eax, 0x1C
+        c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(0x1Cu));  // 001FEDB0 imul ecx, ecx, 0x1C
+        Push(c, c.ecx);  // 001FEDB3 push ecx
+        c.eax = c.eax + c.esi;  // 001FEDB4 add eax, esi
+        Push(c, c.eax);  // 001FEDB6 push eax
+        Push(c, c.esi);  // 001FEDB7 push esi
+        CallAt(c, 0x001EF0C0, 0x001FEDBD);  // 001FEDB8 call 0x001EF0C0
+        c.esp = c.esp + 0xCu;  // 001FEDBD add esp, 0x0C
+        goto loc_001FEE00;  // 001FEDC0 jmp 0x001FEE00
+    }
+    c.edx = R32(c.esi + 0x3CCu);  // 001FEDC2 mov edx, [esi+0x3CC]
+    c.eax = R32(c.esi + 0x3D0u);  // 001FEDC8 mov eax, [esi+0x3D0]
+    c.ecx = R32(c.esi + 0x3D4u);  // 001FEDCE mov ecx, [esi+0x3D4]
+    W32(c.esi, c.edx);  // 001FEDD4 mov [esi], edx
+    W32(c.esi + 0x4u, c.eax);  // 001FEDD6 mov [esi+0x04], eax
+    W32(c.esi + 0x8u, c.ecx);  // 001FEDD9 mov [esi+0x08], ecx
+    W16(c.esi + 0x382u, uint16_t(0x1u));  // 001FEDDC mov word ptr [esi+0x382], 0x01
+    W32(c.esi + 0x3C8u, c.xmm[0].u[0]);  // 001FEDE5 movss [esi+0x3C8], xmm0
+    W16(c.esi + 0x18u, uint16_t((c.edi & 0xFFFF)));  // 001FEDED mov word ptr [esi+0x18], di
+    W32(c.esi + 0x14u, c.xmm[0].u[0]);  // 001FEDF1 movss [esi+0x14], xmm0
+    W32(c.esi + 0xCu, c.xmm[0].u[0]);  // 001FEDF6 movss [esi+0x0C], xmm0
+    W32(c.esi + 0x10u, c.xmm[0].u[0]);  // 001FEDFB movss [esi+0x10], xmm0
+loc_001FEE00:
+    c.eax = R32(c.esi + 0x4u);  // 001FEE00 mov eax, [esi+0x04]
+    c.edx = R32(c.esi);  // 001FEE03 mov edx, [esi]
+    c.ecx = R32(c.esi + 0x8u);  // 001FEE05 mov ecx, [esi+0x08]
+    W32(c.esi + 0x394u, c.eax);  // 001FEE08 mov [esi+0x394], eax
+    c.eax = R32(c.esi + 0x3BCu);  // 001FEE0E mov eax, [esi+0x3BC]
+    c.eax = c.eax & 0xFFFFFFFBu;  // 001FEE14 and eax, 0xFFFFFFFB
+    W32(c.esi + 0x390u, c.edx);  // 001FEE17 mov [esi+0x390], edx
+    W32(c.esi + 0x398u, c.ecx);  // 001FEE1D mov [esi+0x398], ecx
+    W32(c.esi + 0x3BCu, c.eax);  // 001FEE23 mov [esi+0x3BC], eax
+    W32(c.esi + 0x3D8u, c.edi);  // 001FEE29 mov [esi+0x3D8], edi
+    c.ebx = Pop(c);  // 001FEE2F pop ebx
+loc_001FEE30:
+    c.edi = Pop(c);  // 001FEE30 pop edi
+    return Ret(c);  // 001FEE31 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(001FED20) { decomp::exact::Path_DropPassedPoints(ctx); }
 
 // the path in eax, the goal in edx, its radius in xmm4, the half height on the stack (ret 4)
 DECOMP_FUNC(00200E90) {
@@ -5108,10 +4679,74 @@ DECOMP_FUNC(001FFAC0) {
 }
 
 // the sentient in esi, the yaw on the stack (ret 4; the slot gets the difference)
-DECOMP_FUNC(001FDE90) {
-    ctx.eax = decomp::Sentient_IsYawInGoalArc(ctx.esi, ctx.esp + 4) ? 1 : 0;
-    ctx.esp += 8;
+namespace decomp::exact {
+// st(i) of the x87 stack
+[[maybe_unused]] static inline double& ST(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
+// fstp dword [a]: st0 stored as a float and popped
+[[maybe_unused]] static inline void FstpF(X86Context& c, uint32_t a) {
+    kernel::G<float>(a) = float(ST(c, 0));
+    x87_pop(c);
 }
+// lahf after ucomiss a, b (or fucomip with st0 a, st(i) b): ah from the compare's flags (zf 0x40, pf 4, cf 1;
+// bit 1 is always set, sf and af clear)
+[[maybe_unused]] static inline uint32_t LahfOf(double a, double b) {
+    const bool un = a != a || b != b;
+    return ((un || a == b) ? 0x40u : 0u) | (un ? 0x4u : 0u) | 0x2u | ((un || a < b) ? 0x1u : 0u);
+}
+// the parity flag: set when the low byte of a result has an even number of bits set
+[[maybe_unused]] static inline bool EvenParity(uint32_t v) {
+    v &= 0xFF;
+    v ^= v >> 4;
+    v ^= v >> 2;
+    v ^= v >> 1;
+    return !(v & 1);
+}
+// the yaw is within the sentient's goal arc: no goal yaw (+0x20 is -1), or the yaw's difference from it within
+// +-(+0x24); xmm0..xmm2 as the game leaves them
+static void Sentient_IsYawInGoalArc(X86Context& c) {
+    double da = 0, db = 0;
+    Push(c, c.ecx);  // 001FDE90 push ecx
+    LoadSS(c, 0, R32(c.esi + 0x20u));  // 001FDE91 movss xmm0, dword ptr [esi+0x20]
+    SetHigh8(c.eax, LahfOf(c.xmm[0].f[0], F(0x83EB34u)));  // 001FDE9D lahf
+    if (EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) {  // 001FDEA1 jnp 0x001FDF11
+        c.eax = R32(c.esi + 0x20u);  // 001FDEA3 mov eax, [esi+0x20]
+        W32(c.esp, c.eax);  // 001FDEA6 mov [esp], eax
+        x87_push(c, double(F(c.esp)));  // 001FDEA9 fld [esp]
+        { uint32_t ea = (uint32_t)(c.esp + 0x8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d - s)); }  // 001FDEAC fsub [esp+0x08]
+        { uint32_t ea = (uint32_t)(0x83ED40u); x87_push(c, kernel::G<double>(ea)); }  // 001FDEB0 fld [0x0083ED40]
+        CallAt(c, 0x0033ACDA, 0x001FDEBB);  // 001FDEB6 call 0x0033ACDA
+        FstpF(c, c.esp + 0x8u);  // 001FDEBB fstp [esp+0x08]
+        x87_push(c, double(F(c.esp + 0x8u)));  // 001FDEBF fld [esp+0x08]
+        LoadSS(c, 1, R32(0x83EBCCu));  // 001FDEC3 movss xmm1, dword ptr [0x0083EBCC]
+        FstpF(c, c.esp + 0x8u);  // 001FDECB fstp [esp+0x08]
+        x87_push(c, double(F(0x83EB60u)));  // 001FDECF fld [0x0083EB60]
+        LoadSS(c, 0, R32(c.esp + 0x8u));  // 001FDED5 movss xmm0, dword ptr [esp+0x08]
+        x87_push(c, double(F(c.esp + 0x8u)));  // 001FDEDB fld [esp+0x08]
+        da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 001FDEDF fcomip st0, st1
+        { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 001FDEE1 fstp st0
+        if (da > db) {  // 001FDEE3 jbe 0x001FDEE9
+            c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[1].f[0];  // 001FDEE5 subss xmm0, xmm1
+        }
+        LoadSS(c, 2, R32(0x83EBD0u));  // 001FDEE9 movss xmm2, dword ptr [0x0083EBD0]
+        if (c.xmm[2].f[0] > c.xmm[0].f[0]) {  // 001FDEF4 jbe 0x001FDEFA
+            c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 001FDEF6 addss xmm0, xmm1
+        }
+        c.xmm[1] = X86Xmm{};  // 001FDEFA xorps xmm1, xmm1
+        c.xmm[1].f[0] = c.xmm[1].f[0] - F(c.esi + 0x24u);  // 001FDEFD subss xmm1, [esi+0x24]
+        if (!(c.xmm[0].f[0] >= c.xmm[1].f[0])) goto loc_001FDF1A;  // 001FDF05 jb 0x001FDF1A
+        LoadSS(c, 1, R32(c.esi + 0x24u));  // 001FDF07 movss xmm1, dword ptr [esi+0x24]
+        if (!(c.xmm[1].f[0] >= c.xmm[0].f[0])) goto loc_001FDF1A;  // 001FDF0F jb 0x001FDF1A
+    }
+    c.eax = 0x1u;  // 001FDF11 mov eax, 0x01
+    c.ecx = Pop(c);  // 001FDF16 pop ecx
+    return Ret(c, 0x4);  // 001FDF17 ret 0x04
+loc_001FDF1A:
+    c.eax = 0u;  // 001FDF1A xor eax, eax
+    c.ecx = Pop(c);  // 001FDF1C pop ecx
+    return Ret(c, 0x4);  // 001FDF1D ret 0x04
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(001FDE90) { decomp::exact::Sentient_IsYawInGoalArc(ctx); }
 
 // the actor in eax, the frame time on the stack (ret 4)
 DECOMP_FUNC(00201B90) {
@@ -5120,10 +4755,100 @@ DECOMP_FUNC(00201B90) {
 }
 
 // the actor in eax, the blend on the stack (ret 4)
-DECOMP_FUNC(001FFBA0) {
-    ctx.eax = decomp::Actor_RecordMoveHistoryBlended(ctx.eax, decomp::ArgF(ctx, 0));
-    ctx.esp += 8;
+namespace decomp::exact {
+// the move history slot from the actor's move: by the frame's blend f (0x0083eb9c / frame time * the argument, less
+// 0x0083ee28, over it) the old move (+0x75c) for f <= 0, the new one (+0x768) for f >= 1, else their blend scaled
+// to unit length; then Actor_AdvanceMoveHistory; eax as that leaves it
+static void Actor_RecordMoveHistoryBlended(X86Context& c) {
+    float fa = 0, fb = 0;
+    double da = 0, db = 0;
+    c.xmm[1].f[0] = float(int32_t(R32(0x8DDA9Cu)));  // 001FFBA0 cvtsi2ss xmm1, [0x008DDA9C]
+    LoadSS(c, 0, R32(0x83EB9Cu));  // 001FFBA8 movss xmm0, dword ptr [0x0083EB9C]
+    c.xmm[0].f[0] = c.xmm[0].f[0] / c.xmm[1].f[0];  // 001FFBB0 divss xmm0, xmm1
+    LoadSS(c, 1, R32(0x83EE28u));  // 001FFBB4 movss xmm1, dword ptr [0x0083EE28]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x4u);  // 001FFBBC mulss xmm0, [esp+0x04]
+    c.esp = c.esp - 0x8u;  // 001FFBC2 sub esp, 0x08
+    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[1].f[0];  // 001FFBC5 subss xmm0, xmm1
+    Push(c, c.ebx);  // 001FFBC9 push ebx
+    c.xmm[0].f[0] = c.xmm[0].f[0] / c.xmm[1].f[0];  // 001FFBCA divss xmm0, xmm1
+    c.xmm[1] = X86Xmm{};  // 001FFBCE xorps xmm1, xmm1
+    fa = c.xmm[1].f[0]; fb = c.xmm[0].f[0];
+    c.ebx = c.eax;  // 001FFBD4 mov ebx, eax
+    Push(c, c.esi);  // 001FFBD6 push esi
+    c.esi = R32(c.ebx + 0x1394u);  // 001FFBD7 mov esi, [ebx+0x1394]
+    if (fa >= fb) {  // 001FFBDD jb 0x001FFC06
+        c.eax = R32(c.ebx + 0x75Cu);  // 001FFBDF mov eax, [ebx+0x75C]
+        W32(c.ebx + c.esi * 8 + 0x1398u, c.eax);  // 001FFBE5 mov [ebx+esi*8+0x1398], eax
+        c.ecx = R32(c.ebx + 0x760u);  // 001FFBEC mov ecx, [ebx+0x760]
+        W32(c.ebx + c.esi * 8 + 0x139Cu, c.ecx);  // 001FFBF2 mov [ebx+esi*8+0x139C], ecx
+        CallAt(c, 0x001FB8B0, 0x001FFBFE);  // 001FFBF9 call 0x001FB8B0
+        c.esi = Pop(c);  // 001FFBFE pop esi
+        c.ebx = Pop(c);  // 001FFBFF pop ebx
+        c.esp = c.esp + 0x8u;  // 001FFC00 add esp, 0x08
+        return Ret(c, 0x4);  // 001FFC03 ret 0x04
+    }
+    LoadSS(c, 2, R32(0x83EB20u));  // 001FFC06 movss xmm2, dword ptr [0x0083EB20]
+    if (c.xmm[0].f[0] >= c.xmm[2].f[0]) {  // 001FFC11 jb 0x001FFC3A
+        c.edx = R32(c.ebx + 0x768u);  // 001FFC13 mov edx, [ebx+0x768]
+        W32(c.ebx + c.esi * 8 + 0x1398u, c.edx);  // 001FFC19 mov [ebx+esi*8+0x1398], edx
+        c.eax = R32(c.ebx + 0x76Cu);  // 001FFC20 mov eax, [ebx+0x76C]
+        W32(c.ebx + c.esi * 8 + 0x139Cu, c.eax);  // 001FFC26 mov [ebx+esi*8+0x139C], eax
+        CallAt(c, 0x001FB8B0, 0x001FFC32);  // 001FFC2D call 0x001FB8B0
+        c.esi = Pop(c);  // 001FFC32 pop esi
+        c.ebx = Pop(c);  // 001FFC33 pop ebx
+        c.esp = c.esp + 0x8u;  // 001FFC34 add esp, 0x08
+        return Ret(c, 0x4);  // 001FFC37 ret 0x04
+    }
+    LoadSS(c, 1, R32(c.ebx + 0x768u));  // 001FFC3A movss xmm1, dword ptr [ebx+0x768]
+    LoadSS(c, 3, R32(c.ebx + 0x76Cu));  // 001FFC42 movss xmm3, dword ptr [ebx+0x76C]
+    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FFC4A mulss xmm1, xmm0
+    c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[0].f[0];  // 001FFC4E subss xmm2, xmm0
+    c.xmm[3].f[0] = c.xmm[3].f[0] * c.xmm[0].f[0];  // 001FFC52 mulss xmm3, xmm0
+    LoadSS(c, 0, R32(c.ebx + 0x75Cu));  // 001FFC56 movss xmm0, dword ptr [ebx+0x75C]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[2].f[0];  // 001FFC5E mulss xmm0, xmm2
+    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 001FFC62 addss xmm0, xmm1
+    LoadSS(c, 1, R32(c.ebx + 0x760u));  // 001FFC66 movss xmm1, dword ptr [ebx+0x760]
+    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[2].f[0];  // 001FFC6E mulss xmm1, xmm2
+    c.xmm[1].f[0] = c.xmm[1].f[0] + c.xmm[3].f[0];  // 001FFC72 addss xmm1, xmm3
+    c.xmm[2] = c.xmm[1];  // 001FFC76 movaps xmm2, xmm1
+    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[1].f[0];  // 001FFC79 mulss xmm2, xmm1
+    W32(c.esp + 0xCu, c.xmm[1].u[0]);  // 001FFC7D movss [esp+0x0C], xmm1
+    c.xmm[1] = c.xmm[0];  // 001FFC83 movaps xmm1, xmm0
+    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FFC86 mulss xmm1, xmm0
+    c.xmm[2].f[0] = c.xmm[2].f[0] + c.xmm[1].f[0];  // 001FFC8A addss xmm2, xmm1
+    W32(c.esp + 0x14u, c.xmm[2].u[0]);  // 001FFC8E movss [esp+0x14], xmm2
+    x87_push(c, double(F(c.esp + 0x14u)));  // 001FFC94 fld [esp+0x14]
+    W32(c.esp + 0x8u, c.xmm[0].u[0]);  // 001FFC98 movss [esp+0x08], xmm0
+    CallAt(c, 0x0033ACF4, 0x001FFCA3);  // 001FFC9E call 0x0033ACF4
+    FstpF(c, c.esp + 0x14u);  // 001FFCA3 fstp [esp+0x14]
+    x87_push(c, double(F(c.esp + 0x14u)));  // 001FFCA7 fld [esp+0x14]
+    FstpF(c, c.esp + 0x14u);  // 001FFCAB fstp [esp+0x14]
+    x87_push(c, double(F(0x83EAFCu)));  // 001FFCAF fld [0x0083EAFC]
+    x87_push(c, double(F(c.esp + 0x14u)));  // 001FFCB5 fld [esp+0x14]
+    da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 001FFCB9 fucomip st0, st1
+    { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 001FFCBB fstp st0
+    SetHigh8(c.eax, LahfOf(da, db));  // 001FFCBD lahf
+    if (EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) {  // 001FFCC1 jnp 0x001FFCE2
+        LoadSS(c, 0, R32(0x83EB20u));  // 001FFCC3 movss xmm0, dword ptr [0x0083EB20]
+        c.xmm[0].f[0] = c.xmm[0].f[0] / F(c.esp + 0x14u);  // 001FFCCB divss xmm0, [esp+0x14]
+        c.xmm[1] = c.xmm[0];  // 001FFCD1 movaps xmm1, xmm0
+        c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.esp + 0x8u);  // 001FFCD4 mulss xmm1, [esp+0x08]
+        c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0xCu);  // 001FFCDA mulss xmm0, [esp+0x0C]
+        goto loc_001FFCEE;  // 001FFCE0 jmp 0x001FFCEE
+    }
+    LoadSS(c, 1, R32(c.esp + 0x8u));  // 001FFCE2 movss xmm1, dword ptr [esp+0x08]
+    LoadSS(c, 0, R32(c.esp + 0xCu));  // 001FFCE8 movss xmm0, dword ptr [esp+0x0C]
+loc_001FFCEE:
+    W32(c.ebx + c.esi * 8 + 0x1398u, c.xmm[1].u[0]);  // 001FFCEE movss [ebx+esi*8+0x1398], xmm1
+    W32(c.ebx + c.esi * 8 + 0x139Cu, c.xmm[0].u[0]);  // 001FFCF7 movss [ebx+esi*8+0x139C], xmm0
+    CallAt(c, 0x001FB8B0, 0x001FFD05);  // 001FFD00 call 0x001FB8B0
+    c.esi = Pop(c);  // 001FFD05 pop esi
+    c.ebx = Pop(c);  // 001FFD06 pop ebx
+    c.esp = c.esp + 0x8u;  // 001FFD07 add esp, 0x08
+    return Ret(c, 0x4);  // 001FFD0A ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(001FFBA0) { decomp::exact::Actor_RecordMoveHistoryBlended(ctx); }
 
 // the actor in ebx
 DECOMP_FUNC(001FB8B0) {
@@ -5156,10 +4881,125 @@ DECOMP_FUNC(001FE3C0) {
 }
 
 // the path in esi, the origin in ebx
-DECOMP_FUNC(001FEE70) {
-    ctx.eax = decomp::Path_AccumulateTrim(ctx.esi, ctx.ebx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// adds to the path's trim (+0x3b4) how far the origin (ebx) lies off the path's last legs: from the next-to-last
+// corner (+0x380 - 1, corners 0x1c bytes) on to +0x382, while the sum of each leg's sideways offset times its length
+// (+0x14) stays within 0x0083ebc8, the sum at the corner nearest the origin, plus the last leg's offset times its
+// length less +0x3c8. Nothing when the current corner (+0x386) is at or past the next-to-last. eax and xmm0..xmm2
+// as the game leaves them
+static void Path_AccumulateTrim(X86Context& c) {
+    float fa = 0, fb = 0;
+    double da = 0, db = 0;
+    c.eax = uint32_t(int32_t(int16_t(uint32_t(R16(c.esi + 0x386u)))));  // 001FEE70 movsx eax, word ptr [esi+0x386]
+    c.esp = c.esp - 0x24u;  // 001FEE77 sub esp, 0x24
+    Push(c, c.ebp);  // 001FEE7A push ebp
+    c.ebp = uint32_t(int32_t(int16_t(uint32_t(R16(c.esi + 0x380u)))));  // 001FEE7B movsx ebp, word ptr [esi+0x380]
+    c.ebp = c.ebp - 1u;  // 001FEE82 dec ebp
+    if (int32_t(c.ebp) <= int32_t(c.eax)) goto loc_001FF024;  // 001FEE85 jle 0x001FF024
+    x87_push(c, double(F(c.ebx)));  // 001FEE8B fld [ebx]
+    c.ecx = c.ebp;  // 001FEE8D mov ecx, ebp
+    c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(0x1Cu));  // 001FEE8F imul ecx, ecx, 0x1C
+    { uint32_t ea = (uint32_t)(c.ecx + c.esi + 0xFFFFFFE4u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d - s)); }  // 001FEE92 fsub [ecx+esi*1-0x1C]
+    FstpF(c, c.esp + 0x20u);  // 001FEE96 fstp [esp+0x20]
+    x87_push(c, double(F(c.ebx + 0x4u)));  // 001FEE9A fld [ebx+0x04]
+    { uint32_t ea = (uint32_t)(c.ecx + c.esi + 0xFFFFFFE8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d - s)); }  // 001FEE9D fsub [ecx+esi*1-0x18]
+    Push(c, c.edi);  // 001FEEA1 push edi
+    c.edi = c.ecx + c.esi * 1;  // 001FEEA2 lea edi, [ecx+esi*1]
+    FstpF(c, c.esp + 0x28u);  // 001FEEA5 fstp [esp+0x28]
+    x87_push(c, double(F(c.esp + 0x28u)));  // 001FEEA9 fld [esp+0x28]
+    { uint32_t ea = (uint32_t)(c.esp + 0x28u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 001FEEAD fmul [esp+0x28]
+    x87_push(c, double(F(c.esp + 0x24u)));  // 001FEEB1 fld [esp+0x24]
+    { uint32_t ea = (uint32_t)(c.esp + 0x24u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 001FEEB5 fmul [esp+0x24]
+    { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, (d + s)); x87_pop(c); }  // 001FEEB9 faddp st1, st0
+    CallAt(c, 0x0033ACF4, 0x001FEEC0);  // 001FEEBB call 0x0033ACF4
+    FstpF(c, c.esp + 0x18u);  // 001FEEC0 fstp [esp+0x18]
+    x87_push(c, double(F(c.esp + 0x18u)));  // 001FEEC4 fld [esp+0x18]
+    c.xmm[0] = X86Xmm{};  // 001FEEC8 xorps xmm0, xmm0
+    FstpF(c, c.esp + 0x14u);  // 001FEECB fstp [esp+0x14]
+    W32(c.esp + 0x8u, c.xmm[0].u[0]);  // 001FEECF movss [esp+0x08], xmm0
+    W32(c.esp + 0x18u, c.xmm[0].u[0]);  // 001FEED5 movss [esp+0x18], xmm0
+    goto loc_001FEEE0;  // 001FEEDB jmp 0x001FEEE0
+loc_001FEEE0:
+    x87_push(c, double(F(c.edi)));  // 001FEEE0 fld [edi]
+    W32(c.esp + 0x1Cu, c.edi);  // 001FEEE2 mov [esp+0x1C], edi
+    { uint32_t ea = (uint32_t)(c.ebx); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d - s)); }  // 001FEEE6 fsub [ebx]
+    FstpF(c, c.esp + 0x24u);  // 001FEEE8 fstp [esp+0x24]
+    x87_push(c, double(F(c.edi + 0x4u)));  // 001FEEEC fld [edi+0x04]
+    { uint32_t ea = (uint32_t)(c.ebx + 0x4u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d - s)); }  // 001FEEEF fsub [ebx+0x04]
+    FstpF(c, c.esp + 0x28u);  // 001FEEF2 fstp [esp+0x28]
+    x87_push(c, double(F(c.esp + 0x28u)));  // 001FEEF6 fld [esp+0x28]
+    { uint32_t ea = (uint32_t)(c.esp + 0x28u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 001FEEFA fmul [esp+0x28]
+    x87_push(c, double(F(c.esp + 0x24u)));  // 001FEEFE fld [esp+0x24]
+    { uint32_t ea = (uint32_t)(c.esp + 0x24u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 001FEF02 fmul [esp+0x24]
+    { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, (d + s)); x87_pop(c); }  // 001FEF06 faddp st1, st0
+    CallAt(c, 0x0033ACF4, 0x001FEF0D);  // 001FEF08 call 0x0033ACF4
+    FstpF(c, c.esp + 0x10u);  // 001FEF0D fstp [esp+0x10]
+    x87_push(c, double(F(c.esp + 0x10u)));  // 001FEF11 fld [esp+0x10]
+    FstpF(c, c.esp + 0x10u);  // 001FEF15 fstp [esp+0x10]
+    x87_push(c, double(F(c.esp + 0x10u)));  // 001FEF19 fld [esp+0x10]
+    x87_push(c, double(F(c.esp + 0x14u)));  // 001FEF1D fld [esp+0x14]
+    da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 001FEF21 fcomip st0, st1
+    { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 001FEF23 fstp st0
+    if (da >= db) {  // 001FEF25 jb 0x001FEF3F
+        LoadSS(c, 0, R32(c.esp + 0x10u));  // 001FEF27 movss xmm0, dword ptr [esp+0x10]
+        W32(c.esp + 0x14u, c.xmm[0].u[0]);  // 001FEF2D movss [esp+0x14], xmm0
+        LoadSS(c, 0, R32(c.esp + 0x8u));  // 001FEF33 movss xmm0, dword ptr [esp+0x08]
+        W32(c.esp + 0x18u, c.xmm[0].u[0]);  // 001FEF39 movss [esp+0x18], xmm0
+    }
+    c.eax = uint32_t(int32_t(int16_t(uint32_t(R16(c.esi + 0x382u)))));  // 001FEF3F movsx eax, word ptr [esi+0x382]
+    c.ebp = c.ebp + 1u;  // 001FEF46 inc ebp
+    c.edi = c.edi + 0x1Cu;  // 001FEF47 add edi, 0x1C
+    if (int32_t(c.ebp) < int32_t(c.eax)) {  // 001FEF4C jnl 0x001FEFA8
+        c.eax = R32(c.esp + 0x1Cu);  // 001FEF4E mov eax, [esp+0x1C]
+        LoadSS(c, 0, R32(c.eax + 0xCu));  // 001FEF52 movss xmm0, dword ptr [eax+0x0C]
+        c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x28u);  // 001FEF57 mulss xmm0, [esp+0x28]
+        LoadSS(c, 1, R32(c.eax + 0x10u));  // 001FEF5D movss xmm1, dword ptr [eax+0x10]
+        c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.esp + 0x24u);  // 001FEF62 mulss xmm1, [esp+0x24]
+        c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[1].f[0];  // 001FEF68 subss xmm0, xmm1
+        LoadSS(c, 1, R32(0x83EBC8u));  // 001FEF6C movss xmm1, dword ptr [0x0083EBC8]
+        W32(c.esp + 0x20u, c.xmm[0].u[0]);  // 001FEF74 movss [esp+0x20], xmm0
+        c.edx = R32(c.esp + 0x20u);  // 001FEF7A mov edx, [esp+0x20]
+        LoadSS(c, 0, R32(c.eax + 0x14u));  // 001FEF7E movss xmm0, dword ptr [eax+0x14]
+        c.edx = c.edx & 0x7FFFFFFFu;  // 001FEF83 and edx, 0x7FFFFFFF
+        W32(c.esp + 0xCu, c.edx);  // 001FEF89 mov [esp+0x0C], edx
+        c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0xCu);  // 001FEF8D mulss xmm0, [esp+0x0C]
+        c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x8u);  // 001FEF93 addss xmm0, [esp+0x08]
+        fa = c.xmm[1].f[0]; fb = c.xmm[0].f[0];
+        W32(c.esp + 0x8u, c.xmm[0].u[0]);  // 001FEF9C movss [esp+0x08], xmm0
+        if (fa >= fb) goto loc_001FEEE0;  // 001FEFA2 jnb 0x001FEEE0
+    }
+    c.eax = uint32_t(int32_t(int16_t(uint32_t(R16(c.esi + 0x380u)))));  // 001FEFA8 movsx eax, word ptr [esi+0x380]
+    c.eax = c.eax + 0xFFFFFFFEu;  // 001FEFAF add eax, 0xFFFFFFFE
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x1Cu));  // 001FEFB2 imul eax, eax, 0x1C
+    LoadSS(c, 1, R32(c.eax + c.esi * 1 + 0x4u));  // 001FEFB5 movss xmm1, dword ptr [eax+esi*1+0x04]
+    c.xmm[1].f[0] = c.xmm[1].f[0] - F(c.ebx + 0x4u);  // 001FEFBB subss xmm1, [ebx+0x04]
+    LoadSS(c, 2, R32(c.eax + c.esi * 1 + 0xCu));  // 001FEFC0 movss xmm2, dword ptr [eax+esi*1+0x0C]
+    LoadSS(c, 0, R32(c.eax + c.esi * 1));  // 001FEFC6 movss xmm0, dword ptr [eax+esi*1]
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.ebx);  // 001FEFCB subss xmm0, [ebx]
+    c.eax = c.eax + c.esi;  // 001FEFCF add eax, esi
+    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[1].f[0];  // 001FEFD1 mulss xmm2, xmm1
+    LoadSS(c, 1, R32(c.eax + 0x10u));  // 001FEFD5 movss xmm1, dword ptr [eax+0x10]
+    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FEFDA mulss xmm1, xmm0
+    LoadSS(c, 0, R32(c.eax + 0x14u));  // 001FEFDE movss xmm0, dword ptr [eax+0x14]
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esi + 0x3C8u);  // 001FEFE3 subss xmm0, [esi+0x3C8]
+    c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[1].f[0];  // 001FEFEB subss xmm2, xmm1
+    LoadSS(c, 1, R32(c.esi + 0x3B4u));  // 001FEFEF movss xmm1, dword ptr [esi+0x3B4]
+    W32(c.esp + 0x20u, c.xmm[2].u[0]);  // 001FEFF7 movss [esp+0x20], xmm2
+    c.ecx = R32(c.esp + 0x20u);  // 001FEFFD mov ecx, [esp+0x20]
+    c.ecx = c.ecx & 0x7FFFFFFFu;  // 001FF001 and ecx, 0x7FFFFFFF
+    W32(c.esp + 0xCu, c.ecx);  // 001FF007 mov [esp+0x0C], ecx
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0xCu);  // 001FF00B mulss xmm0, [esp+0x0C]
+    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x18u);  // 001FF011 addss xmm0, [esp+0x18]
+    c.xmm[1].f[0] = c.xmm[1].f[0] + c.xmm[0].f[0];  // 001FF017 addss xmm1, xmm0
+    W32(c.esi + 0x3B4u, c.xmm[1].u[0]);  // 001FF01B movss [esi+0x3B4], xmm1
+    c.edi = Pop(c);  // 001FF023 pop edi
+loc_001FF024:
+    c.ebp = Pop(c);  // 001FF024 pop ebp
+    c.esp = c.esp + 0x24u;  // 001FF025 add esp, 0x24
+    return Ret(c);  // 001FF028 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(001FEE70) { decomp::exact::Path_AccumulateTrim(ctx); }
 
 // the path in ecx, the position in eax, the point in esi, the distance squared in xmm4; the answer in eax
 DECOMP_FUNC(001FCBF0) {
@@ -5174,10 +5014,295 @@ DECOMP_FUNC(001FC750) {
 }
 
 // the path in esi, the origin in ecx
-DECOMP_FUNC(001FE820) {
-    ctx.eax = decomp::Path_RefreshForwardLookahead(ctx.esi, ctx.ecx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// the path's forward lookahead direction (+0x3a8): the lookahead (+0x39c) itself for a path of one leg, flag 1 of
+// +0x3bc, or an end (+0x3cc) ahead along it from the origin (ecx) moved on by the lookahead length (+0x3b0, at most
+// 0x0083eb3c); otherwise toward the point on the legs behind, from the last corner ahead of that point back to the
+// current one (+0x386), where the sideways offsets times the leg lengths add up to the trim (+0x3b4), as a unit
+// vector. eax and xmm0..xmm7 as the game leaves them
+static void Path_RefreshForwardLookahead(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    double da = 0, db = 0;
+    SetLow16(c.eax, uint32_t(R16(c.esi + 0x380u)));  // 001FE820 mov ax, word ptr [esi+0x380]
+    c.esp = c.esp - 0x8u;  // 001FE827 sub esp, 0x08
+    c.edx = 0x1u;  // 001FE82A mov edx, 0x01
+    ua = (c.eax & 0xFFFF); ub = (c.edx & 0xFFFF);
+    Push(c, c.ebx);  // 001FE832 push ebx
+    if (int16_t(ua) <= int16_t(ub)) goto loc_001FE8FF;  // 001FE833 jle 0x001FE8FF
+    if ((uint32_t(R8(c.esi + 0x3BCu)) & (c.edx & 0xFF)) != 0) goto loc_001FE8FF;  // 001FE83F jnz 0x001FE8FF
+    LoadSS(c, 1, R32(c.esi + 0x3B0u));  // 001FE845 movss xmm1, dword ptr [esi+0x3B0]
+    LoadSS(c, 0, R32(0x83EB3Cu));  // 001FE84D movss xmm0, dword ptr [0x0083EB3C]
+    if (!(c.xmm[1].f[0] > c.xmm[0].f[0])) goto loc_001FE8D6;  // 001FE858 jbe 0x001FE8D6
+    LoadSS(c, 2, R32(c.esi + 0x39Cu));  // 001FE85A movss xmm2, dword ptr [esi+0x39C]
+    LoadSS(c, 3, R32(c.esi + 0x3A0u));  // 001FE862 movss xmm3, dword ptr [esi+0x3A0]
+    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[0].f[0];  // 001FE86A mulss xmm2, xmm0
+    c.xmm[2].f[0] = c.xmm[2].f[0] + F(c.ecx);  // 001FE86E addss xmm2, [ecx]
+    c.xmm[3].f[0] = c.xmm[3].f[0] * c.xmm[0].f[0];  // 001FE872 mulss xmm3, xmm0
+loc_001FE876:
+    c.xmm[3].f[0] = c.xmm[3].f[0] + F(c.ecx + 0x4u);  // 001FE876 addss xmm3, [ecx+0x04]
+    LoadSS(c, 6, R32(c.esi + 0x3CCu));  // 001FE87B movss xmm6, dword ptr [esi+0x3CC]
+    LoadSS(c, 5, R32(c.esi + 0x3D0u));  // 001FE883 movss xmm5, dword ptr [esi+0x3D0]
+    LoadSS(c, 4, R32(c.esi + 0x39Cu));  // 001FE88B movss xmm4, dword ptr [esi+0x39C]
+    c.xmm[7] = X86Xmm{};  // 001FE893 xorps xmm7, xmm7
+    c.xmm[6].f[0] = c.xmm[6].f[0] - c.xmm[2].f[0];  // 001FE896 subss xmm6, xmm2
+    c.xmm[5].f[0] = c.xmm[5].f[0] - c.xmm[3].f[0];  // 001FE89A subss xmm5, xmm3
+    c.xmm[1] = c.xmm[6];  // 001FE89E movaps xmm1, xmm6
+    c.xmm[0] = c.xmm[5];  // 001FE8A1 movaps xmm0, xmm5
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esi + 0x3A0u);  // 001FE8A4 mulss xmm0, [esi+0x3A0]
+    c.xmm[4].f[0] = c.xmm[4].f[0] * c.xmm[1].f[0];  // 001FE8AC mulss xmm4, xmm1
+    c.xmm[4].f[0] = c.xmm[4].f[0] + c.xmm[0].f[0];  // 001FE8B0 addss xmm4, xmm0
+    if (!(c.xmm[4].f[0] > c.xmm[7].f[0])) goto loc_001FE91C;  // 001FE8B7 jbe 0x001FE91C
+    c.edx = R32(c.esi + 0x39Cu);  // 001FE8B9 mov edx, [esi+0x39C]
+    c.eax = R32(c.esi + 0x3A0u);  // 001FE8BF mov eax, [esi+0x3A0]
+    W32(c.esi + 0x3A8u, c.edx);  // 001FE8C5 mov [esi+0x3A8], edx
+    W32(c.esi + 0x3ACu, c.eax);  // 001FE8CB mov [esi+0x3AC], eax
+    c.ebx = Pop(c);  // 001FE8D1 pop ebx
+    c.esp = c.esp + 0x8u;  // 001FE8D2 add esp, 0x08
+    return Ret(c);  // 001FE8D5 ret
+loc_001FE8D6:
+    LoadSS(c, 2, R32(c.esi + 0x3B0u));  // 001FE8D6 movss xmm2, dword ptr [esi+0x3B0]
+    c.xmm[2].f[0] = c.xmm[2].f[0] * F(c.esi + 0x39Cu);  // 001FE8DE mulss xmm2, [esi+0x39C]
+    LoadSS(c, 3, R32(c.esi + 0x3B0u));  // 001FE8E6 movss xmm3, dword ptr [esi+0x3B0]
+    c.xmm[2].f[0] = c.xmm[2].f[0] + F(c.ecx);  // 001FE8EE addss xmm2, [ecx]
+    c.xmm[3].f[0] = c.xmm[3].f[0] * F(c.esi + 0x3A0u);  // 001FE8F2 mulss xmm3, [esi+0x3A0]
+    goto loc_001FE876;  // 001FE8FA jmp 0x001FE876
+loc_001FE8FF:
+    c.eax = R32(c.esi + 0x39Cu);  // 001FE8FF mov eax, [esi+0x39C]
+    c.ecx = R32(c.esi + 0x3A0u);  // 001FE905 mov ecx, [esi+0x3A0]
+    W32(c.esi + 0x3A8u, c.eax);  // 001FE90B mov [esi+0x3A8], eax
+    W32(c.esi + 0x3ACu, c.ecx);  // 001FE911 mov [esi+0x3AC], ecx
+    c.ebx = Pop(c);  // 001FE917 pop ebx
+    c.esp = c.esp + 0x8u;  // 001FE918 add esp, 0x08
+    return Ret(c);  // 001FE91B ret
+loc_001FE91C:
+    c.ebx = uint32_t(int32_t(int16_t(uint32_t(R16(c.esi + 0x386u)))));  // 001FE91C movsx ebx, word ptr [esi+0x386]
+    c.eax = uint32_t(int32_t(int16_t((c.eax & 0xFFFF))));  // 001FE923 movsx eax, ax
+    c.eax = c.eax - 0x2u;  // 001FE926 sub eax, 0x02
+    ua = c.eax; ub = c.ebx;
+    Push(c, c.edi);  // 001FE92B push edi
+    if (int32_t(ua) < int32_t(ub)) goto loc_001FE974;  // 001FE92C jl 0x001FE974
+    c.ecx = c.eax;  // 001FE92E mov ecx, eax
+    c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(0x1Cu));  // 001FE930 imul ecx, ecx, 0x1C
+    c.ecx = c.ecx + c.esi;  // 001FE933 add ecx, esi
+loc_001FE935:
+    LoadSS(c, 1, R32(c.ecx));  // 001FE935 movss xmm1, dword ptr [ecx]
+    LoadSS(c, 0, R32(c.ecx + 0x4u));  // 001FE939 movss xmm0, dword ptr [ecx+0x04]
+    LoadSS(c, 4, R32(c.esi + 0x39Cu));  // 001FE93E movss xmm4, dword ptr [esi+0x39C]
+    c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[2].f[0];  // 001FE946 subss xmm1, xmm2
+    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[3].f[0];  // 001FE94A subss xmm0, xmm3
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esi + 0x3A0u);  // 001FE94E mulss xmm0, [esi+0x3A0]
+    c.xmm[4].f[0] = c.xmm[4].f[0] * c.xmm[1].f[0];  // 001FE956 mulss xmm4, xmm1
+    c.xmm[4].f[0] = c.xmm[4].f[0] + c.xmm[0].f[0];  // 001FE95A addss xmm4, xmm0
+    if (!(c.xmm[7].f[0] >= c.xmm[4].f[0])) goto loc_001FE992;  // 001FE961 jb 0x001FE992
+    c.edi = uint32_t(int32_t(int16_t(uint32_t(R16(c.esi + 0x386u)))));  // 001FE963 movsx edi, word ptr [esi+0x386]
+    c.eax = c.eax - 1u;  // 001FE96A dec eax
+    c.ecx = c.ecx - 0x1Cu;  // 001FE96B sub ecx, 0x1C
+    c.edx = 0u;  // 001FE96E xor edx, edx
+    if (int32_t(c.eax) >= int32_t(c.edi)) goto loc_001FE935;  // 001FE972 jnl 0x001FE935
+loc_001FE974:
+    c.eax = R32(c.esi + 0x39Cu);  // 001FE974 mov eax, [esi+0x39C]
+    c.ecx = R32(c.esi + 0x3A0u);  // 001FE97A mov ecx, [esi+0x3A0]
+    W32(c.esi + 0x3A8u, c.eax);  // 001FE980 mov [esi+0x3A8], eax
+    W32(c.esi + 0x3ACu, c.ecx);  // 001FE986 mov [esi+0x3AC], ecx
+loc_001FE98C:
+    c.edi = Pop(c);  // 001FE98C pop edi
+    c.ebx = Pop(c);  // 001FE98D pop ebx
+    c.esp = c.esp + 0x8u;  // 001FE98E add esp, 0x08
+    return Ret(c);  // 001FE991 ret
+loc_001FE992:
+    c.edi = c.eax;  // 001FE992 mov edi, eax
+    c.edi = uint32_t(uint32_t(c.edi) * uint32_t(0x1Cu));  // 001FE994 imul edi, edi, 0x1C
+    c.edi = c.edi + c.esi;  // 001FE997 add edi, esi
+    if (c.edx == 0) {  // 001FE99B jnz 0x001FE9B6
+        LoadSS(c, 6, R32(c.edi + 0x1Cu));  // 001FE99D movss xmm6, dword ptr [edi+0x1C]
+        LoadSS(c, 5, R32(c.edi + 0x20u));  // 001FE9A2 movss xmm5, dword ptr [edi+0x20]
+        LoadSS(c, 0, R32(c.ecx + 0x14u));  // 001FE9A7 movss xmm0, dword ptr [ecx+0x14]
+        c.xmm[6].f[0] = c.xmm[6].f[0] - c.xmm[2].f[0];  // 001FE9AC subss xmm6, xmm2
+        c.xmm[5].f[0] = c.xmm[5].f[0] - c.xmm[3].f[0];  // 001FE9B0 subss xmm5, xmm3
+        goto loc_001FE9BE;  // 001FE9B4 jmp 0x001FE9BE
+    }
+    LoadSS(c, 0, R32(c.esi + 0x3C8u));  // 001FE9B6 movss xmm0, dword ptr [esi+0x3C8]
+loc_001FE9BE:
+    c.xmm[5].f[0] = c.xmm[5].f[0] * F(c.esi + 0x3A0u);  // 001FE9BE mulss xmm5, [esi+0x3A0]
+    LoadSS(c, 1, R32(c.esi + 0x39Cu));  // 001FE9C6 movss xmm1, dword ptr [esi+0x39C]
+    LoadSS(c, 7, R32(c.ecx + 0xCu));  // 001FE9CE movss xmm7, dword ptr [ecx+0x0C]
+    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[6].f[0];  // 001FE9D3 mulss xmm1, xmm6
+    LoadSS(c, 6, R32(c.ecx + 0x4u));  // 001FE9D7 movss xmm6, dword ptr [ecx+0x04]
+    c.xmm[1].f[0] = c.xmm[1].f[0] + c.xmm[5].f[0];  // 001FE9DC addss xmm1, xmm5
+    c.xmm[5] = c.xmm[1];  // 001FE9E0 movaps xmm5, xmm1
+    c.xmm[5].f[0] = c.xmm[5].f[0] - c.xmm[4].f[0];  // 001FE9E3 subss xmm5, xmm4
+    LoadSS(c, 4, R32(c.esi + 0x3B4u));  // 001FE9E7 movss xmm4, dword ptr [esi+0x3B4]
+    c.xmm[1].f[0] = c.xmm[1].f[0] / c.xmm[5].f[0];  // 001FE9EF divss xmm1, xmm5
+    LoadSS(c, 5, R32(c.ecx));  // 001FE9F3 movss xmm5, dword ptr [ecx]
+    c.xmm[6].f[0] = c.xmm[6].f[0] - c.xmm[3].f[0];  // 001FE9F7 subss xmm6, xmm3
+    c.xmm[7].f[0] = c.xmm[7].f[0] * c.xmm[6].f[0];  // 001FE9FB mulss xmm7, xmm6
+    LoadSS(c, 6, R32(c.ecx + 0x10u));  // 001FE9FF movss xmm6, dword ptr [ecx+0x10]
+    c.xmm[5].f[0] = c.xmm[5].f[0] - c.xmm[2].f[0];  // 001FEA04 subss xmm5, xmm2
+    c.xmm[6].f[0] = c.xmm[6].f[0] * c.xmm[5].f[0];  // 001FEA08 mulss xmm6, xmm5
+    c.xmm[7].f[0] = c.xmm[7].f[0] - c.xmm[6].f[0];  // 001FEA0C subss xmm7, xmm6
+    W32(c.esp + 0x8u, c.xmm[7].u[0]);  // 001FEA10 movss [esp+0x08], xmm7
+    c.edx = R32(c.esp + 0x8u);  // 001FEA16 mov edx, [esp+0x08]
+    c.edx = c.edx & 0x7FFFFFFFu;  // 001FEA1A and edx, 0x7FFFFFFF
+    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FEA20 mulss xmm1, xmm0
+    W32(c.esp + 0x8u, c.edx);  // 001FEA24 mov [esp+0x08], edx
+    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[1].f[0];  // 001FEA28 subss xmm0, xmm1
+    LoadSS(c, 1, R32(c.esp + 0x8u));  // 001FEA2C movss xmm1, dword ptr [esp+0x08]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[1].f[0];  // 001FEA32 mulss xmm0, xmm1
+    if (c.xmm[0].f[0] >= c.xmm[4].f[0]) {  // 001FEA39 jb 0x001FEB06
+        c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[4].f[0];  // 001FEA3F subss xmm0, xmm4
+        LoadSS(c, 4, R32(c.ecx));  // 001FEA43 movss xmm4, dword ptr [ecx]
+        c.xmm[0].f[0] = c.xmm[0].f[0] / c.xmm[1].f[0];  // 001FEA47 divss xmm0, xmm1
+        LoadSS(c, 1, R32(c.ecx + 0xCu));  // 001FEA4B movss xmm1, dword ptr [ecx+0x0C]
+        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FEA50 mulss xmm1, xmm0
+        c.xmm[4].f[0] = c.xmm[4].f[0] - c.xmm[1].f[0];  // 001FEA54 subss xmm4, xmm1
+        c.xmm[4].f[0] = c.xmm[4].f[0] - c.xmm[2].f[0];  // 001FEA58 subss xmm4, xmm2
+        W32(c.esi + 0x3A8u, c.xmm[4].u[0]);  // 001FEA5C movss [esi+0x3A8], xmm4
+        LoadSS(c, 1, R32(c.ecx + 0x10u));  // 001FEA64 movss xmm1, dword ptr [ecx+0x10]
+        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FEA69 mulss xmm1, xmm0
+        LoadSS(c, 0, R32(c.ecx + 0x4u));  // 001FEA6D movss xmm0, dword ptr [ecx+0x04]
+        c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[1].f[0];  // 001FEA72 subss xmm0, xmm1
+        c.xmm[1] = c.xmm[4];  // 001FEA76 movaps xmm1, xmm4
+        c.xmm[2] = c.xmm[1];  // 001FEA79 movaps xmm2, xmm1
+        c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[3].f[0];  // 001FEA7C subss xmm0, xmm3
+        c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[1].f[0];  // 001FEA80 mulss xmm2, xmm1
+        c.xmm[1] = c.xmm[0];  // 001FEA84 movaps xmm1, xmm0
+        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FEA87 mulss xmm1, xmm0
+        c.xmm[2].f[0] = c.xmm[2].f[0] + c.xmm[1].f[0];  // 001FEA8B addss xmm2, xmm1
+        W32(c.esp + 0x8u, c.xmm[2].u[0]);  // 001FEA8F movss [esp+0x08], xmm2
+        x87_push(c, double(F(c.esp + 0x8u)));  // 001FEA95 fld [esp+0x08]
+        W32(c.esi + 0x3ACu, c.xmm[0].u[0]);  // 001FEA99 movss [esi+0x3AC], xmm0
+        CallAt(c, 0x0033ACF4, 0x001FEAA6);  // 001FEAA1 call 0x0033ACF4
+        FstpF(c, c.esp + 0x8u);  // 001FEAA6 fstp [esp+0x08]
+        x87_push(c, double(F(c.esp + 0x8u)));  // 001FEAAA fld [esp+0x08]
+        FstpF(c, c.esp + 0x8u);  // 001FEAAE fstp [esp+0x08]
+        x87_push(c, double(F(0x83EAFCu)));  // 001FEAB2 fld [0x0083EAFC]
+        x87_push(c, double(F(c.esp + 0x8u)));  // 001FEAB8 fld [esp+0x08]
+        da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 001FEABC fucomip st0, st1
+        { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 001FEABE fstp st0
+        SetHigh8(c.eax, LahfOf(da, db));  // 001FEAC0 lahf
+        if (!EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_001FE98C;  // 001FEAC4 jnp 0x001FE98C
+        LoadSS(c, 0, R32(0x83EB20u));  // 001FEACA movss xmm0, dword ptr [0x0083EB20]
+        c.xmm[0].f[0] = c.xmm[0].f[0] / F(c.esp + 0x8u);  // 001FEAD2 divss xmm0, [esp+0x08]
+        LoadSS(c, 1, R32(c.esi + 0x3A8u));  // 001FEAD8 movss xmm1, dword ptr [esi+0x3A8]
+        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FEAE0 mulss xmm1, xmm0
+        W32(c.esi + 0x3A8u, c.xmm[1].u[0]);  // 001FEAE4 movss [esi+0x3A8], xmm1
+        LoadSS(c, 1, R32(c.esi + 0x3ACu));  // 001FEAEC movss xmm1, dword ptr [esi+0x3AC]
+        c.edi = Pop(c);  // 001FEAF4 pop edi
+        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FEAF5 mulss xmm1, xmm0
+        W32(c.esi + 0x3ACu, c.xmm[1].u[0]);  // 001FEAF9 movss [esi+0x3AC], xmm1
+        c.ebx = Pop(c);  // 001FEB01 pop ebx
+        c.esp = c.esp + 0x8u;  // 001FEB02 add esp, 0x08
+        return Ret(c);  // 001FEB05 ret
+    }
+    c.ecx = c.edi + 0xCu;  // 001FEB06 lea ecx, [edi+0x0C]
+    c.esp = c.esp;  // 001FEB09 lea esp, [esp]
+loc_001FEB10:
+    if (int32_t(c.eax) > int32_t(c.ebx)) {  // 001FEB12 jle 0x001FEC35
+        LoadSS(c, 5, R32(c.ecx - 0x28u));  // 001FEB18 movss xmm5, dword ptr [ecx-0x28]
+        LoadSS(c, 1, R32(c.ecx - 0x24u));  // 001FEB1D movss xmm1, dword ptr [ecx-0x24]
+        LoadSS(c, 6, R32(c.ecx - 0x18u));  // 001FEB22 movss xmm6, dword ptr [ecx-0x18]
+        c.ecx = c.ecx - 0x1Cu;  // 001FEB27 sub ecx, 0x1C
+        c.xmm[5].f[0] = c.xmm[5].f[0] - c.xmm[2].f[0];  // 001FEB2A subss xmm5, xmm2
+        c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[3].f[0];  // 001FEB2E subss xmm1, xmm3
+        c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ecx);  // 001FEB32 mulss xmm1, [ecx]
+        c.xmm[6].f[0] = c.xmm[6].f[0] * c.xmm[5].f[0];  // 001FEB36 mulss xmm6, xmm5
+        LoadSS(c, 5, R32(c.ecx + 0x8u));  // 001FEB3A movss xmm5, dword ptr [ecx+0x08]
+        c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[6].f[0];  // 001FEB3F subss xmm1, xmm6
+        W32(c.esp + 0xCu, c.xmm[1].u[0]);  // 001FEB43 movss [esp+0x0C], xmm1
+        c.edx = R32(c.esp + 0xCu);  // 001FEB49 mov edx, [esp+0x0C]
+        c.edx = c.edx & 0x7FFFFFFFu;  // 001FEB4D and edx, 0x7FFFFFFF
+        W32(c.esp + 0x8u, c.edx);  // 001FEB53 mov [esp+0x08], edx
+        LoadSS(c, 1, R32(c.esp + 0x8u));  // 001FEB57 movss xmm1, dword ptr [esp+0x08]
+        c.xmm[5].f[0] = c.xmm[5].f[0] * c.xmm[1].f[0];  // 001FEB5D mulss xmm5, xmm1
+        c.xmm[5].f[0] = c.xmm[5].f[0] + c.xmm[0].f[0];  // 001FEB61 addss xmm5, xmm0
+        c.eax = c.eax - 1u;  // 001FEB65 dec eax
+        c.xmm[0] = c.xmm[5];  // 001FEB66 movaps xmm0, xmm5
+        if (c.xmm[4].f[0] > c.xmm[0].f[0]) goto loc_001FEB10;  // 001FEB6C jnbe 0x001FEB10
+        c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[4].f[0];  // 001FEB6E subss xmm0, xmm4
+        LoadSS(c, 4, R32(c.ecx - 0xCu));  // 001FEB72 movss xmm4, dword ptr [ecx-0x0C]
+        c.xmm[0].f[0] = c.xmm[0].f[0] / c.xmm[1].f[0];  // 001FEB77 divss xmm0, xmm1
+        LoadSS(c, 1, R32(c.ecx));  // 001FEB7B movss xmm1, dword ptr [ecx]
+        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FEB7F mulss xmm1, xmm0
+        c.xmm[4].f[0] = c.xmm[4].f[0] - c.xmm[1].f[0];  // 001FEB83 subss xmm4, xmm1
+        c.xmm[4].f[0] = c.xmm[4].f[0] - c.xmm[2].f[0];  // 001FEB87 subss xmm4, xmm2
+        W32(c.esi + 0x3A8u, c.xmm[4].u[0]);  // 001FEB8B movss [esi+0x3A8], xmm4
+        LoadSS(c, 1, R32(c.ecx + 0x4u));  // 001FEB93 movss xmm1, dword ptr [ecx+0x04]
+        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FEB98 mulss xmm1, xmm0
+        LoadSS(c, 0, R32(c.ecx - 0x8u));  // 001FEB9C movss xmm0, dword ptr [ecx-0x08]
+        c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[1].f[0];  // 001FEBA1 subss xmm0, xmm1
+        c.xmm[1] = c.xmm[4];  // 001FEBA5 movaps xmm1, xmm4
+        c.xmm[2] = c.xmm[1];  // 001FEBA8 movaps xmm2, xmm1
+        c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[3].f[0];  // 001FEBAB subss xmm0, xmm3
+        c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[1].f[0];  // 001FEBAF mulss xmm2, xmm1
+        c.xmm[1] = c.xmm[0];  // 001FEBB3 movaps xmm1, xmm0
+        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FEBB6 mulss xmm1, xmm0
+        c.xmm[2].f[0] = c.xmm[2].f[0] + c.xmm[1].f[0];  // 001FEBBA addss xmm2, xmm1
+        W32(c.esp + 0x8u, c.xmm[2].u[0]);  // 001FEBBE movss [esp+0x08], xmm2
+        x87_push(c, double(F(c.esp + 0x8u)));  // 001FEBC4 fld [esp+0x08]
+        W32(c.esi + 0x3ACu, c.xmm[0].u[0]);  // 001FEBC8 movss [esi+0x3AC], xmm0
+        CallAt(c, 0x0033ACF4, 0x001FEBD5);  // 001FEBD0 call 0x0033ACF4
+        FstpF(c, c.esp + 0xCu);  // 001FEBD5 fstp [esp+0x0C]
+        x87_push(c, double(F(c.esp + 0xCu)));  // 001FEBD9 fld [esp+0x0C]
+        FstpF(c, c.esp + 0x8u);  // 001FEBDD fstp [esp+0x08]
+        x87_push(c, double(F(0x83EAFCu)));  // 001FEBE1 fld [0x0083EAFC]
+        x87_push(c, double(F(c.esp + 0x8u)));  // 001FEBE7 fld [esp+0x08]
+        da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 001FEBEB fucomip st0, st1
+        { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 001FEBED fstp st0
+        SetHigh8(c.eax, LahfOf(da, db));  // 001FEBEF lahf
+        if (!EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_001FE98C;  // 001FEBF3 jnp 0x001FE98C
+        LoadSS(c, 0, R32(0x83EB20u));  // 001FEBF9 movss xmm0, dword ptr [0x0083EB20]
+        c.xmm[0].f[0] = c.xmm[0].f[0] / F(c.esp + 0x8u);  // 001FEC01 divss xmm0, [esp+0x08]
+        LoadSS(c, 1, R32(c.esi + 0x3A8u));  // 001FEC07 movss xmm1, dword ptr [esi+0x3A8]
+        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FEC0F mulss xmm1, xmm0
+        W32(c.esi + 0x3A8u, c.xmm[1].u[0]);  // 001FEC13 movss [esi+0x3A8], xmm1
+        LoadSS(c, 1, R32(c.esi + 0x3ACu));  // 001FEC1B movss xmm1, dword ptr [esi+0x3AC]
+        c.edi = Pop(c);  // 001FEC23 pop edi
+        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FEC24 mulss xmm1, xmm0
+        W32(c.esi + 0x3ACu, c.xmm[1].u[0]);  // 001FEC28 movss [esi+0x3AC], xmm1
+        c.ebx = Pop(c);  // 001FEC30 pop ebx
+        c.esp = c.esp + 0x8u;  // 001FEC31 add esp, 0x08
+        return Ret(c);  // 001FEC34 ret
+    }
+    c.ebx = uint32_t(uint32_t(c.ebx) * uint32_t(0x1Cu));  // 001FEC35 imul ebx, ebx, 0x1C
+    LoadSS(c, 0, R32(c.ebx + c.esi * 1));  // 001FEC38 movss xmm0, dword ptr [ebx+esi*1]
+    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[2].f[0];  // 001FEC3D subss xmm0, xmm2
+    c.eax = c.ebx + c.esi * 1;  // 001FEC41 lea eax, [ebx+esi*1]
+    W32(c.esi + 0x3A8u, c.xmm[0].u[0]);  // 001FEC44 movss [esi+0x3A8], xmm0
+    LoadSS(c, 0, R32(c.eax + 0x4u));  // 001FEC4C movss xmm0, dword ptr [eax+0x04]
+    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[3].f[0];  // 001FEC51 subss xmm0, xmm3
+    W32(c.esi + 0x3ACu, c.xmm[0].u[0]);  // 001FEC55 movss [esi+0x3AC], xmm0
+    LoadSS(c, 1, R32(c.esi + 0x3A8u));  // 001FEC5D movss xmm1, dword ptr [esi+0x3A8]
+    c.xmm[2] = c.xmm[1];  // 001FEC65 movaps xmm2, xmm1
+    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[1].f[0];  // 001FEC68 mulss xmm2, xmm1
+    c.xmm[1] = c.xmm[0];  // 001FEC6C movaps xmm1, xmm0
+    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FEC6F mulss xmm1, xmm0
+    c.xmm[2].f[0] = c.xmm[2].f[0] + c.xmm[1].f[0];  // 001FEC73 addss xmm2, xmm1
+    W32(c.esp + 0x8u, c.xmm[2].u[0]);  // 001FEC77 movss [esp+0x08], xmm2
+    x87_push(c, double(F(c.esp + 0x8u)));  // 001FEC7D fld [esp+0x08]
+    CallAt(c, 0x0033ACF4, 0x001FEC86);  // 001FEC81 call 0x0033ACF4
+    FstpF(c, c.esp + 0xCu);  // 001FEC86 fstp [esp+0x0C]
+    x87_push(c, double(F(c.esp + 0xCu)));  // 001FEC8A fld [esp+0x0C]
+    FstpF(c, c.esp + 0x8u);  // 001FEC8E fstp [esp+0x08]
+    x87_push(c, double(F(0x83EAFCu)));  // 001FEC92 fld [0x0083EAFC]
+    x87_push(c, double(F(c.esp + 0x8u)));  // 001FEC98 fld [esp+0x08]
+    da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 001FEC9C fucomip st0, st1
+    { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 001FEC9E fstp st0
+    SetHigh8(c.eax, LahfOf(da, db));  // 001FECA0 lahf
+    if (!EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_001FE98C;  // 001FECA4 jnp 0x001FE98C
+    LoadSS(c, 0, R32(0x83EB20u));  // 001FECAA movss xmm0, dword ptr [0x0083EB20]
+    c.xmm[0].f[0] = c.xmm[0].f[0] / F(c.esp + 0x8u);  // 001FECB2 divss xmm0, [esp+0x08]
+    LoadSS(c, 1, R32(c.esi + 0x3A8u));  // 001FECB8 movss xmm1, dword ptr [esi+0x3A8]
+    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FECC0 mulss xmm1, xmm0
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esi + 0x3ACu);  // 001FECC4 mulss xmm0, [esi+0x3AC]
+    c.edi = Pop(c);  // 001FECCC pop edi
+    W32(c.esi + 0x3A8u, c.xmm[1].u[0]);  // 001FECCD movss [esi+0x3A8], xmm1
+    W32(c.esi + 0x3ACu, c.xmm[0].u[0]);  // 001FECD5 movss [esi+0x3AC], xmm0
+    c.ebx = Pop(c);  // 001FECDD pop ebx
+    c.esp = c.esp + 0x8u;  // 001FECDE add esp, 0x08
+    return Ret(c);  // 001FECE1 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(001FE820) { decomp::exact::Path_RefreshForwardLookahead(ctx); }
 
 // the node in eax, the actor in edx; the enemy and the record's out pointer the arguments, popped by the callee
 DECOMP_FUNC(002038B0) {
@@ -5258,10 +5383,65 @@ DECOMP_FUNC(001FCB40) {
 }
 
 // the actor in ecx
-DECOMP_FUNC(001FD6F0) {
-    decomp::Actor_UpdateFollowLeader(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// the leader the actor follows (+0x7c8, with its entity +0x7cc), in move modes 1 and 7 (+0x278) only: up the chain
+// of leaders (+0x7c8) to the one that leads itself, kept while its time (+0x7c0, plus 0x008dda9c once the time at
+// +0x328 of its entity has come) has not run out and it does not follow this actor's entity; else none
+static void Actor_UpdateFollowLeader(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.eax = R32(c.ecx + 0x278u);  // 001FD6F0 mov eax, [ecx+0x278]
+    ua = c.eax; ub = 0x1u;
+    Push(c, c.edi);  // 001FD6F9 push edi
+    if (ua == ub) goto loc_001FD711;  // 001FD6FA jz 0x001FD711
+    if (c.eax == 0x7u) goto loc_001FD711;  // 001FD6FF jz 0x001FD711
+    c.edi = 0u;  // 001FD701 xor edi, edi
+loc_001FD703:
+    W32(c.ecx + 0x7C8u, c.edi);  // 001FD703 mov [ecx+0x7C8], edi
+    W32(c.ecx + 0x7CCu, c.edi);  // 001FD709 mov [ecx+0x7CC], edi
+    c.edi = Pop(c);  // 001FD70F pop edi
+    return Ret(c);  // 001FD710 ret
+loc_001FD711:
+    if (R32(c.ecx + 0x7C8u) == c.ecx) goto loc_001FD787;  // 001FD717 jz 0x001FD787
+    c.eax = c.ecx;  // 001FD719 mov eax, ecx
+    c.edi = 0u;  // 001FD71B xor edi, edi
+    c.ecx = c.ecx;  // 001FD71D lea ecx, [ecx]
+loc_001FD720:
+    c.eax = R32(c.eax + 0x7C8u);  // 001FD720 mov eax, [eax+0x7C8]
+    if (c.eax == c.edi) goto loc_001FD703;  // 001FD728 jz 0x001FD703
+    if (R32(c.eax + 0x7C8u) != c.eax) goto loc_001FD720;  // 001FD730 jnz 0x001FD720
+    c.edx = R32(c.eax + 0x7C0u);  // 001FD732 mov edx, [eax+0x7C0]
+    Push(c, c.ebx);  // 001FD738 push ebx
+    c.ebx = R32(c.eax);  // 001FD739 mov ebx, [eax]
+    Push(c, c.ebp);  // 001FD73B push ebp
+    c.ebp = R32(c.ebx + 0x328u);  // 001FD73C mov ebp, [ebx+0x328]
+    Push(c, c.esi);  // 001FD742 push esi
+    c.esi = R32(0x98540Cu);  // 001FD743 mov esi, [0x0098540C]
+    if (int32_t(c.esi) >= int32_t(c.ebp)) {  // 001FD74B jl 0x001FD753
+        c.edx = c.edx + R32(0x8DDA9Cu);  // 001FD74D add edx, [0x008DDA9C]
+    }
+    if (int32_t(c.esi) >= int32_t(c.edx)) goto loc_001FD778;  // 001FD755 jnl 0x001FD778
+    c.edx = R32(c.ecx);  // 001FD757 mov edx, [ecx]
+    if (c.edx == R32(c.eax + 0x7CCu)) goto loc_001FD778;  // 001FD75F jz 0x001FD778
+    c.esi = Pop(c);  // 001FD761 pop esi
+    c.ebp = Pop(c);  // 001FD762 pop ebp
+    W32(c.ecx + 0x7C8u, c.eax);  // 001FD763 mov [ecx+0x7C8], eax
+    c.eax = R32(c.eax + 0x7CCu);  // 001FD769 mov eax, [eax+0x7CC]
+    c.ebx = Pop(c);  // 001FD76F pop ebx
+    W32(c.ecx + 0x7CCu, c.eax);  // 001FD770 mov [ecx+0x7CC], eax
+    c.edi = Pop(c);  // 001FD776 pop edi
+    return Ret(c);  // 001FD777 ret
+loc_001FD778:
+    c.esi = Pop(c);  // 001FD778 pop esi
+    c.ebp = Pop(c);  // 001FD779 pop ebp
+    W32(c.ecx + 0x7C8u, c.edi);  // 001FD77A mov [ecx+0x7C8], edi
+    W32(c.ecx + 0x7CCu, c.edi);  // 001FD780 mov [ecx+0x7CC], edi
+    c.ebx = Pop(c);  // 001FD786 pop ebx
+loc_001FD787:
+    c.edi = Pop(c);  // 001FD787 pop edi
+    return Ret(c);  // 001FD788 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(001FD6F0) { decomp::exact::Actor_UpdateFollowLeader(ctx); }
 
 // the list in edi, the point a in edx, the point b on the stack (the function pops it)
 DECOMP_FUNC(001FE670) {
@@ -5364,10 +5544,137 @@ DECOMP_FUNC(00200B50) {
 }
 
 // the path in esi, p in edi, dir on the stack (the function pops it)
-DECOMP_FUNC(001FC540) {
-    ctx.eax = decomp::Path_StaysLevelAhead(ctx.esi, ctx.edi, Arg(ctx, 0)) ? 1 : 0;
-    ctx.esp += 8;
+namespace decomp::exact {
+// the path (esi) stays near the height of the point p (edi) ahead, looking along dir (2D, on the stack): 1 unless,
+// with at least 300 ms since +0x3c0 and the path longer than 0x0083ebe8, a window set by how far dir turns from the
+// lookahead direction (+0x39c; length 0x0083ecdc - k * 0x0083ecd8, height 0x0083eccc - k * 0x0083ecd0, time k *
+// 0x0083ecd4 + 0x0083ebec, k = (dot + 1) * 0.5) is within the lookahead (+0x3b0) and its time, and the path's points
+// inside that length along the lookahead (from the last back to the current +0x388; the lookahead end +0x3cc on the
+// last leg, interpolated where the length runs out) leave the height. xmm0 as the game leaves it
+static void Path_StaysLevelAhead(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.ecx = R32(c.esi + 0x3C0u);  // 001FC540 mov ecx, [esi+0x3C0]
+    Push(c, c.ebx);  // 001FC546 push ebx
+    c.ebx = R32(0x98540Cu);  // 001FC547 mov ebx, [0x0098540C]
+    c.ebx = c.ebx - c.ecx;  // 001FC54D sub ebx, ecx
+    ua = c.ebx; ub = 0x12Cu;
+    Push(c, c.ebp);  // 001FC555 push ebp
+    c.ebp = R32(c.esp + 0xCu);  // 001FC556 mov ebp, [esp+0x0C]
+    if (int32_t(ua) < int32_t(ub)) goto loc_001FC708;  // 001FC55A jl 0x001FC708
+    LoadSS(c, 1, R32(0x83EBE8u));  // 001FC560 movss xmm1, dword ptr [0x0083EBE8]
+    c.ecx = c.esi;  // 001FC568 mov ecx, esi
+    CallAt(c, 0x001FAF40, 0x001FC56F);  // 001FC56A call 0x001FAF40
+    if (c.eax == 0) goto loc_001FC708;  // 001FC571 jz 0x001FC708
+    LoadSS(c, 0, R32(c.ebp + 0x4u));  // 001FC577 movss xmm0, dword ptr [ebp+0x04]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esi + 0x3A0u);  // 001FC57C mulss xmm0, [esi+0x3A0]
+    LoadSS(c, 1, R32(c.esi + 0x39Cu));  // 001FC584 movss xmm1, dword ptr [esi+0x39C]
+    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ebp);  // 001FC58C mulss xmm1, [ebp]
+    LoadSS(c, 4, R32(0x83ECDCu));  // 001FC591 movss xmm4, dword ptr [0x0083ECDC]
+    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 001FC599 addss xmm0, xmm1
+    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EB20u);  // 001FC59D addss xmm0, [0x0083EB20]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB24u);  // 001FC5A5 mulss xmm0, [0x0083EB24]
+    c.xmm[1] = c.xmm[0];  // 001FC5AD movaps xmm1, xmm0
+    c.xmm[1].f[0] = c.xmm[1].f[0] * F(0x83ECD8u);  // 001FC5B0 mulss xmm1, [0x0083ECD8]
+    c.xmm[4].f[0] = c.xmm[4].f[0] - c.xmm[1].f[0];  // 001FC5B8 subss xmm4, xmm1
+    if (c.xmm[4].f[0] > F(c.esi + 0x3B0u)) goto loc_001FC745;  // 001FC5C3 jnbe 0x001FC745
+    c.xmm[2] = c.xmm[0];  // 001FC5C9 movaps xmm2, xmm0
+    c.xmm[2].f[0] = c.xmm[2].f[0] * F(0x83ECD4u);  // 001FC5CC mulss xmm2, [0x0083ECD4]
+    c.xmm[2].f[0] = c.xmm[2].f[0] + F(0x83EBECu);  // 001FC5D4 addss xmm2, [0x0083EBEC]
+    c.xmm[1].f[0] = float(int32_t(c.ebx));  // 001FC5DC cvtsi2ss xmm1, ebx
+    if (c.xmm[1].f[0] >= c.xmm[2].f[0]) goto loc_001FC745;  // 001FC5E3 jnb 0x001FC745
+    c.eax = uint32_t(int32_t(int16_t(uint32_t(R16(c.esi + 0x380u)))));  // 001FC5E9 movsx eax, word ptr [esi+0x380]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83ECD0u);  // 001FC5F0 mulss xmm0, [0x0083ECD0]
+    c.edx = uint32_t(int32_t(int16_t(uint32_t(R16(c.esi + 0x388u)))));  // 001FC5F8 movsx edx, word ptr [esi+0x388]
+    LoadSS(c, 1, R32(0x83ECCCu));  // 001FC5FF movss xmm1, dword ptr [0x0083ECCC]
+    c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[0].f[0];  // 001FC607 subss xmm1, xmm0
+    LoadSS(c, 0, R32(c.esi + 0x3D4u));  // 001FC60B movss xmm0, dword ptr [esi+0x3D4]
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.edi + 0x8u);  // 001FC613 subss xmm0, [edi+0x08]
+    c.eax = c.eax - 1u;  // 001FC618 dec eax
+    ua = c.edx; ub = c.eax;
+    c.xmm[5] = c.xmm[1];  // 001FC61B movaps xmm5, xmm1
+    c.xmm[5].f[0] = c.xmm[5].f[0] * c.xmm[1].f[0];  // 001FC61E mulss xmm5, xmm1
+    if (ua == ub) {  // 001FC622 jnz 0x001FC649
+        c.xmm[0].f[0] = c.xmm[0].f[0] / F(c.esi + 0x3B0u);  // 001FC624 divss xmm0, [esi+0x3B0]
+        c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[4].f[0];  // 001FC62C mulss xmm0, xmm4
+        c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.edi + 0x8u);  // 001FC630 addss xmm0, [edi+0x08]
+        c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.edi + 0x8u);  // 001FC635 subss xmm0, [edi+0x08]
+        c.xmm[1] = c.xmm[0];  // 001FC63A movaps xmm1, xmm0
+        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FC63D mulss xmm1, xmm0
+        if (!(c.xmm[1].f[0] > c.xmm[5].f[0])) goto loc_001FC708;  // 001FC743 jbe 0x001FC708 (001FC644 jmp)
+        goto loc_001FC745;
+    }
+    c.xmm[1] = c.xmm[0];  // 001FC649 movaps xmm1, xmm0
+    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FC64C mulss xmm1, xmm0
+    if (c.xmm[1].f[0] > c.xmm[5].f[0]) goto loc_001FC745;  // 001FC653 jnbe 0x001FC745
+    LoadSS(c, 1, R32(c.esi + 0x3A0u));  // 001FC659 movss xmm1, dword ptr [esi+0x3A0]
+    c.xmm[6] = X86Xmm{};  // 001FC661 xorps xmm6, xmm6
+    c.ecx = c.eax;  // 001FC664 mov ecx, eax
+    c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(0x1Cu));  // 001FC666 imul ecx, ecx, 0x1C
+    LoadSS(c, 2, R32(c.ecx + c.esi * 1 + 0x4u));  // 001FC669 movss xmm2, dword ptr [ecx+esi*1+0x04]
+    c.xmm[2].f[0] = c.xmm[2].f[0] - F(c.edi + 0x4u);  // 001FC66F subss xmm2, [edi+0x04]
+    LoadSS(c, 0, R32(c.ecx + c.esi * 1));  // 001FC674 movss xmm0, dword ptr [ecx+esi*1]
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.edi);  // 001FC679 subss xmm0, [edi]
+    c.ecx = c.ecx + c.esi;  // 001FC67D add ecx, esi
+    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[2].f[0];  // 001FC67F mulss xmm1, xmm2
+    LoadSS(c, 2, R32(c.esi + 0x39Cu));  // 001FC683 movss xmm2, dword ptr [esi+0x39C]
+    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[0].f[0];  // 001FC68B mulss xmm2, xmm0
+    c.xmm[1].f[0] = c.xmm[1].f[0] + c.xmm[2].f[0];  // 001FC68F addss xmm1, xmm2
+    c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[4].f[0];  // 001FC693 subss xmm1, xmm4
+    if (c.xmm[1].f[0] > c.xmm[6].f[0]) goto loc_001FC708;  // 001FC69A jnbe 0x001FC708
+    c.eax = c.eax - 1u;  // 001FC69C dec eax
+    if (int32_t(c.eax) < int32_t(c.edx)) goto loc_001FC708;  // 001FC69F jl 0x001FC708
+    c.ecx = c.eax;  // 001FC6A1 mov ecx, eax
+    c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(0x1Cu));  // 001FC6A3 imul ecx, ecx, 0x1C
+    c.ecx = c.ecx + c.esi * 1 + 0x8u;  // 001FC6A6 lea ecx, [ecx+esi*1+0x08]
+    c.ebx = c.ebx;  // 001FC6AA lea ebx, [ebx]
+loc_001FC6B0:
+    LoadSS(c, 3, R32(c.ecx - 0x4u));  // 001FC6B0 movss xmm3, dword ptr [ecx-0x04]
+    c.xmm[3].f[0] = c.xmm[3].f[0] - F(c.edi + 0x4u);  // 001FC6B5 subss xmm3, [edi+0x04]
+    LoadSS(c, 0, R32(c.esi + 0x3A0u));  // 001FC6BA movss xmm0, dword ptr [esi+0x3A0]
+    LoadSS(c, 2, R32(c.ecx - 0x8u));  // 001FC6C2 movss xmm2, dword ptr [ecx-0x08]
+    c.xmm[2].f[0] = c.xmm[2].f[0] - F(c.edi);  // 001FC6C7 subss xmm2, [edi]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[3].f[0];  // 001FC6CB mulss xmm0, xmm3
+    LoadSS(c, 3, R32(c.esi + 0x39Cu));  // 001FC6CF movss xmm3, dword ptr [esi+0x39C]
+    c.xmm[3].f[0] = c.xmm[3].f[0] * c.xmm[2].f[0];  // 001FC6D7 mulss xmm3, xmm2
+    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[3].f[0];  // 001FC6DB addss xmm0, xmm3
+    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[4].f[0];  // 001FC6DF subss xmm0, xmm4
+    if (c.xmm[0].f[0] > c.xmm[6].f[0]) goto loc_001FC712;  // 001FC6E6 jnbe 0x001FC712
+    LoadSS(c, 1, R32(c.ecx));  // 001FC6E8 movss xmm1, dword ptr [ecx]
+    c.xmm[1].f[0] = c.xmm[1].f[0] - F(c.edi + 0x8u);  // 001FC6EC subss xmm1, [edi+0x08]
+    c.xmm[2] = c.xmm[1];  // 001FC6F1 movaps xmm2, xmm1
+    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[1].f[0];  // 001FC6F4 mulss xmm2, xmm1
+    if (c.xmm[2].f[0] > c.xmm[5].f[0]) goto loc_001FC745;  // 001FC6FB jnbe 0x001FC745
+    c.eax = c.eax - 1u;  // 001FC6FD dec eax
+    c.ecx = c.ecx - 0x1Cu;  // 001FC6FE sub ecx, 0x1C
+    ua = c.eax; ub = c.edx;
+    c.xmm[1] = c.xmm[0];  // 001FC703 movaps xmm1, xmm0
+    if (int32_t(ua) >= int32_t(ub)) goto loc_001FC6B0;  // 001FC706 jnl 0x001FC6B0
+loc_001FC708:
+    c.ebp = Pop(c);  // 001FC708 pop ebp
+    c.eax = 0x1u;  // 001FC709 mov eax, 0x01
+    c.ebx = Pop(c);  // 001FC70E pop ebx
+    return Ret(c, 0x4);  // 001FC70F ret 0x04
+loc_001FC712:
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x1Cu));  // 001FC712 imul eax, eax, 0x1C
+    LoadSS(c, 2, R32(c.eax + c.esi * 1 + 0x8u));  // 001FC715 movss xmm2, dword ptr [eax+esi*1+0x08]
+    c.xmm[2].f[0] = c.xmm[2].f[0] - F(c.eax + c.esi * 1 + 0x24u);  // 001FC71B subss xmm2, [eax+esi*1+0x24]
+    c.eax = c.eax + c.esi;  // 001FC721 add eax, esi
+    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[1].f[0];  // 001FC723 mulss xmm2, xmm1
+    c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[0].f[0];  // 001FC727 subss xmm1, xmm0
+    c.xmm[2].f[0] = c.xmm[2].f[0] / c.xmm[1].f[0];  // 001FC72B divss xmm2, xmm1
+    c.xmm[2].f[0] = c.xmm[2].f[0] + F(c.eax + 0x24u);  // 001FC72F addss xmm2, [eax+0x24]
+    c.xmm[2].f[0] = c.xmm[2].f[0] - F(c.edi + 0x8u);  // 001FC734 subss xmm2, [edi+0x08]
+    c.xmm[0] = c.xmm[2];  // 001FC739 movaps xmm0, xmm2
+    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[2].f[0];  // 001FC73C mulss xmm0, xmm2
+    if (!(c.xmm[0].f[0] > c.xmm[5].f[0])) goto loc_001FC708;  // 001FC743 jbe 0x001FC708
+loc_001FC745:
+    c.ebp = Pop(c);  // 001FC745 pop ebp
+    c.eax = 0u;  // 001FC746 xor eax, eax
+    c.ebx = Pop(c);  // 001FC748 pop ebx
+    return Ret(c, 0x4);  // 001FC749 ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(001FC540) { decomp::exact::Path_StaysLevelAhead(ctx); }
 
 // the entity and the node on the stack; the answer in al
 DECOMP_FUNC(00202CE0) {
@@ -5376,16 +5683,432 @@ DECOMP_FUNC(00202CE0) {
 }
 
 // the target in ebx, the shooter in esi, out in edi
-DECOMP_FUNC(001FF730) {
-    decomp::AI_SpreadDirection(ctx.ebx, ctx.esi, ctx.edi);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// a direction from the shooter's origin (+0x24) toward the target point, spread at random: the target moved along
+// the side vector (the shooter's axis +0x18 crossed with the direction to the target, both to unit length) and along
+// the axis by six rand() factors (x, y, z of each in turn), then the direction to it to unit length into out. xmm0
+// to xmm4 and eax as the game leaves them
+static void AI_SpreadDirection(X86Context& c) {
+    double da = 0, db = 0;
+    c.esp = c.esp - 0x1Cu;  // 001FF730 sub esp, 0x1C
+    LoadSS(c, 2, R32(c.ebx + 0x8u));  // 001FF733 movss xmm2, dword ptr [ebx+0x08]
+    c.xmm[2].f[0] = c.xmm[2].f[0] - F(c.esi + 0x2Cu);  // 001FF738 subss xmm2, [esi+0x2C]
+    LoadSS(c, 1, R32(c.ebx + 0x4u));  // 001FF73D movss xmm1, dword ptr [ebx+0x04]
+    c.xmm[1].f[0] = c.xmm[1].f[0] - F(c.esi + 0x28u);  // 001FF742 subss xmm1, [esi+0x28]
+    LoadSS(c, 0, R32(c.ebx));  // 001FF747 movss xmm0, dword ptr [ebx]
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esi + 0x24u);  // 001FF74B subss xmm0, [esi+0x24]
+    c.xmm[3] = c.xmm[2];  // 001FF750 movaps xmm3, xmm2
+    c.xmm[3].f[0] = c.xmm[3].f[0] * c.xmm[2].f[0];  // 001FF753 mulss xmm3, xmm2
+    W32(c.esp + 0x18u, c.xmm[2].u[0]);  // 001FF757 movss [esp+0x18], xmm2
+    c.xmm[2] = c.xmm[1];  // 001FF75D movaps xmm2, xmm1
+    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[1].f[0];  // 001FF760 mulss xmm2, xmm1
+    W32(c.esp + 0x14u, c.xmm[1].u[0]);  // 001FF764 movss [esp+0x14], xmm1
+    c.xmm[1] = c.xmm[0];  // 001FF76A movaps xmm1, xmm0
+    c.xmm[3].f[0] = c.xmm[3].f[0] + c.xmm[2].f[0];  // 001FF76D addss xmm3, xmm2
+    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FF771 mulss xmm1, xmm0
+    c.xmm[3].f[0] = c.xmm[3].f[0] + c.xmm[1].f[0];  // 001FF775 addss xmm3, xmm1
+    W32(c.esp, c.xmm[3].u[0]);  // 001FF779 movss [esp], xmm3
+    x87_push(c, double(F(c.esp)));  // 001FF77E fld [esp]
+    W32(c.esp + 0x10u, c.xmm[0].u[0]);  // 001FF781 movss [esp+0x10], xmm0
+    CallAt(c, 0x0033ACF4, 0x001FF78C);  // 001FF787 call 0x0033ACF4
+    FstpF(c, c.esp);  // 001FF78C fstp [esp]
+    x87_push(c, double(F(c.esp)));  // 001FF78F fld [esp]
+    FstpF(c, c.esp);  // 001FF792 fstp [esp]
+    x87_push(c, double(F(0x83EAFCu)));  // 001FF795 fld [0x0083EAFC]
+    x87_push(c, double(F(c.esp)));  // 001FF79B fld [esp]
+    da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 001FF79E fucomip st0, st1
+    { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 001FF7A0 fstp st0
+    SetHigh8(c.eax, LahfOf(da, db));  // 001FF7A2 lahf
+    if (EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) {  // 001FF7A6 jnp 0x001FF7D5
+        LoadSS(c, 0, R32(0x83EB20u));  // 001FF7A8 movss xmm0, dword ptr [0x0083EB20]
+        c.xmm[0].f[0] = c.xmm[0].f[0] / F(c.esp);  // 001FF7B0 divss xmm0, [esp]
+        c.xmm[1] = c.xmm[0];  // 001FF7B5 movaps xmm1, xmm0
+        c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.esp + 0x10u);  // 001FF7B8 mulss xmm1, [esp+0x10]
+        c.xmm[3] = c.xmm[1];  // 001FF7BE movaps xmm3, xmm1
+        c.xmm[1] = c.xmm[0];  // 001FF7C1 movaps xmm1, xmm0
+        c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.esp + 0x14u);  // 001FF7C4 mulss xmm1, [esp+0x14]
+        c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x18u);  // 001FF7CA mulss xmm0, [esp+0x18]
+        c.xmm[4] = c.xmm[1];  // 001FF7D0 movaps xmm4, xmm1
+        goto loc_001FF7E7;  // 001FF7D3 jmp 0x001FF7E7
+    }
+    LoadSS(c, 3, R32(c.esp + 0x10u));  // 001FF7D5 movss xmm3, dword ptr [esp+0x10]
+    LoadSS(c, 4, R32(c.esp + 0x14u));  // 001FF7DB movss xmm4, dword ptr [esp+0x14]
+    LoadSS(c, 0, R32(c.esp + 0x18u));  // 001FF7E1 movss xmm0, dword ptr [esp+0x18]
+loc_001FF7E7:
+    LoadSS(c, 1, R32(c.esi + 0x20u));  // 001FF7E7 movss xmm1, dword ptr [esi+0x20]
+    LoadSS(c, 2, R32(c.esi + 0x1Cu));  // 001FF7EC movss xmm2, dword ptr [esi+0x1C]
+    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[0].f[0];  // 001FF7F1 mulss xmm2, xmm0
+    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[4].f[0];  // 001FF7F5 mulss xmm1, xmm4
+    c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[2].f[0];  // 001FF7F9 subss xmm1, xmm2
+    LoadSS(c, 2, R32(c.esi + 0x18u));  // 001FF7FD movss xmm2, dword ptr [esi+0x18]
+    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[0].f[0];  // 001FF802 mulss xmm2, xmm0
+    LoadSS(c, 0, R32(c.esi + 0x20u));  // 001FF806 movss xmm0, dword ptr [esi+0x20]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[3].f[0];  // 001FF80B mulss xmm0, xmm3
+    c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[0].f[0];  // 001FF80F subss xmm2, xmm0
+    LoadSS(c, 0, R32(c.esi + 0x1Cu));  // 001FF813 movss xmm0, dword ptr [esi+0x1C]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[3].f[0];  // 001FF818 mulss xmm0, xmm3
+    LoadSS(c, 3, R32(c.esi + 0x18u));  // 001FF81C movss xmm3, dword ptr [esi+0x18]
+    c.xmm[3].f[0] = c.xmm[3].f[0] * c.xmm[4].f[0];  // 001FF821 mulss xmm3, xmm4
+    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[3].f[0];  // 001FF825 subss xmm0, xmm3
+    c.xmm[3] = c.xmm[0];  // 001FF829 movaps xmm3, xmm0
+    c.xmm[3].f[0] = c.xmm[3].f[0] * c.xmm[0].f[0];  // 001FF82C mulss xmm3, xmm0
+    W32(c.esp + 0xCu, c.xmm[0].u[0]);  // 001FF830 movss [esp+0x0C], xmm0
+    c.xmm[0] = c.xmm[2];  // 001FF836 movaps xmm0, xmm2
+    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[2].f[0];  // 001FF839 mulss xmm0, xmm2
+    c.xmm[3].f[0] = c.xmm[3].f[0] + c.xmm[0].f[0];  // 001FF83D addss xmm3, xmm0
+    c.xmm[0] = c.xmm[1];  // 001FF841 movaps xmm0, xmm1
+    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[1].f[0];  // 001FF844 mulss xmm0, xmm1
+    c.xmm[3].f[0] = c.xmm[3].f[0] + c.xmm[0].f[0];  // 001FF848 addss xmm3, xmm0
+    W32(c.esp, c.xmm[3].u[0]);  // 001FF84C movss [esp], xmm3
+    x87_push(c, double(F(c.esp)));  // 001FF851 fld [esp]
+    W32(c.esp + 0x4u, c.xmm[1].u[0]);  // 001FF854 movss [esp+0x04], xmm1
+    W32(c.esp + 0x8u, c.xmm[2].u[0]);  // 001FF85A movss [esp+0x08], xmm2
+    CallAt(c, 0x0033ACF4, 0x001FF865);  // 001FF860 call 0x0033ACF4
+    FstpF(c, c.esp);  // 001FF865 fstp [esp]
+    x87_push(c, double(F(c.esp)));  // 001FF868 fld [esp]
+    FstpF(c, c.esp);  // 001FF86B fstp [esp]
+    x87_push(c, double(F(0x83EAFCu)));  // 001FF86E fld [0x0083EAFC]
+    x87_push(c, double(F(c.esp)));  // 001FF874 fld [esp]
+    da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 001FF877 fucomip st0, st1
+    { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 001FF879 fstp st0
+    SetHigh8(c.eax, LahfOf(da, db));  // 001FF87B lahf
+    if (EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) {  // 001FF87F jnp 0x001FF8B8
+        LoadSS(c, 0, R32(0x83EB20u));  // 001FF881 movss xmm0, dword ptr [0x0083EB20]
+        c.xmm[0].f[0] = c.xmm[0].f[0] / F(c.esp);  // 001FF889 divss xmm0, [esp]
+        c.xmm[1] = c.xmm[0];  // 001FF88E movaps xmm1, xmm0
+        c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.esp + 0x4u);  // 001FF891 mulss xmm1, [esp+0x04]
+        W32(c.esp + 0x4u, c.xmm[1].u[0]);  // 001FF897 movss [esp+0x04], xmm1
+        c.xmm[1] = c.xmm[0];  // 001FF89D movaps xmm1, xmm0
+        c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.esp + 0x8u);  // 001FF8A0 mulss xmm1, [esp+0x08]
+        c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0xCu);  // 001FF8A6 mulss xmm0, [esp+0x0C]
+        W32(c.esp + 0x8u, c.xmm[1].u[0]);  // 001FF8AC movss [esp+0x08], xmm1
+        W32(c.esp + 0xCu, c.xmm[0].u[0]);  // 001FF8B2 movss [esp+0x0C], xmm0
+    }
+    CallAt(c, 0x001EFCC0, 0x001FF8BD);  // 001FF8B8 call 0x001EFCC0
+    c.xmm[0].f[0] = float(int32_t(c.eax));  // 001FF8BD cvtsi2ss xmm0, eax
+    c.xmm[0].f[0] = c.xmm[0].f[0] / F(0x83EBC8u);  // 001FF8C1 divss xmm0, [0x0083EBC8]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EBA8u);  // 001FF8C9 mulss xmm0, [0x0083EBA8]
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(0x83EB20u);  // 001FF8D1 subss xmm0, [0x0083EB20]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83ED78u);  // 001FF8D9 mulss xmm0, [0x0083ED78]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x4u);  // 001FF8E1 mulss xmm0, [esp+0x04]
+    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.ebx);  // 001FF8E7 addss xmm0, [ebx]
+    W32(c.esp + 0x10u, c.xmm[0].u[0]);  // 001FF8EB movss [esp+0x10], xmm0
+    CallAt(c, 0x001EFCC0, 0x001FF8F6);  // 001FF8F1 call 0x001EFCC0
+    c.xmm[0].f[0] = float(int32_t(c.eax));  // 001FF8F6 cvtsi2ss xmm0, eax
+    c.xmm[0].f[0] = c.xmm[0].f[0] / F(0x83EBC8u);  // 001FF8FA divss xmm0, [0x0083EBC8]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EBA8u);  // 001FF902 mulss xmm0, [0x0083EBA8]
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(0x83EB20u);  // 001FF90A subss xmm0, [0x0083EB20]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83ED78u);  // 001FF912 mulss xmm0, [0x0083ED78]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x8u);  // 001FF91A mulss xmm0, [esp+0x08]
+    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.ebx + 0x4u);  // 001FF920 addss xmm0, [ebx+0x04]
+    W32(c.esp + 0x14u, c.xmm[0].u[0]);  // 001FF925 movss [esp+0x14], xmm0
+    CallAt(c, 0x001EFCC0, 0x001FF930);  // 001FF92B call 0x001EFCC0
+    c.xmm[0].f[0] = float(int32_t(c.eax));  // 001FF930 cvtsi2ss xmm0, eax
+    c.xmm[0].f[0] = c.xmm[0].f[0] / F(0x83EBC8u);  // 001FF934 divss xmm0, [0x0083EBC8]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EBA8u);  // 001FF93C mulss xmm0, [0x0083EBA8]
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(0x83EB20u);  // 001FF944 subss xmm0, [0x0083EB20]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83ED78u);  // 001FF94C mulss xmm0, [0x0083ED78]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0xCu);  // 001FF954 mulss xmm0, [esp+0x0C]
+    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.ebx + 0x8u);  // 001FF95A addss xmm0, [ebx+0x08]
+    W32(c.esp + 0x18u, c.xmm[0].u[0]);  // 001FF95F movss [esp+0x18], xmm0
+    CallAt(c, 0x001EFCC0, 0x001FF96A);  // 001FF965 call 0x001EFCC0
+    c.xmm[0].f[0] = float(int32_t(c.eax));  // 001FF96A cvtsi2ss xmm0, eax
+    c.xmm[0].f[0] = c.xmm[0].f[0] / F(0x83EBC8u);  // 001FF96E divss xmm0, [0x0083EBC8]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EBA8u);  // 001FF976 mulss xmm0, [0x0083EBA8]
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(0x83EB20u);  // 001FF97E subss xmm0, [0x0083EB20]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83ED78u);  // 001FF986 mulss xmm0, [0x0083ED78]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esi + 0x18u);  // 001FF98E mulss xmm0, [esi+0x18]
+    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x10u);  // 001FF993 addss xmm0, [esp+0x10]
+    W32(c.esp + 0x10u, c.xmm[0].u[0]);  // 001FF999 movss [esp+0x10], xmm0
+    CallAt(c, 0x001EFCC0, 0x001FF9A4);  // 001FF99F call 0x001EFCC0
+    c.xmm[0].f[0] = float(int32_t(c.eax));  // 001FF9A4 cvtsi2ss xmm0, eax
+    c.xmm[0].f[0] = c.xmm[0].f[0] / F(0x83EBC8u);  // 001FF9A8 divss xmm0, [0x0083EBC8]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EBA8u);  // 001FF9B0 mulss xmm0, [0x0083EBA8]
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(0x83EB20u);  // 001FF9B8 subss xmm0, [0x0083EB20]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83ED78u);  // 001FF9C0 mulss xmm0, [0x0083ED78]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esi + 0x1Cu);  // 001FF9C8 mulss xmm0, [esi+0x1C]
+    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x14u);  // 001FF9CD addss xmm0, [esp+0x14]
+    W32(c.esp + 0x14u, c.xmm[0].u[0]);  // 001FF9D3 movss [esp+0x14], xmm0
+    CallAt(c, 0x001EFCC0, 0x001FF9DE);  // 001FF9D9 call 0x001EFCC0
+    LoadSS(c, 1, R32(c.esp + 0x10u));  // 001FF9DE movss xmm1, dword ptr [esp+0x10]
+    c.xmm[1].f[0] = c.xmm[1].f[0] - F(c.esi + 0x24u);  // 001FF9E4 subss xmm1, [esi+0x24]
+    c.xmm[0].f[0] = float(int32_t(c.eax));  // 001FF9E9 cvtsi2ss xmm0, eax
+    c.xmm[0].f[0] = c.xmm[0].f[0] / F(0x83EBC8u);  // 001FF9ED divss xmm0, [0x0083EBC8]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EBA8u);  // 001FF9F5 mulss xmm0, [0x0083EBA8]
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(0x83EB20u);  // 001FF9FD subss xmm0, [0x0083EB20]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83ED78u);  // 001FFA05 mulss xmm0, [0x0083ED78]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esi + 0x20u);  // 001FFA0D mulss xmm0, [esi+0x20]
+    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x18u);  // 001FFA12 addss xmm0, [esp+0x18]
+    W32(c.edi, c.xmm[1].u[0]);  // 001FFA18 movss [edi], xmm1
+    LoadSS(c, 2, R32(c.edi));  // 001FFA1C movss xmm2, dword ptr [edi]
+    LoadSS(c, 1, R32(c.esp + 0x14u));  // 001FFA20 movss xmm1, dword ptr [esp+0x14]
+    c.xmm[1].f[0] = c.xmm[1].f[0] - F(c.esi + 0x28u);  // 001FFA26 subss xmm1, [esi+0x28]
+    c.xmm[3] = c.xmm[2];  // 001FFA2B movaps xmm3, xmm2
+    c.xmm[3].f[0] = c.xmm[3].f[0] * c.xmm[2].f[0];  // 001FFA2E mulss xmm3, xmm2
+    W32(c.edi + 0x4u, c.xmm[1].u[0]);  // 001FFA32 movss [edi+0x04], xmm1
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esi + 0x2Cu);  // 001FFA37 subss xmm0, [esi+0x2C]
+    c.xmm[2] = c.xmm[1];  // 001FFA3C movaps xmm2, xmm1
+    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[1].f[0];  // 001FFA3F mulss xmm2, xmm1
+    c.xmm[1] = c.xmm[0];  // 001FFA43 movaps xmm1, xmm0
+    c.xmm[3].f[0] = c.xmm[3].f[0] + c.xmm[2].f[0];  // 001FFA46 addss xmm3, xmm2
+    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FFA4A mulss xmm1, xmm0
+    c.xmm[3].f[0] = c.xmm[3].f[0] + c.xmm[1].f[0];  // 001FFA4E addss xmm3, xmm1
+    W32(c.esp, c.xmm[3].u[0]);  // 001FFA52 movss [esp], xmm3
+    x87_push(c, double(F(c.esp)));  // 001FFA57 fld [esp]
+    W32(c.edi + 0x8u, c.xmm[0].u[0]);  // 001FFA5A movss [edi+0x08], xmm0
+    CallAt(c, 0x0033ACF4, 0x001FFA64);  // 001FFA5F call 0x0033ACF4
+    FstpF(c, c.esp);  // 001FFA64 fstp [esp]
+    x87_push(c, double(F(c.esp)));  // 001FFA67 fld [esp]
+    FstpF(c, c.esp);  // 001FFA6A fstp [esp]
+    x87_push(c, double(F(0x83EAFCu)));  // 001FFA6D fld [0x0083EAFC]
+    x87_push(c, double(F(c.esp)));  // 001FFA73 fld [esp]
+    da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 001FFA76 fucomip st0, st1
+    { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 001FFA78 fstp st0
+    SetHigh8(c.eax, LahfOf(da, db));  // 001FFA7A lahf
+    if (EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) {  // 001FFA7E jnp 0x001FFAB1
+        LoadSS(c, 0, R32(0x83EB20u));  // 001FFA80 movss xmm0, dword ptr [0x0083EB20]
+        c.xmm[0].f[0] = c.xmm[0].f[0] / F(c.esp);  // 001FFA88 divss xmm0, [esp]
+        LoadSS(c, 1, R32(c.edi));  // 001FFA8D movss xmm1, dword ptr [edi]
+        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FFA91 mulss xmm1, xmm0
+        W32(c.edi, c.xmm[1].u[0]);  // 001FFA95 movss [edi], xmm1
+        LoadSS(c, 1, R32(c.edi + 0x4u));  // 001FFA99 movss xmm1, dword ptr [edi+0x04]
+        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FFA9E mulss xmm1, xmm0
+        c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.edi + 0x8u);  // 001FFAA2 mulss xmm0, [edi+0x08]
+        W32(c.edi + 0x4u, c.xmm[1].u[0]);  // 001FFAA7 movss [edi+0x04], xmm1
+        W32(c.edi + 0x8u, c.xmm[0].u[0]);  // 001FFAAC movss [edi+0x08], xmm0
+    }
+    c.esp = c.esp + 0x1Cu;  // 001FFAB1 add esp, 0x1C
+    return Ret(c);  // 001FFAB4 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(001FF730) { decomp::exact::AI_SpreadDirection(ctx); }
 
 // the target in ebx, the shooter in esi, out in edi
-DECOMP_FUNC(001FF3A0) {
-    decomp::AI_MissDirection(ctx.ebx, ctx.esi, ctx.edi);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// a direction from the shooter's origin (+0x24) that misses the target point: the miss distance (0x008ff044, made
+// once from 0x0098a554 as sqrt(2 r^2 * 0x0083ec9c) while it is 0x0083ee24) to one side (the side vector, the
+// shooter's axis +0x18 crossed with the direction to the target, to unit length; the side picked by the game's own
+// generator 0x008db488 against the double 0x0083ecb0), from the target pulled back by 1 + 0x00984d00 along the
+// direction, and moved along the axis by a rand() factor; then to unit length into out. xmm0 to xmm6 and eax as the
+// game leaves them
+static void AI_MissDirection(X86Context& c) {
+    double da = 0, db = 0;
+    LoadSS(c, 0, R32(0x8FF044u));  // 001FF3A0 movss xmm0, dword ptr [0x008FF044]
+    c.esp = c.esp - 0x1Cu;  // 001FF3A8 sub esp, 0x1C
+    SetHigh8(c.eax, LahfOf(c.xmm[0].f[0], F(0x83EE24u)));  // 001FF3B2 lahf
+    if (!EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) {  // 001FF3B6 jp 0x001FF3E3
+        x87_push(c, double(F(0x98A554u)));  // 001FF3B8 fld [0x0098A554]
+        { uint32_t ea = (uint32_t)(0x98A554u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 001FF3BE fmul [0x0098A554]
+        { double s = ST(c, 0); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 001FF3C4 fadd st0, st0
+        { uint32_t ea = (uint32_t)(0x83EC9Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 001FF3C6 fmul [0x0083EC9C]
+        FstpF(c, c.esp);  // 001FF3CC fstp [esp]
+        x87_push(c, double(F(c.esp)));  // 001FF3CF fld [esp]
+        CallAt(c, 0x0033ACF4, 0x001FF3D7);  // 001FF3D2 call 0x0033ACF4
+        FstpF(c, c.esp);  // 001FF3D7 fstp [esp]
+        x87_push(c, double(F(c.esp)));  // 001FF3DA fld [esp]
+        FstpF(c, 0x8FF044u);  // 001FF3DD fstp [0x008FF044]
+    }
+    LoadSS(c, 2, R32(c.ebx + 0x8u));  // 001FF3E3 movss xmm2, dword ptr [ebx+0x08]
+    c.xmm[2].f[0] = c.xmm[2].f[0] - F(c.esi + 0x2Cu);  // 001FF3E8 subss xmm2, [esi+0x2C]
+    LoadSS(c, 1, R32(c.ebx + 0x4u));  // 001FF3ED movss xmm1, dword ptr [ebx+0x04]
+    c.xmm[1].f[0] = c.xmm[1].f[0] - F(c.esi + 0x28u);  // 001FF3F2 subss xmm1, [esi+0x28]
+    LoadSS(c, 0, R32(c.ebx));  // 001FF3F7 movss xmm0, dword ptr [ebx]
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esi + 0x24u);  // 001FF3FB subss xmm0, [esi+0x24]
+    c.xmm[3] = c.xmm[2];  // 001FF400 movaps xmm3, xmm2
+    c.xmm[3].f[0] = c.xmm[3].f[0] * c.xmm[2].f[0];  // 001FF403 mulss xmm3, xmm2
+    W32(c.esp + 0xCu, c.xmm[2].u[0]);  // 001FF407 movss [esp+0x0C], xmm2
+    c.xmm[2] = c.xmm[1];  // 001FF40D movaps xmm2, xmm1
+    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[1].f[0];  // 001FF410 mulss xmm2, xmm1
+    W32(c.esp + 0x8u, c.xmm[1].u[0]);  // 001FF414 movss [esp+0x08], xmm1
+    c.xmm[1] = c.xmm[0];  // 001FF41A movaps xmm1, xmm0
+    c.xmm[3].f[0] = c.xmm[3].f[0] + c.xmm[2].f[0];  // 001FF41D addss xmm3, xmm2
+    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FF421 mulss xmm1, xmm0
+    c.xmm[3].f[0] = c.xmm[3].f[0] + c.xmm[1].f[0];  // 001FF425 addss xmm3, xmm1
+    W32(c.esp, c.xmm[3].u[0]);  // 001FF429 movss [esp], xmm3
+    x87_push(c, double(F(c.esp)));  // 001FF42E fld [esp]
+    W32(c.esp + 0x4u, c.xmm[0].u[0]);  // 001FF431 movss [esp+0x04], xmm0
+    CallAt(c, 0x0033ACF4, 0x001FF43C);  // 001FF437 call 0x0033ACF4
+    FstpF(c, c.esp);  // 001FF43C fstp [esp]
+    x87_push(c, double(F(c.esp)));  // 001FF43F fld [esp]
+    FstpF(c, c.esp);  // 001FF442 fstp [esp]
+    x87_push(c, double(F(0x83EAFCu)));  // 001FF445 fld [0x0083EAFC]
+    x87_push(c, double(F(c.esp)));  // 001FF44B fld [esp]
+    da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 001FF44E fucomip st0, st1
+    { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 001FF450 fstp st0
+    SetHigh8(c.eax, LahfOf(da, db));  // 001FF452 lahf
+    if (EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) {  // 001FF456 jnp 0x001FF497
+        LoadSS(c, 0, R32(0x83EB20u));  // 001FF458 movss xmm0, dword ptr [0x0083EB20]
+        c.xmm[0].f[0] = c.xmm[0].f[0] / F(c.esp);  // 001FF460 divss xmm0, [esp]
+        c.xmm[1] = c.xmm[0];  // 001FF465 movaps xmm1, xmm0
+        c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.esp + 0x4u);  // 001FF468 mulss xmm1, [esp+0x04]
+        c.xmm[2] = c.xmm[0];  // 001FF46E movaps xmm2, xmm0
+        c.xmm[2].f[0] = c.xmm[2].f[0] * F(c.esp + 0x8u);  // 001FF471 mulss xmm2, [esp+0x08]
+        c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0xCu);  // 001FF477 mulss xmm0, [esp+0x0C]
+        c.xmm[3] = c.xmm[2];  // 001FF47D movaps xmm3, xmm2
+        c.xmm[4] = c.xmm[0];  // 001FF480 movaps xmm4, xmm0
+        W32(c.esp + 0x4u, c.xmm[1].u[0]);  // 001FF483 movss [esp+0x04], xmm1
+        W32(c.esp + 0x8u, c.xmm[3].u[0]);  // 001FF489 movss [esp+0x08], xmm3
+        W32(c.esp + 0xCu, c.xmm[4].u[0]);  // 001FF48F movss [esp+0x0C], xmm4
+        goto loc_001FF4A9;  // 001FF495 jmp 0x001FF4A9
+    }
+    LoadSS(c, 1, R32(c.esp + 0x4u));  // 001FF497 movss xmm1, dword ptr [esp+0x04]
+    LoadSS(c, 3, R32(c.esp + 0x8u));  // 001FF49D movss xmm3, dword ptr [esp+0x08]
+    LoadSS(c, 4, R32(c.esp + 0xCu));  // 001FF4A3 movss xmm4, dword ptr [esp+0x0C]
+loc_001FF4A9:
+    c.xmm[0] = c.xmm[3];  // 001FF4A9 movaps xmm0, xmm3
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esi + 0x20u);  // 001FF4AC mulss xmm0, [esi+0x20]
+    c.xmm[2] = c.xmm[4];  // 001FF4B1 movaps xmm2, xmm4
+    c.xmm[2].f[0] = c.xmm[2].f[0] * F(c.esi + 0x1Cu);  // 001FF4B4 mulss xmm2, [esi+0x1C]
+    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[2].f[0];  // 001FF4B9 subss xmm0, xmm2
+    LoadSS(c, 2, R32(c.esi + 0x18u));  // 001FF4BD movss xmm2, dword ptr [esi+0x18]
+    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[4].f[0];  // 001FF4C2 mulss xmm2, xmm4
+    c.xmm[4] = c.xmm[1];  // 001FF4C6 movaps xmm4, xmm1
+    c.xmm[4].f[0] = c.xmm[4].f[0] * F(c.esi + 0x20u);  // 001FF4C9 mulss xmm4, [esi+0x20]
+    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.esi + 0x1Cu);  // 001FF4CE mulss xmm1, [esi+0x1C]
+    c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[4].f[0];  // 001FF4D3 subss xmm2, xmm4
+    LoadSS(c, 4, R32(c.esi + 0x18u));  // 001FF4D7 movss xmm4, dword ptr [esi+0x18]
+    c.xmm[4].f[0] = c.xmm[4].f[0] * c.xmm[3].f[0];  // 001FF4DC mulss xmm4, xmm3
+    c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[4].f[0];  // 001FF4E0 subss xmm1, xmm4
+    c.xmm[3] = c.xmm[1];  // 001FF4E4 movaps xmm3, xmm1
+    c.xmm[3].f[0] = c.xmm[3].f[0] * c.xmm[1].f[0];  // 001FF4E7 mulss xmm3, xmm1
+    W32(c.esp + 0x18u, c.xmm[1].u[0]);  // 001FF4EB movss [esp+0x18], xmm1
+    c.xmm[1] = c.xmm[2];  // 001FF4F1 movaps xmm1, xmm2
+    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[2].f[0];  // 001FF4F4 mulss xmm1, xmm2
+    c.xmm[3].f[0] = c.xmm[3].f[0] + c.xmm[1].f[0];  // 001FF4F8 addss xmm3, xmm1
+    c.xmm[1] = c.xmm[0];  // 001FF4FC movaps xmm1, xmm0
+    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FF4FF mulss xmm1, xmm0
+    c.xmm[3].f[0] = c.xmm[3].f[0] + c.xmm[1].f[0];  // 001FF503 addss xmm3, xmm1
+    W32(c.esp, c.xmm[3].u[0]);  // 001FF507 movss [esp], xmm3
+    x87_push(c, double(F(c.esp)));  // 001FF50C fld [esp]
+    W32(c.esp + 0x10u, c.xmm[0].u[0]);  // 001FF50F movss [esp+0x10], xmm0
+    W32(c.esp + 0x14u, c.xmm[2].u[0]);  // 001FF515 movss [esp+0x14], xmm2
+    CallAt(c, 0x0033ACF4, 0x001FF520);  // 001FF51B call 0x0033ACF4
+    FstpF(c, c.esp);  // 001FF520 fstp [esp]
+    x87_push(c, double(F(c.esp)));  // 001FF523 fld [esp]
+    FstpF(c, c.esp);  // 001FF526 fstp [esp]
+    x87_push(c, double(F(0x83EAFCu)));  // 001FF529 fld [0x0083EAFC]
+    x87_push(c, double(F(c.esp)));  // 001FF52F fld [esp]
+    da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 001FF532 fucomip st0, st1
+    { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 001FF534 fstp st0
+    SetHigh8(c.eax, LahfOf(da, db));  // 001FF536 lahf
+    if (EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) {  // 001FF53A jnp 0x001FF569
+        LoadSS(c, 6, R32(0x83EB20u));  // 001FF53C movss xmm6, dword ptr [0x0083EB20]
+        c.xmm[6].f[0] = c.xmm[6].f[0] / F(c.esp);  // 001FF544 divss xmm6, [esp]
+        c.xmm[0] = c.xmm[6];  // 001FF549 movaps xmm0, xmm6
+        c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x10u);  // 001FF54C mulss xmm0, [esp+0x10]
+        c.xmm[4] = c.xmm[0];  // 001FF552 movaps xmm4, xmm0
+        c.xmm[0] = c.xmm[6];  // 001FF555 movaps xmm0, xmm6
+        c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x14u);  // 001FF558 mulss xmm0, [esp+0x14]
+        c.xmm[6].f[0] = c.xmm[6].f[0] * F(c.esp + 0x18u);  // 001FF55E mulss xmm6, [esp+0x18]
+        c.xmm[5] = c.xmm[0];  // 001FF564 movaps xmm5, xmm0
+        goto loc_001FF57B;  // 001FF567 jmp 0x001FF57B
+    }
+    LoadSS(c, 4, R32(c.esp + 0x10u));  // 001FF569 movss xmm4, dword ptr [esp+0x10]
+    LoadSS(c, 6, R32(c.esp + 0x18u));  // 001FF56F movss xmm6, dword ptr [esp+0x18]
+    LoadSS(c, 5, R32(c.esp + 0x14u));  // 001FF575 movss xmm5, dword ptr [esp+0x14]
+loc_001FF57B:
+    c.eax = R32(0x8DB488u);  // 001FF57B mov eax, [0x008DB488]
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x10DCDu));  // 001FF580 imul eax, eax, 0x10DCD
+    c.eax = c.eax + 1u;  // 001FF586 inc eax
+    W32(0x8DB488u, c.eax);  // 001FF587 mov [0x008DB488], eax
+    c.eax = c.eax & 0xFFFFu;  // 001FF58C and eax, 0xFFFF
+    W32(c.esp, c.eax);  // 001FF591 mov [esp], eax
+    { uint32_t ea = (uint32_t)(c.esp); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }  // 001FF594 fild [esp]
+    FstpF(c, c.esp);  // 001FF597 fstp [esp]
+    x87_push(c, double(F(c.esp)));  // 001FF59A fld [esp]
+    { uint32_t ea = (uint32_t)(0x83EB40u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d / s)); }  // 001FF59D fdiv [0x0083EB40]
+    { uint32_t ea = (uint32_t)(0x83ECB0u); x87_push(c, kernel::G<double>(ea)); }  // 001FF5A3 fld [0x0083ECB0]
+    { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 001FF5A9 fxch st1
+    da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 001FF5AB fcomip st0, st1
+    { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 001FF5AD fstp st0
+    if (da > db) {  // 001FF5AF jbe 0x001FF5B8
+        c.eax = 0x1u;  // 001FF5B1 mov eax, 0x01
+        goto loc_001FF5BB;  // 001FF5B6 jmp 0x001FF5BB
+    }
+    c.eax = c.eax | 0xFFFFFFFFu;  // 001FF5B8 or eax, 0xFFFFFFFF
+loc_001FF5BB:
+    LoadSS(c, 2, R32(0x984D00u));  // 001FF5BB movss xmm2, dword ptr [0x00984D00]
+    c.xmm[2].f[0] = c.xmm[2].f[0] + F(0x83EB20u);  // 001FF5C3 addss xmm2, [0x0083EB20]
+    c.xmm[0] = X86Xmm{};  // 001FF5CB xorps xmm0, xmm0
+    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[2].f[0];  // 001FF5CE subss xmm0, xmm2
+    c.xmm[2] = c.xmm[0];  // 001FF5D2 movaps xmm2, xmm0
+    c.xmm[2].f[0] = c.xmm[2].f[0] * F(c.esp + 0x4u);  // 001FF5D5 mulss xmm2, [esp+0x04]
+    c.xmm[2].f[0] = c.xmm[2].f[0] + F(c.ebx);  // 001FF5DB addss xmm2, [ebx]
+    c.xmm[3] = c.xmm[0];  // 001FF5DF movaps xmm3, xmm0
+    c.xmm[3].f[0] = c.xmm[3].f[0] * F(c.esp + 0x8u);  // 001FF5E2 mulss xmm3, [esp+0x08]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0xCu);  // 001FF5E8 mulss xmm0, [esp+0x0C]
+    c.xmm[3].f[0] = c.xmm[3].f[0] + F(c.ebx + 0x4u);  // 001FF5EE addss xmm3, [ebx+0x04]
+    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.ebx + 0x8u);  // 001FF5F3 addss xmm0, [ebx+0x08]
+    c.xmm[1].f[0] = float(int32_t(c.eax));  // 001FF5F8 cvtsi2ss xmm1, eax
+    c.xmm[1].f[0] = c.xmm[1].f[0] * F(0x8FF044u);  // 001FF5FC mulss xmm1, [0x008FF044]
+    c.xmm[4].f[0] = c.xmm[4].f[0] * c.xmm[1].f[0];  // 001FF604 mulss xmm4, xmm1
+    c.xmm[5].f[0] = c.xmm[5].f[0] * c.xmm[1].f[0];  // 001FF608 mulss xmm5, xmm1
+    c.xmm[6].f[0] = c.xmm[6].f[0] * c.xmm[1].f[0];  // 001FF60C mulss xmm6, xmm1
+    c.xmm[4].f[0] = c.xmm[4].f[0] + c.xmm[2].f[0];  // 001FF610 addss xmm4, xmm2
+    c.xmm[5].f[0] = c.xmm[5].f[0] + c.xmm[3].f[0];  // 001FF614 addss xmm5, xmm3
+    c.xmm[6].f[0] = c.xmm[6].f[0] + c.xmm[0].f[0];  // 001FF618 addss xmm6, xmm0
+    W32(c.esp + 0x10u, c.xmm[4].u[0]);  // 001FF61C movss [esp+0x10], xmm4
+    W32(c.esp + 0x14u, c.xmm[5].u[0]);  // 001FF622 movss [esp+0x14], xmm5
+    W32(c.esp + 0x18u, c.xmm[6].u[0]);  // 001FF628 movss [esp+0x18], xmm6
+    CallAt(c, 0x001EFCC0, 0x001FF633);  // 001FF62E call 0x001EFCC0
+    LoadSS(c, 1, R32(c.esi + 0x18u));  // 001FF633 movss xmm1, dword ptr [esi+0x18]
+    LoadSS(c, 2, R32(c.esi + 0x1Cu));  // 001FF638 movss xmm2, dword ptr [esi+0x1C]
+    LoadSS(c, 3, R32(c.esi + 0x20u));  // 001FF63D movss xmm3, dword ptr [esi+0x20]
+    c.xmm[0].f[0] = float(int32_t(c.eax));  // 001FF642 cvtsi2ss xmm0, eax
+    c.xmm[0].f[0] = c.xmm[0].f[0] / F(0x83EBC8u);  // 001FF646 divss xmm0, [0x0083EBC8]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EBA8u);  // 001FF64E mulss xmm0, [0x0083EBA8]
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(0x83EB20u);  // 001FF656 subss xmm0, [0x0083EB20]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83ECCCu);  // 001FF65E mulss xmm0, [0x0083ECCC]
+    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FF666 mulss xmm1, xmm0
+    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.esp + 0x10u);  // 001FF66A addss xmm1, [esp+0x10]
+    c.xmm[1].f[0] = c.xmm[1].f[0] - F(c.esi + 0x24u);  // 001FF670 subss xmm1, [esi+0x24]
+    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[0].f[0];  // 001FF675 mulss xmm2, xmm0
+    c.xmm[2].f[0] = c.xmm[2].f[0] + F(c.esp + 0x14u);  // 001FF679 addss xmm2, [esp+0x14]
+    c.xmm[3].f[0] = c.xmm[3].f[0] * c.xmm[0].f[0];  // 001FF67F mulss xmm3, xmm0
+    c.xmm[3].f[0] = c.xmm[3].f[0] + F(c.esp + 0x18u);  // 001FF683 addss xmm3, [esp+0x18]
+    W32(c.edi, c.xmm[1].u[0]);  // 001FF689 movss [edi], xmm1
+    c.xmm[2].f[0] = c.xmm[2].f[0] - F(c.esi + 0x28u);  // 001FF68D subss xmm2, [esi+0x28]
+    c.xmm[0] = c.xmm[2];  // 001FF692 movaps xmm0, xmm2
+    W32(c.edi + 0x4u, c.xmm[2].u[0]);  // 001FF695 movss [edi+0x04], xmm2
+    c.xmm[3].f[0] = c.xmm[3].f[0] - F(c.esi + 0x2Cu);  // 001FF69A subss xmm3, [esi+0x2C]
+    c.xmm[2] = c.xmm[1];  // 001FF69F movaps xmm2, xmm1
+    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[1].f[0];  // 001FF6A2 mulss xmm2, xmm1
+    c.xmm[1] = c.xmm[0];  // 001FF6A6 movaps xmm1, xmm0
+    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FF6A9 mulss xmm1, xmm0
+    c.xmm[0] = c.xmm[3];  // 001FF6AD movaps xmm0, xmm3
+    c.xmm[2].f[0] = c.xmm[2].f[0] + c.xmm[1].f[0];  // 001FF6B0 addss xmm2, xmm1
+    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[3].f[0];  // 001FF6B4 mulss xmm0, xmm3
+    c.xmm[2].f[0] = c.xmm[2].f[0] + c.xmm[0].f[0];  // 001FF6B8 addss xmm2, xmm0
+    W32(c.esp, c.xmm[2].u[0]);  // 001FF6BC movss [esp], xmm2
+    x87_push(c, double(F(c.esp)));  // 001FF6C1 fld [esp]
+    W32(c.edi + 0x8u, c.xmm[3].u[0]);  // 001FF6C4 movss [edi+0x08], xmm3
+    CallAt(c, 0x0033ACF4, 0x001FF6CE);  // 001FF6C9 call 0x0033ACF4
+    FstpF(c, c.esp);  // 001FF6CE fstp [esp]
+    x87_push(c, double(F(c.esp)));  // 001FF6D1 fld [esp]
+    FstpF(c, c.esp);  // 001FF6D4 fstp [esp]
+    x87_push(c, double(F(0x83EAFCu)));  // 001FF6D7 fld [0x0083EAFC]
+    x87_push(c, double(F(c.esp)));  // 001FF6DD fld [esp]
+    da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 001FF6E0 fucomip st0, st1
+    { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 001FF6E2 fstp st0
+    SetHigh8(c.eax, LahfOf(da, db));  // 001FF6E4 lahf
+    if (EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) {  // 001FF6E8 jnp 0x001FF71E
+        LoadSS(c, 0, R32(0x83EB20u));  // 001FF6EA movss xmm0, dword ptr [0x0083EB20]
+        c.xmm[0].f[0] = c.xmm[0].f[0] / F(c.esp);  // 001FF6F2 divss xmm0, [esp]
+        LoadSS(c, 1, R32(c.edi));  // 001FF6F7 movss xmm1, dword ptr [edi]
+        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FF6FB mulss xmm1, xmm0
+        W32(c.edi, c.xmm[1].u[0]);  // 001FF6FF movss [edi], xmm1
+        c.xmm[1] = c.xmm[0];  // 001FF703 movaps xmm1, xmm0
+        c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.edi + 0x4u);  // 001FF706 mulss xmm1, [edi+0x04]
+        W32(c.edi + 0x4u, c.xmm[1].u[0]);  // 001FF70B movss [edi+0x04], xmm1
+        LoadSS(c, 1, R32(c.edi + 0x8u));  // 001FF710 movss xmm1, dword ptr [edi+0x08]
+        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FF715 mulss xmm1, xmm0
+        W32(c.edi + 0x8u, c.xmm[1].u[0]);  // 001FF719 movss [edi+0x08], xmm1
+    }
+    c.esp = c.esp + 0x1Cu;  // 001FF71E add esp, 0x1C
+    return Ret(c);  // 001FF721 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(001FF3A0) { decomp::exact::AI_MissDirection(ctx); }
 
 // ---- from actor_ai.cpp ----
 // The AI soldiers' choices of path nodes: the cover node candidates around a point (filtered, scored and sorted),
@@ -5416,21 +6139,6 @@ void ClearPath_actor_ai(uint32_t actor) {
 
 constexpr uint32_t kPathSearchId = 0x00985FDC;  // the id of the latest path search (each node it reaches keeps it, +0x68)
 
-// a call made where the game's code makes it: the game's esp (its arguments already pushed below it), the game's
-// return address, the registers as they are in ctx; all of them as the callee leaves them
-void GameCall(uint32_t esp, uint32_t ret, uint32_t fn) {
-    X86Context& ctx = *t_ctx;
-    ctx.esp = esp - 4;
-    title_global<uint32_t>(ctx.esp) = ret;
-    X86GuestFp guest_fp(ctx);
-    x86_icall(ctx, kernel::g_base, fn);
-}
-
-// an xmm register as a movss load leaves it (upper lanes zero), then lane 0 plus b (addss)
-void SetXmmSum(uint32_t i, float a, float b) {
-    SetXmmScalar(i, Bits(a));
-    t_ctx->xmm[i].f[0] = a + b;
-}
 }  // namespace
 
 // the score of a cover node for the actor (lower is better): the node type's weight (types 2 to 11; any other is
@@ -5486,60 +6194,6 @@ double Actor_CoverNodeScore(uint32_t actor, uint32_t node, uint32_t& eax) {
     sum = X87(sum + X87(dx * dx));
     sum = X87(sum + double(penalty));
     return X87(sum * double(weight));
-}
-
-// gathers the cover nodes near a point into the actor's candidates: the path node tree's query (origin, the two
-// query arguments, up to 256 {node, score} pairs in a stack buffer, the query's mask in eax) keeps the nodes the
-// filter callback accepts (when there is one) that are the sentient's own or free of claims against its team and
-// in general; each kept node is scored by the score callback, the pairs sorted by score, and the first ten (at most)
-// stored from the last to the first at +0x7f0, their count at +0x818. The callbacks take the actor in ecx and the
-// node in edx; the buffer sits where the game's frame has it (the query keeps its address in a global)
-uint32_t Actor_GatherCoverNodes(uint32_t actor, uint32_t mask, uint32_t origin, uint32_t a1, uint32_t a2, uint32_t filter,
-                                uint32_t score) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp;
-    const uint32_t frame = entry - 0x804;  // the kept count, then the buffer
-    const uint32_t buf = frame + 4;
-    ctx.esp = frame - 0x0C;                // the game's three pushes
-    int32_t n = int32_t(CallRegs(0x002B1060, {{&X86Context::ecx, origin}, {&X86Context::edi, title_global<uint32_t>(kPathNodeBlocks)}},
-                                 {a1, a2, buf, 0x100, mask}));
-    int32_t kept = 0;
-    auto take = [&](uint32_t pair) {
-        const uint32_t node = at<uint32_t>(pair, 0);
-        CallRegs(score, {{&X86Context::ecx, actor}, {&X86Context::edx, node}}, {});
-        at<float>(pair, 4) = float(X87_ST(0));
-        x87_pop(ctx);
-        kept++;
-    };
-    auto drop = [&](uint32_t pair) {
-        n--;
-        at<uint32_t>(pair, 0) = at<uint32_t>(buf, uint32_t(n) * 8);
-        at<uint32_t>(pair, 4) = at<uint32_t>(buf, uint32_t(n) * 8 + 4);
-    };
-    auto unclaimed = [&](uint32_t node) {
-        const uint32_t sentient = at<uint32_t>(actor, 4);
-        if (at<uint32_t>(node, 4) == sentient) return true;
-        const int32_t now = title_global<int32_t>(kLevelTime);
-        return now > at<int32_t>(node, at<uint32_t>(sentient, 4) * 4 + 8) && now > at<int32_t>(node, 8);
-    };
-    while (kept < n) {
-        const uint32_t pair = buf + uint32_t(kept) * 8;
-        const uint32_t node = at<uint32_t>(pair, 0);
-        bool ok = true;
-        if (filter != 0) ok = CallRegs(filter, {{&X86Context::ecx, actor}, {&X86Context::edx, node}}, {}) != 0;
-        if (ok && unclaimed(node)) take(pair);
-        else drop(pair);
-    }
-    uint32_t eax = Call(0x001EF880, {buf, uint32_t(n), 8, 0x001FBE60});  // qsort by the scores (0x1fbe60)
-    uint32_t count = uint32_t(n);
-    if (count > 10) count = 10;
-    if (int32_t(count) > 0) {
-        for (uint32_t i = 0; i < count; i++) at<uint32_t>(actor, 0x7F0 + i * 4) = at<uint32_t>(buf, (count - 1 - i) * 8);
-        eax = actor + 0x7F0 + count * 4;
-    }
-    at<uint32_t>(actor, 0x818) = count;
-    ctx.esp = entry;
-    return eax;
 }
 
 
@@ -5721,21 +6375,6 @@ uint32_t Sentient_UpdateNearestNode(uint32_t sentient, uint32_t eax) {
     return found;
 }
 
-// the actor forgets a sentient: its record's first word (+0x850, 0x50 bytes a sentient) cleared, its slots cleared
-// (0x1fa7f0), the enemy (the sentient's +0x3c) dropped through 0x2184f0 when it is that one, and +0x12a0, +0x12a4
-// cleared when they hold it; eax as the game leaves it
-uint32_t Actor_ForgetSentient(uint32_t actor, uint32_t sentient) {
-    const int32_t index = int32_t(sentient - title_global<uint32_t>(kSentients)) / 0x60;
-    at<uint32_t>(actor + uint32_t(index) * 0x50, 0x850) = 0;
-    uint32_t eax = CallRegs(0x001FA7F0, {{&X86Context::eax, actor}, {&X86Context::edx, sentient}}, {});
-    const uint32_t own = at<uint32_t>(actor, 4);
-    if (sentient == at<uint32_t>(own, 0x3C))
-        eax = CallRegs(0x002184F0, {{&X86Context::ecx, own}, {&X86Context::edx, 0}}, {0});
-    if (sentient == at<uint32_t>(actor, 0x12A0)) at<uint32_t>(actor, 0x12A0) = 0;
-    if (sentient == at<uint32_t>(actor, 0x12A4)) at<uint32_t>(actor, 0x12A4) = 0;
-    return eax;
-}
-
 // the sentient's velocity into out: its actor's (+0x2a0) or else its client's (+0x10 of the entity's +0x23c); ecx
 // and edx as the game leaves them
 void Sentient_GetVelocity(uint32_t sentient, uint32_t out, uint32_t& ecx, uint32_t& edx) {
@@ -5747,28 +6386,6 @@ void Sentient_GetVelocity(uint32_t sentient, uint32_t out, uint32_t& ecx, uint32
     ecx = at<uint32_t>(from, 8);
 }
 
-
-// damage that would kill the actor (at least the entity's health, +0x350) while +0xcc is 0 and the actor is in state
-// 10 (from its stack, +0xa4 up to the top +0xbc, or by 0x1fbfb0 for state 12) only takes it to the damage's excess
-// plus one, with +0xd0 set; 0 otherwise
-int32_t Actor_LethalDamageExcess(uint32_t actor, int32_t damage) {
-    X86Context& ctx = *t_ctx;
-    const int32_t health = at<int32_t>(at<uint32_t>(actor, 0), 0x350);
-    if (damage < health || at<uint32_t>(actor, 0xCC) != 0) return 0;
-    bool found = false;
-    uint32_t i = 0;
-    if (at<int32_t>(actor, 0xBC) >= 0) {
-        for (; int32_t(i) <= at<int32_t>(actor, 0xBC); i++)
-            if (at<uint32_t>(actor, 0xA4 + i * 4) == 10) { found = true; break; }
-    }
-    if (!found) {
-        Pushed esi(ctx.esi);
-        found = CallRegs(0x001FBFB0, {{&X86Context::eax, i}, {&X86Context::edx, actor}, {&X86Context::esi, 0x0C}}, {}) != 0;
-    }
-    if (!found) return 0;
-    at<uint32_t>(actor, 0xD0) = 1;
-    return int32_t(uint32_t(damage) - uint32_t(health) + 1);
-}
 
 // another sentient (other) forgets a sentient being removed: its actor forgets it (0x1fd920), a held entity (+8)
 // whose sentient it is passes to the sentient's (+8) when other's +4 is team, else is dropped, and its enemy (+0x3c)
@@ -5922,189 +6539,6 @@ uint32_t Entity_HandleObject(uint32_t ent, uint32_t& ecx, uint32_t& edx) {
     return title_global<uint32_t>(0x008DD228 + index * 8);
 }
 
-// Path_FindPath: the A* search from the start node to the goal node (*goal) over the path nodes' links, into the path.
-// The open list is kept sorted by f = g + h and linked through the nodes (+0x6c next, +0x70 prev) from a head node in
-// the function's own frame (a path node cleared, its part from +0x28 built by PathNode_Construct, its four script
-// strings released on the way out), so the frame sits where the game's does. Each node this search reaches keeps
-// the search's id (+0x68, the counter 0x985fdc bumped once a search), its parent (+0x74), its cost from the start g
-// (+0x78) and h, its 2D distance to the goal point (+0x7c, on the x87 at the game's precision, computed when first
-// reached). Links are 12 bytes from +0x64 (+0x24 their count, a short): the node's handle, a blocked byte per team
-// (+4) and the cost (+8). A popped node is closed (+0x70 cleared); a link that lowers a reached node's g moves it in
-// the list (or puts a closed one back). An insertion that walks 50000 nodes gives up. Found: 1 without a path, else
-// the path built back from the goal (0x2144f0: the path in ecx, the team in edx; start point, goal point, start
-// node, goal node and a5, a6 on the stack); 0 when the list runs out or the walk gives up. The registers end as the
-// game's code leaves them: eax the result, ecx and edx from the releases, xmm0 and xmm1 the last f and sum
-uint32_t Path_FindPath(uint32_t path, uint32_t team, uint32_t start_pos, uint32_t start, uint32_t goal_pos, uint32_t a5,
-                       uint32_t a6, uint32_t goal) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp;
-    const uint32_t frame = entry - 0x94;     // the game's esp after its four pushes
-    const uint32_t head = frame + 0x14;      // the list's head node (0x80 bytes)
-    title_global<uint32_t>(entry - 0x88) = ctx.ebx;
-    title_global<uint32_t>(entry - 0x8C) = ctx.ebp;
-    title_global<uint32_t>(entry - 0x90) = ctx.esi;
-    title_global<uint32_t>(entry - 0x94) = ctx.edi;
-    uint32_t ebp = ctx.ebp, esi = head + 0x28, edi = ctx.edi, edx = 0;  // the game's registers, for its calls
-    at<uint16_t>(head, 0) = 0;
-    at<uint32_t>(head, 4) = 0;
-    at<uint32_t>(head, 8) = 0;
-    at<uint16_t>(head, 0x24) = 0;
-    at<uint16_t>(head, 0x26) = 0;
-    for (const uint32_t off : {0x14u, 0x10u, 0x0Cu, 0x20u, 0x1Cu, 0x18u}) at<uint32_t>(head, off) = 0;
-    ctx.ebx = 0;
-    ctx.esi = esi;
-    GameCall(frame, 0x001FDAD4, 0x0002BD50);  // PathNode_Construct(esi)
-    const uint32_t id = title_global<uint32_t>(kPathSearchId) + 1;
-    title_global<uint32_t>(kPathSearchId) = id;
-    edx = start;
-    ctx.xmm[0] = X86Xmm{};
-    at<uint32_t>(start, 0x68) = id;
-    at<uint32_t>(start, 0x74) = head;
-    at<uint32_t>(head, 0x68) = 0;
-    at<uint32_t>(head, 0x70) = 0;
-    at<uint32_t>(head, 0x74) = 0;
-    at<float>(head, 0x78) = 0.0f;
-    at<float>(head, 0x7C) = 0.0f;
-    at<uint32_t>(start, 0x6C) = 0;
-    at<uint32_t>(start, 0x70) = head;
-    at<float>(start, 0x78) = 0.0f;
-    at<uint32_t>(head, 0x6C) = start;
-
-    uint32_t result = 0;
-    uint32_t releases = 0x001FDCD2;  // the return addresses of the four releases on the way out
-    uint32_t node = start;
-    for (;;) {
-        edi = node;
-        if (node == at<uint32_t>(goal, 0)) {
-            if (path == 0) {
-                result = 1;
-                releases = 0x001FDD0E;
-                break;
-            }
-            ctx.esp = frame;
-            for (const uint32_t v : {a6, a5, node, edx, goal_pos, start_pos}) {
-                ctx.esp -= 4;
-                title_global<uint32_t>(ctx.esp) = v;
-            }
-            ctx.eax = start_pos, ctx.ecx = path, ctx.edx = team;
-            ctx.ebx = 0, ctx.ebp = ebp, ctx.esi = a5, ctx.edi = node;
-            GameCall(ctx.esp, 0x001FDD67, 0x002144F0);  // pops its six arguments
-            result = ctx.eax;
-            releases = 0x001FDD72;
-            esi = result;
-            break;
-        }
-        const uint32_t next = at<uint32_t>(node, 0x6C);
-        at<uint32_t>(head, 0x6C) = next;
-        if (next != 0) at<uint32_t>(next, 0x70) = head;
-        int32_t i = 0;
-        at<int32_t>(frame, 0x10) = 0;
-        bool gave_up = false;
-        if (at<int16_t>(node, 0x24) > 0) {
-            ebp = 0;
-            do {
-                const uint32_t link = at<uint32_t>(node, 0x64) + ebp;
-                edx = link;
-                if (at<uint8_t>(link, 4 + team) == 0) {
-                    esi = title_global<uint32_t>(kPathNodeBlocks);
-                    if (at<uint32_t>(esi, uint32_t(uint16_t((at<uint16_t>(link, 0) >> 9) - 1)) * 4 + 8) != 0) {
-                        const uint16_t handle = at<uint16_t>(link, 0);
-                        uint32_t nb = 0;
-                        if (handle != 0 && handle != 0xFFFF) {
-                            const uint32_t block = at<uint32_t>(esi, uint32_t(uint16_t((handle >> 9) - 1)) * 4 + 8);
-                            if (block != 0) {
-                                esi = at<uint32_t>(block, 0x10);
-                                nb = ((uint32_t(handle) & 0x1FF) << 7) + esi;
-                            }
-                        }
-                        const float g = at<float>(link, 8) + at<float>(node, 0x78);
-                        SetXmmSum(1, at<float>(link, 8), at<float>(node, 0x78));
-                        const uint32_t current = title_global<uint32_t>(kPathSearchId);
-                        bool place = true;
-                        if (at<uint32_t>(nb, 0x68) == current) {
-                            if (g >= at<float>(nb, 0x78)) {
-                                place = false;
-                            } else if (const uint32_t prev = at<uint32_t>(nb, 0x70); prev != 0) {
-                                edx = at<uint32_t>(nb, 0x6C);
-                                at<uint32_t>(prev, 0x6C) = edx;
-                                if (const uint32_t after = at<uint32_t>(nb, 0x6C); after != 0) {
-                                    edx = at<uint32_t>(nb, 0x70);
-                                    at<uint32_t>(after, 0x70) = edx;
-                                }
-                            }
-                        } else {
-                            // h: the x87 sequence of the game, its scratch slots left as it leaves them
-                            const float px = at<float>(nb, 0x44);
-                            at<uint32_t>(nb, 0x68) = current;
-                            const double dx = X87(double(px) - double(at<float>(goal_pos, 0)));
-                            const double dy = X87(double(at<float>(nb, 0x48)) - double(at<float>(goal_pos, 4)));
-                            const double dx2 = X87(dx * dx);
-                            const double dy2 = X87(dy * dy);
-                            const double sum = X87(dx2 + dy2);
-                            const double root = X87(std::sqrt(sum));
-                            ctx.st[(ctx.top - 1) & 7] = root;
-                            ctx.st[(ctx.top - 2) & 7] = root;
-                            ctx.st[(ctx.top - 3) & 7] = dy2;
-                            at<float>(nb, 0x7C) = float(root);
-                        }
-                        if (place) {
-                            const float h = at<float>(nb, 0x7C);
-                            at<uint32_t>(nb, 0x74) = node;
-                            at<float>(nb, 0x78) = g;
-                            edx = at<uint32_t>(head, 0x6C);
-                            esi = 0;
-                            const float f = h + g;
-                            SetXmmSum(0, h, g);
-                            uint32_t before = head;
-                            if (edx != 0) {
-                                for (;;) {
-                                    edx = at<uint32_t>(before, 0x6C);
-                                    const float other = at<float>(edx, 0x7C) + at<float>(edx, 0x78);
-                                    SetXmmSum(1, at<float>(edx, 0x7C), at<float>(edx, 0x78));
-                                    if (other >= f) break;
-                                    if (int32_t(++esi) >= 50000) {
-                                        gave_up = true;
-                                        break;
-                                    }
-                                    before = edx;
-                                    if (at<uint32_t>(edx, 0x6C) == 0) break;
-                                }
-                            }
-                            if (gave_up) break;
-                            at<uint32_t>(nb, 0x70) = before;
-                            edx = at<uint32_t>(before, 0x6C);
-                            at<uint32_t>(nb, 0x6C) = edx;
-                            at<uint32_t>(before, 0x6C) = nb;
-                            if (const uint32_t after = at<uint32_t>(nb, 0x6C); after != 0) at<uint32_t>(after, 0x70) = nb;
-                        }
-                    }
-                }
-                i++;
-                ebp += 0x0C;
-                at<int32_t>(frame, 0x10) = i;
-            } while (i < at<int16_t>(node, 0x24));
-            if (!gave_up) edx = kernel::R32(entry + 0x10);
-        }
-        if (gave_up) break;
-        at<uint32_t>(node, 0x70) = 0;
-        node = at<uint32_t>(head, 0x6C);
-        if (node == 0) break;
-    }
-
-    // the head's four script strings released (0x11d640, each in ecx), from the last to the first
-    if (releases != 0x001FDD72) ctx.ebx = 0, ctx.ebp = ebp, ctx.esi = esi, ctx.edi = edi, ctx.edx = edx;
-    else ctx.esi = esi;  // after the path's build, the registers as it leaves them (esi its result)
-    for (uint32_t k = 0; k < 4; k++) {
-        ctx.ecx = head + 0x3C - k * 4;
-        GameCall(frame, releases + k * 9, 0x0011D640);
-    }
-    ctx.edi = title_global<uint32_t>(frame);
-    ctx.esi = title_global<uint32_t>(frame + 4);
-    ctx.ebp = title_global<uint32_t>(frame + 8);
-    ctx.ebx = title_global<uint32_t>(frame + 0x0C);
-    ctx.esp = entry;
-    return result;
-}
 }  // namespace
 
 using decomp::Arg;
@@ -6121,10 +6555,131 @@ DECOMP_FUNC(00201640) {
 
 // the actor in ebx, the query's mask in eax, origin, the two query arguments and the callbacks on the stack (the
 // function pops them)
-DECOMP_FUNC(001FFE10) {
-    ctx.eax = decomp::Actor_GatherCoverNodes(ctx.ebx, ctx.eax, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4));
-    ctx.esp += 0x18;
+namespace decomp::exact {
+// gathers the cover nodes near a point into the actor's candidates: the path node tree's query (origin, the two
+// query arguments, up to 256 {node, score} pairs in a stack buffer, the query's mask in eax) keeps the nodes the
+// filter callback accepts (when there is one) that are the sentient's own or free of claims against its team and
+// in general; each kept node is scored by the score callback, the pairs sorted by score, and the first ten (at most)
+// stored from the last to the first at +0x7f0, their count at +0x818. The callbacks take the actor in ecx and the
+// node in edx; the buffer sits where the game's frame has it (the query keeps its address in a global)
+static void Actor_GatherCoverNodes(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.esp = c.esp - 0x804u;  // 001FFE10 sub esp, 0x804
+    c.edx = R32(c.esp + 0x810u);  // 001FFE16 mov edx, [esp+0x810]
+    Push(c, c.ebp);  // 001FFE1D push ebp
+    Push(c, c.esi);  // 001FFE1E push esi
+    Push(c, c.edi);  // 001FFE1F push edi
+    c.edi = R32(0x95F4F4u);  // 001FFE20 mov edi, [0x0095F4F4]
+    Push(c, c.eax);  // 001FFE26 push eax
+    c.eax = R32(c.esp + 0x81Cu);  // 001FFE27 mov eax, [esp+0x81C]
+    Push(c, 0x100u);  // 001FFE2E push 0x100
+    c.ecx = c.esp + 0x18u;  // 001FFE33 lea ecx, [esp+0x18]
+    Push(c, c.ecx);  // 001FFE37 push ecx
+    c.ecx = R32(c.esp + 0x820u);  // 001FFE38 mov ecx, [esp+0x820]
+    Push(c, c.edx);  // 001FFE3F push edx
+    Push(c, c.eax);  // 001FFE40 push eax
+    CallAt(c, 0x002B1060, 0x001FFE46);  // 001FFE41 call 0x002B1060
+    c.ecx = R32(c.esp + 0x820u);  // 001FFE46 mov ecx, [esp+0x820]
+    c.edi = c.eax;  // 001FFE4D mov edi, eax
+    c.eax = 0u;  // 001FFE4F xor eax, eax
+    ua = c.ecx; ub = c.eax;
+    W32(c.esp + 0xCu, c.eax);  // 001FFE53 mov [esp+0x0C], eax
+    if (ua == ub) goto loc_001FFEC8;  // 001FFE57 jz 0x001FFEC8
+    if (int32_t(c.edi) <= int32_t(c.eax)) goto loc_001FFF28;  // 001FFE5B jle 0x001FFF28
+    c.esi = c.esp + 0x10u;  // 001FFE61 lea esi, [esp+0x10]
+    c.ebp = c.esp + c.edi * 8 + 0x10u;  // 001FFE65 lea ebp, [esp+edi*8+0x10]
+    c.esp = c.esp;  // 001FFE69 lea esp, [esp]
+loc_001FFE70:
+    c.edx = R32(c.esi);  // 001FFE70 mov edx, [esi]
+    c.ecx = c.ebx;  // 001FFE72 mov ecx, ebx
+    CallAt(c, R32(c.esp + 0x820u), 0x001FFE7B);  // 001FFE74 call [esp+0x820]
+    if (c.eax == 0) goto loc_001FFEB1;  // 001FFE7D jz 0x001FFEB1
+    c.edx = R32(c.esi);  // 001FFE7F mov edx, [esi]
+    c.eax = R32(c.ebx + 0x4u);  // 001FFE81 mov eax, [ebx+0x04]
+    if (R32(c.edx + 0x4u) != c.eax) {  // 001FFE87 jz 0x001FFE9C
+        c.ecx = R32(c.eax + 0x4u);  // 001FFE89 mov ecx, [eax+0x04]
+        c.eax = R32(0x98540Cu);  // 001FFE8C mov eax, [0x0098540C]
+        if (int32_t(c.eax) <= int32_t(R32(c.edx + c.ecx * 4 + 0x8u))) goto loc_001FFEB1;  // 001FFE95 jle 0x001FFEB1
+        if (int32_t(c.eax) <= int32_t(R32(c.edx + 0x8u))) goto loc_001FFEB1;  // 001FFE9A jle 0x001FFEB1
+    }
+    c.ecx = c.ebx;  // 001FFE9C mov ecx, ebx
+    CallAt(c, R32(c.esp + 0x824u), 0x001FFEA5);  // 001FFE9E call [esp+0x824]
+    FstpF(c, c.esi + 0x4u);  // 001FFEA5 fstp [esi+0x04]
+    W32(c.esp + 0xCu, R32(c.esp + 0xCu) + 1u);  // 001FFEA8 inc [esp+0x0C]
+    c.esi = c.esi + 0x8u;  // 001FFEAC add esi, 0x08
+    goto loc_001FFEC0;  // 001FFEAF jmp 0x001FFEC0
+loc_001FFEB1:
+    c.edx = R32(c.ebp - 0x8u);  // 001FFEB1 mov edx, [ebp-0x08]
+    c.edi = c.edi - 1u;  // 001FFEB4 dec edi
+    c.ebp = c.ebp - 0x8u;  // 001FFEB5 sub ebp, 0x08
+    W32(c.esi, c.edx);  // 001FFEB8 mov [esi], edx
+    c.eax = R32(c.ebp + 0x4u);  // 001FFEBA mov eax, [ebp+0x04]
+    W32(c.esi + 0x4u, c.eax);  // 001FFEBD mov [esi+0x04], eax
+loc_001FFEC0:
+    if (int32_t(R32(c.esp + 0xCu)) < int32_t(c.edi)) goto loc_001FFE70;  // 001FFEC4 jl 0x001FFE70
+    goto loc_001FFF28;  // 001FFEC6 jmp 0x001FFF28
+loc_001FFEC8:
+    if (int32_t(c.edi) <= int32_t(c.eax)) goto loc_001FFF28;  // 001FFECA jle 0x001FFF28
+    c.ecx = R32(0x98540Cu);  // 001FFECC mov ecx, [0x0098540C]
+    c.esi = c.esp + 0x10u;  // 001FFED2 lea esi, [esp+0x10]
+    c.ebp = c.esp + c.edi * 8 + 0x10u;  // 001FFED6 lea ebp, [esp+edi*8+0x10]
+    c.ebx = c.ebx;  // 001FFEDA lea ebx, [ebx]
+loc_001FFEE0:
+    c.eax = R32(c.ebx + 0x4u);  // 001FFEE0 mov eax, [ebx+0x04]
+    c.edx = R32(c.esi);  // 001FFEE3 mov edx, [esi]
+    if (R32(c.edx + 0x4u) == c.eax) goto loc_001FFF09;  // 001FFEE8 jz 0x001FFF09
+    c.eax = R32(c.eax + 0x4u);  // 001FFEEA mov eax, [eax+0x04]
+    if (int32_t(c.ecx) > int32_t(R32(c.edx + c.eax * 4 + 0x8u))) {  // 001FFEF1 jle 0x001FFEF8
+        if (int32_t(c.ecx) > int32_t(R32(c.edx + 0x8u))) goto loc_001FFF09;  // 001FFEF6 jnle 0x001FFF09
+    }
+    c.edx = R32(c.ebp - 0x8u);  // 001FFEF8 mov edx, [ebp-0x08]
+    c.edi = c.edi - 1u;  // 001FFEFB dec edi
+    c.ebp = c.ebp - 0x8u;  // 001FFEFC sub ebp, 0x08
+    W32(c.esi, c.edx);  // 001FFEFF mov [esi], edx
+    c.eax = R32(c.ebp + 0x4u);  // 001FFF01 mov eax, [ebp+0x04]
+    W32(c.esi + 0x4u, c.eax);  // 001FFF04 mov [esi+0x04], eax
+    goto loc_001FFF22;  // 001FFF07 jmp 0x001FFF22
+loc_001FFF09:
+    c.ecx = c.ebx;  // 001FFF09 mov ecx, ebx
+    CallAt(c, R32(c.esp + 0x824u), 0x001FFF12);  // 001FFF0B call [esp+0x824]
+    FstpF(c, c.esi + 0x4u);  // 001FFF12 fstp [esi+0x04]
+    W32(c.esp + 0xCu, R32(c.esp + 0xCu) + 1u);  // 001FFF15 inc [esp+0x0C]
+    c.ecx = R32(0x98540Cu);  // 001FFF19 mov ecx, [0x0098540C]
+    c.esi = c.esi + 0x8u;  // 001FFF1F add esi, 0x08
+loc_001FFF22:
+    if (int32_t(R32(c.esp + 0xCu)) < int32_t(c.edi)) goto loc_001FFEE0;  // 001FFF26 jl 0x001FFEE0
+loc_001FFF28:
+    Push(c, 0x1FBE60u);  // 001FFF28 push 0x1FBE60
+    Push(c, 0x8u);  // 001FFF2D push 0x08
+    c.ecx = c.esp + 0x18u;  // 001FFF2F lea ecx, [esp+0x18]
+    Push(c, c.edi);  // 001FFF33 push edi
+    Push(c, c.ecx);  // 001FFF34 push ecx
+    CallAt(c, 0x001EF880, 0x001FFF3A);  // 001FFF35 call 0x001EF880
+    c.esp = c.esp + 0x10u;  // 001FFF3A add esp, 0x10
+    if (c.edi > 0xAu) {  // 001FFF40 jbe 0x001FFF47
+        c.edi = 0xAu;  // 001FFF42 mov edi, 0x0A
+    }
+    if (int32_t(c.edi) <= 0) goto loc_001FFF64;  // 001FFF49 jle 0x001FFF64
+    c.eax = c.ebx + 0x7F0u;  // 001FFF4B lea eax, [ebx+0x7F0]
+    c.ecx = c.esp + c.edi * 8 + 0x8u;  // 001FFF51 lea ecx, [esp+edi*8+0x08]
+    c.edx = c.edi;  // 001FFF55 mov edx, edi
+loc_001FFF57:
+    c.esi = R32(c.ecx);  // 001FFF57 mov esi, [ecx]
+    W32(c.eax, c.esi);  // 001FFF59 mov [eax], esi
+    c.eax = c.eax + 0x4u;  // 001FFF5B add eax, 0x04
+    c.ecx = c.ecx - 0x8u;  // 001FFF5E sub ecx, 0x08
+    c.edx = c.edx - 1u;  // 001FFF61 dec edx
+    if (c.edx != 0) goto loc_001FFF57;  // 001FFF62 jnz 0x001FFF57
+loc_001FFF64:
+    W32(c.ebx + 0x818u, c.edi);  // 001FFF64 mov [ebx+0x818], edi
+    c.edi = Pop(c);  // 001FFF6A pop edi
+    c.esi = Pop(c);  // 001FFF6B pop esi
+    c.ebp = Pop(c);  // 001FFF6C pop ebp
+    c.esp = c.esp + 0x804u;  // 001FFF6D add esp, 0x804
+    return Ret(c, 0x14);  // 001FFF73 ret 0x14
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(001FFE10) { decomp::exact::Actor_GatherCoverNodes(ctx); }
 
 // the entity pointer's pointer in eax, the yaw in xmm1
 DECOMP_FUNC(001FFD10) {
@@ -6205,10 +6760,42 @@ DECOMP_FUNC(00200AD0) {
 }
 
 // the actor in esi, the sentient in edi
-DECOMP_FUNC(001FD920) {
-    ctx.eax = decomp::Actor_ForgetSentient(ctx.esi, ctx.edi);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// the actor forgets a sentient: its record's first word (+0x850, 0x50 bytes a sentient) cleared, its slots cleared
+// (0x1fa7f0), the enemy (the sentient's +0x3c) dropped through 0x2184f0 when it is that one, and +0x12a0, +0x12a4
+// cleared when they hold it; eax as the game leaves it
+static void Actor_ForgetSentient(X86Context& c) {
+    c.edx = R32(0x985378u);  // 001FD920 mov edx, [0x00985378]
+    c.ecx = c.edi;  // 001FD926 mov ecx, edi
+    c.ecx = c.ecx - c.edx;  // 001FD928 sub ecx, edx
+    c.eax = 0x2AAAAAABu;  // 001FD92A mov eax, 0x2AAAAAAB
+    { const int64_t p = int64_t(int32_t(c.eax)) * int32_t(c.ecx); c.eax = uint32_t(p); c.edx = uint32_t(uint64_t(p) >> 32); }  // 001FD92F imul ecx
+    c.edx = uint32_t(int32_t(c.edx) >> 4u);  // 001FD931 sar edx, 0x04
+    c.eax = c.edx;  // 001FD934 mov eax, edx
+    c.eax = c.eax >> 31u;  // 001FD936 shr eax, 0x1F
+    c.eax = c.eax + c.edx;  // 001FD939 add eax, edx
+    c.eax = c.eax + c.eax * 4;  // 001FD93B lea eax, [eax+eax*4]
+    c.eax = c.eax << 4u;  // 001FD93E shl eax, 0x04
+    W32(c.eax + c.esi * 1 + 0x850u, 0x0u);  // 001FD941 mov dword ptr [eax+esi*1+0x850], 0x00
+    c.edx = c.edi;  // 001FD94C mov edx, edi
+    c.eax = c.esi;  // 001FD94E mov eax, esi
+    CallAt(c, 0x001FA7F0, 0x001FD955);  // 001FD950 call 0x001FA7F0
+    c.ecx = R32(c.esi + 0x4u);  // 001FD955 mov ecx, [esi+0x04]
+    if (c.edi == R32(c.ecx + 0x3Cu)) {  // 001FD95B jnz 0x001FD966
+        Push(c, 0x0u);  // 001FD95D push 0x00
+        c.edx = 0u;  // 001FD95F xor edx, edx
+        CallAt(c, 0x002184F0, 0x001FD966);  // 001FD961 call 0x002184F0
+    }
+    if (c.edi == R32(c.esi + 0x12A0u)) {  // 001FD96C jnz 0x001FD978
+        W32(c.esi + 0x12A0u, 0x0u);  // 001FD96E mov dword ptr [esi+0x12A0], 0x00
+    }
+    if (c.edi == R32(c.esi + 0x12A4u)) {  // 001FD97E jnz 0x001FD98A
+        W32(c.esi + 0x12A4u, 0x0u);  // 001FD980 mov dword ptr [esi+0x12A4], 0x00
+    }
+    return Ret(c);  // 001FD98A ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(001FD920) { decomp::exact::Actor_ForgetSentient(ctx); }
 
 // the sentient in ecx, out in eax
 DECOMP_FUNC(001FDFD0) {
@@ -6217,10 +6804,56 @@ DECOMP_FUNC(001FDFD0) {
 }
 
 // the damage in eax, the actor in edi; the damage to take in eax
-DECOMP_FUNC(001FD7F0) {
-    ctx.eax = uint32_t(decomp::Actor_LethalDamageExcess(ctx.edi, int32_t(ctx.eax)));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// damage that would kill the actor (at least the entity's health, +0x350) while +0xcc is 0 and the actor is in state
+// 10 (from its stack, +0xa4 up to the top +0xbc, or by 0x1fbfb0 for state 12) only takes it to the damage's excess
+// plus one, with +0xd0 set; 0 otherwise
+static void Actor_LethalDamageExcess(X86Context& c) {
+    uint32_t ua = 0;
+    c.ecx = R32(c.edi);  // 001FD7F0 mov ecx, [edi]
+    Push(c, c.ebx);  // 001FD7F2 push ebx
+    Push(c, c.ebp);  // 001FD7F3 push ebp
+    c.ebp = R32(c.ecx + 0x350u);  // 001FD7F4 mov ebp, [ecx+0x350]
+    c.ebx = c.eax;  // 001FD7FA mov ebx, eax
+    c.eax = 0u;  // 001FD7FC xor eax, eax
+    if (int32_t(c.ebx) < int32_t(c.ebp)) goto loc_001FD859;  // 001FD800 jl 0x001FD859
+    c.ecx = R32(c.edi + 0xCCu);  // 001FD802 mov ecx, [edi+0xCC]
+    if (c.ecx != 0) goto loc_001FD859;  // 001FD80A jnz 0x001FD859
+    c.ecx = R32(c.edi + 0xBCu);  // 001FD80C mov ecx, [edi+0xBC]
+    if (int32_t(c.ecx) < 0) goto loc_001FD833;  // 001FD814 jl 0x001FD833
+    c.ecx = c.edi + 0xA4u;  // 001FD816 lea ecx, [edi+0xA4]
+    c.esp = c.esp;  // 001FD81C lea esp, [esp]
+loc_001FD820:
+    if (R32(c.ecx) == 0xAu) goto loc_001FD845;  // 001FD823 jz 0x001FD845
+    c.edx = R32(c.edi + 0xBCu);  // 001FD825 mov edx, [edi+0xBC]
+    c.eax = c.eax + 1u;  // 001FD82B inc eax
+    c.ecx = c.ecx + 0x4u;  // 001FD82C add ecx, 0x04
+    if (int32_t(c.eax) <= int32_t(c.edx)) goto loc_001FD820;  // 001FD831 jle 0x001FD820
+loc_001FD833:
+    Push(c, c.esi);  // 001FD833 push esi
+    c.esi = 0xCu;  // 001FD834 mov esi, 0x0C
+    c.edx = c.edi;  // 001FD839 mov edx, edi
+    CallAt(c, 0x001FBFB0, 0x001FD840);  // 001FD83B call 0x001FBFB0
+    ua = c.eax;
+    c.esi = Pop(c);  // 001FD842 pop esi
+    if (ua == 0) goto loc_001FD857;  // 001FD843 jz 0x001FD857
+loc_001FD845:
+    c.ebx = c.ebx - c.ebp;  // 001FD845 sub ebx, ebp
+    c.ebx = c.ebx + 1u;  // 001FD847 inc ebx
+    c.ebp = Pop(c);  // 001FD848 pop ebp
+    c.eax = c.ebx;  // 001FD849 mov eax, ebx
+    W32(c.edi + 0xD0u, 0x1u);  // 001FD84B mov dword ptr [edi+0xD0], 0x01
+    c.ebx = Pop(c);  // 001FD855 pop ebx
+    return Ret(c);  // 001FD856 ret
+loc_001FD857:
+    c.eax = 0u;  // 001FD857 xor eax, eax
+loc_001FD859:
+    c.ebp = Pop(c);  // 001FD859 pop ebp
+    c.ebx = Pop(c);  // 001FD85A pop ebx
+    return Ret(c);  // 001FD85B ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(001FD7F0) { decomp::exact::Actor_LethalDamageExcess(ctx); }
 
 // the removed sentient in eax, the other sentient in ebx, the team on the stack
 DECOMP_FUNC(001FE070) {
@@ -6305,11 +6938,249 @@ DECOMP_FUNC(001FD390) {
 }
 
 // the path, the team, the start point, the start node, the goal point, a5, a6 and the goal node's pointer on the stack
-DECOMP_FUNC(001FDA90) {
-    ctx.eax = decomp::Path_FindPath(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4), Arg(ctx, 5), Arg(ctx, 6),
-                                    Arg(ctx, 7));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// Path_FindPath: the A* search from the start node to the goal node (*goal) over the path nodes' links, into the path.
+// The open list is kept sorted by f = g + h and linked through the nodes (+0x6c next, +0x70 prev) from a head node in
+// the function's own frame (a path node cleared, its part from +0x28 built by PathNode_Construct, its four script
+// strings released on the way out), so the frame sits where the game's does. Each node this search reaches keeps
+// the search's id (+0x68, the counter 0x985fdc bumped once a search), its parent (+0x74), its cost from the start g
+// (+0x78) and h, its 2D distance to the goal point (+0x7c, on the x87 at the game's precision, computed when first
+// reached). Links are 12 bytes from +0x64 (+0x24 their count, a short): the node's handle, a blocked byte per team
+// (+4) and the cost (+8). A popped node is closed (+0x70 cleared); a link that lowers a reached node's g moves it in
+// the list (or puts a closed one back). An insertion that walks 50000 nodes gives up. Found: 1 without a path, else
+// the path built back from the goal (0x2144f0: the path in ecx, the team in edx; start point, goal point, start
+// node, goal node and a5, a6 on the stack); 0 when the list runs out or the walk gives up. The registers end as the
+// game's code leaves them: eax the result, ecx and edx from the releases, xmm0 and xmm1 the last f and sum
+static void Path_FindPath(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.esp = c.esp - 0x84u;  // 001FDA90 sub esp, 0x84
+    Push(c, c.ebx);  // 001FDA96 push ebx
+    c.ebx = 0u;  // 001FDA97 xor ebx, ebx
+    Push(c, c.ebp);  // 001FDA99 push ebp
+    Push(c, c.esi);  // 001FDA9A push esi
+    Push(c, c.edi);  // 001FDA9B push edi
+    c.esi = c.esp + 0x3Cu;  // 001FDA9C lea esi, [esp+0x3C]
+    W16(c.esp + 0x14u, uint16_t((c.ebx & 0xFFFF)));  // 001FDAA0 mov word ptr [esp+0x14], bx
+    W32(c.esp + 0x18u, c.ebx);  // 001FDAA5 mov [esp+0x18], ebx
+    W32(c.esp + 0x1Cu, c.ebx);  // 001FDAA9 mov [esp+0x1C], ebx
+    W16(c.esp + 0x38u, uint16_t((c.ebx & 0xFFFF)));  // 001FDAAD mov word ptr [esp+0x38], bx
+    W16(c.esp + 0x3Au, uint16_t((c.ebx & 0xFFFF)));  // 001FDAB2 mov word ptr [esp+0x3A], bx
+    W32(c.esp + 0x28u, c.ebx);  // 001FDAB7 mov [esp+0x28], ebx
+    W32(c.esp + 0x24u, c.ebx);  // 001FDABB mov [esp+0x24], ebx
+    W32(c.esp + 0x20u, c.ebx);  // 001FDABF mov [esp+0x20], ebx
+    W32(c.esp + 0x34u, c.ebx);  // 001FDAC3 mov [esp+0x34], ebx
+    W32(c.esp + 0x30u, c.ebx);  // 001FDAC7 mov [esp+0x30], ebx
+    W32(c.esp + 0x2Cu, c.ebx);  // 001FDACB mov [esp+0x2C], ebx
+    CallAt(c, 0x0002BD50, 0x001FDAD4);  // 001FDACF call 0x0002BD50
+    c.eax = R32(0x985FDCu);  // 001FDAD4 mov eax, [0x00985FDC]
+    c.edx = R32(c.esp + 0xA4u);  // 001FDAD9 mov edx, [esp+0xA4]
+    c.xmm[0] = X86Xmm{};  // 001FDAE0 xorps xmm0, xmm0
+    c.eax = c.eax + 1u;  // 001FDAE3 inc eax
+    W32(0x985FDCu, c.eax);  // 001FDAE4 mov [0x00985FDC], eax
+    W32(c.edx + 0x68u, c.eax);  // 001FDAE9 mov [edx+0x68], eax
+    c.eax = c.esp + 0x14u;  // 001FDAEC lea eax, [esp+0x14]
+    c.ecx = c.eax;  // 001FDAF0 mov ecx, eax
+    W32(c.edx + 0x74u, c.eax);  // 001FDAF2 mov [edx+0x74], eax
+    c.eax = c.edx;  // 001FDAF5 mov eax, edx
+    W32(c.esp + 0x7Cu, c.ebx);  // 001FDAF7 mov [esp+0x7C], ebx
+    W32(c.esp + 0x84u, c.ebx);  // 001FDAFB mov [esp+0x84], ebx
+    W32(c.esp + 0x88u, c.ebx);  // 001FDB02 mov [esp+0x88], ebx
+    W32(c.esp + 0x8Cu, c.xmm[0].u[0]);  // 001FDB09 movss [esp+0x8C], xmm0
+    W32(c.esp + 0x90u, c.xmm[0].u[0]);  // 001FDB12 movss [esp+0x90], xmm0
+    W32(c.edx + 0x6Cu, c.ebx);  // 001FDB1B mov [edx+0x6C], ebx
+    W32(c.edx + 0x70u, c.ecx);  // 001FDB1E mov [edx+0x70], ecx
+    W32(c.edx + 0x78u, c.xmm[0].u[0]);  // 001FDB21 movss [edx+0x78], xmm0
+    W32(c.esp + 0x80u, c.eax);  // 001FDB26 mov [esp+0x80], eax
+    c.ecx = c.ecx;  // 001FDB2D lea ecx, [ecx]
+loc_001FDB30:
+    c.ecx = R32(c.esp + 0xB4u);  // 001FDB30 mov ecx, [esp+0xB4]
+    ua = c.eax; ub = R32(c.ecx);
+    c.edi = c.eax;  // 001FDB39 mov edi, eax
+    if (ua == ub) goto loc_001FDCFA;  // 001FDB3B jz 0x001FDCFA
+    c.eax = R32(c.eax + 0x6Cu);  // 001FDB41 mov eax, [eax+0x6C]
+    ua = c.eax; ub = c.ebx;
+    W32(c.esp + 0x80u, c.eax);  // 001FDB46 mov [esp+0x80], eax
+    if (ua != ub) {  // 001FDB4D jz 0x001FDB56
+        c.ecx = c.esp + 0x14u;  // 001FDB4F lea ecx, [esp+0x14]
+        W32(c.eax + 0x70u, c.ecx);  // 001FDB53 mov [eax+0x70], ecx
+    }
+    ua = uint32_t(R16(c.edi + 0x24u)); ub = (c.ebx & 0xFFFF);
+    W32(c.esp + 0x10u, c.ebx);  // 001FDB5A mov [esp+0x10], ebx
+    if (int16_t(ua) <= int16_t(ub)) goto loc_001FDCB7;  // 001FDB5E jle 0x001FDCB7
+    c.ebp = 0u;  // 001FDB64 xor ebp, ebp
+    goto loc_001FDB70;  // 001FDB66 jmp 0x001FDB70
+loc_001FDB70:
+    c.edx = R32(c.edi + 0x64u);  // 001FDB70 mov edx, [edi+0x64]
+    c.eax = R32(c.esp + 0x9Cu);  // 001FDB73 mov eax, [esp+0x9C]
+    c.edx = c.edx + c.ebp;  // 001FDB7A add edx, ebp
+    if (uint32_t(R8(c.edx + c.eax * 1 + 0x4u)) != (c.ebx & 0xFF)) goto loc_001FDC98;  // 001FDB80 jnz 0x001FDC98
+    c.esi = R32(0x95F4F4u);  // 001FDB86 mov esi, [0x0095F4F4]
+    c.eax = 0u;  // 001FDB8C xor eax, eax
+    SetLow16(c.eax, uint32_t(R16(c.edx)));  // 001FDB8E mov ax, word ptr [edx]
+    SetLow16(c.eax, (c.eax & 0xFFFF) >> 9u);  // 001FDB91 shr ax, 0x09
+    c.eax = c.eax - 1u;  // 001FDB95 dec eax
+    c.ecx = (c.eax & 0xFFFF);  // 001FDB96 movzx ecx, ax
+    if (R32(c.esi + c.ecx * 4 + 0x8u) == c.ebx) goto loc_001FDC98;  // 001FDB9D jz 0x001FDC98
+    SetLow16(c.eax, uint32_t(R16(c.edx)));  // 001FDBA3 mov ax, word ptr [edx]
+    if ((c.eax & 0xFFFF) != (c.ebx & 0xFFFF)) {  // 001FDBA9 jz 0x001FDBB1
+        if ((c.eax & 0xFFFF) != 0xFFFFu) goto loc_001FDBB5;  // 001FDBAF jnz 0x001FDBB5
+    }
+    c.eax = 0u;  // 001FDBB1 xor eax, eax
+    goto loc_001FDBDB;  // 001FDBB3 jmp 0x001FDBDB
+loc_001FDBB5:
+    c.ecx = 0u;  // 001FDBB5 xor ecx, ecx
+    SetLow16(c.ecx, (c.eax & 0xFFFF));  // 001FDBB7 mov cx, ax
+    SetLow16(c.ecx, (c.ecx & 0xFFFF) >> 9u);  // 001FDBBA shr cx, 0x09
+    c.ecx = c.ecx - 1u;  // 001FDBBE dec ecx
+    c.ecx = (c.ecx & 0xFFFF);  // 001FDBBF movzx ecx, cx
+    c.ecx = R32(c.esi + c.ecx * 4 + 0x8u);  // 001FDBC2 mov ecx, [esi+ecx*4+0x08]
+    if (c.ecx == c.ebx) {  // 001FDBC8 jnz 0x001FDBCE
+        c.eax = 0u;  // 001FDBCA xor eax, eax
+        goto loc_001FDBDB;  // 001FDBCC jmp 0x001FDBDB
+    }
+    c.esi = R32(c.ecx + 0x10u);  // 001FDBCE mov esi, [ecx+0x10]
+    c.eax = c.eax & 0x1FFu;  // 001FDBD1 and eax, 0x1FF
+    c.eax = c.eax << 7u;  // 001FDBD6 shl eax, 0x07
+    c.eax = c.eax + c.esi;  // 001FDBD9 add eax, esi
+loc_001FDBDB:
+    LoadSS(c, 1, R32(c.edx + 0x8u));  // 001FDBDB movss xmm1, dword ptr [edx+0x08]
+    c.ecx = R32(0x985FDCu);  // 001FDBE0 mov ecx, [0x00985FDC]
+    ua = R32(c.eax + 0x68u); ub = c.ecx;
+    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.edi + 0x78u);  // 001FDBE9 addss xmm1, [edi+0x78]
+    if (ua == ub) {  // 001FDBEE jnz 0x001FDC16
+        if (c.xmm[1].f[0] >= F(c.eax + 0x78u)) goto loc_001FDC98;  // 001FDBF4 jnb 0x001FDC98
+        c.ecx = R32(c.eax + 0x70u);  // 001FDBFA mov ecx, [eax+0x70]
+        if (c.ecx == c.ebx) goto loc_001FDC3E;  // 001FDBFF jz 0x001FDC3E
+        c.edx = R32(c.eax + 0x6Cu);  // 001FDC01 mov edx, [eax+0x6C]
+        W32(c.ecx + 0x6Cu, c.edx);  // 001FDC04 mov [ecx+0x6C], edx
+        c.ecx = R32(c.eax + 0x6Cu);  // 001FDC07 mov ecx, [eax+0x6C]
+        if (c.ecx == c.ebx) goto loc_001FDC3E;  // 001FDC0C jz 0x001FDC3E
+        c.edx = R32(c.eax + 0x70u);  // 001FDC0E mov edx, [eax+0x70]
+        W32(c.ecx + 0x70u, c.edx);  // 001FDC11 mov [ecx+0x70], edx
+        goto loc_001FDC3E;  // 001FDC14 jmp 0x001FDC3E
+    }
+    x87_push(c, double(F(c.eax + 0x44u)));  // 001FDC16 fld [eax+0x44]
+    W32(c.eax + 0x68u, c.ecx);  // 001FDC19 mov [eax+0x68], ecx
+    c.ecx = R32(c.esp + 0xA8u);  // 001FDC1C mov ecx, [esp+0xA8]
+    { uint32_t ea = (uint32_t)(c.ecx); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d - s)); }  // 001FDC23 fsub [ecx]
+    x87_push(c, double(F(c.eax + 0x48u)));  // 001FDC25 fld [eax+0x48]
+    { uint32_t ea = (uint32_t)(c.ecx + 0x4u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d - s)); }  // 001FDC28 fsub [ecx+0x04]
+    { double v = ST(c, 1); x87_push(c, v); }  // 001FDC2B fld st1
+    { double s = ST(c, 0); double d = ST(c, 2); ST(c, 2) = x87_prec(c, (d * s)); x87_pop(c); }  // 001FDC2D fmulp st2, st0
+    { double v = ST(c, 0); x87_push(c, v); }  // 001FDC2F fld st0
+    { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 001FDC31 fmul st0, st1
+    { double s = ST(c, 0); double d = ST(c, 2); ST(c, 2) = x87_prec(c, (d + s)); x87_pop(c); }  // 001FDC33 faddp st2, st0
+    { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 001FDC35 fxch st1
+    { ST(c, 0) = x87_prec(c, std::sqrt(ST(c, 0))); }  // 001FDC37 fsqrt
+    { ST(c, 1) = ST(c, 0); x87_pop(c); }  // 001FDC39 fstp st1
+    FstpF(c, c.eax + 0x7Cu);  // 001FDC3B fstp [eax+0x7C]
+loc_001FDC3E:
+    LoadSS(c, 0, R32(c.eax + 0x7Cu));  // 001FDC3E movss xmm0, dword ptr [eax+0x7C]
+    W32(c.eax + 0x74u, c.edi);  // 001FDC43 mov [eax+0x74], edi
+    W32(c.eax + 0x78u, c.xmm[1].u[0]);  // 001FDC46 movss [eax+0x78], xmm1
+    c.edx = R32(c.esp + 0x80u);  // 001FDC4B mov edx, [esp+0x80]
+    c.esi = 0u;  // 001FDC52 xor esi, esi
+    ua = c.edx; ub = c.ebx;
+    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 001FDC56 addss xmm0, xmm1
+    c.ecx = c.esp + 0x14u;  // 001FDC5A lea ecx, [esp+0x14]
+    if (ua == ub) goto loc_001FDC82;  // 001FDC5E jz 0x001FDC82
+loc_001FDC60:
+    c.edx = R32(c.ecx + 0x6Cu);  // 001FDC60 mov edx, [ecx+0x6C]
+    LoadSS(c, 1, R32(c.edx + 0x7Cu));  // 001FDC63 movss xmm1, dword ptr [edx+0x7C]
+    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.edx + 0x78u);  // 001FDC68 addss xmm1, [edx+0x78]
+    if (c.xmm[1].f[0] >= c.xmm[0].f[0]) goto loc_001FDC82;  // 001FDC70 jnb 0x001FDC82
+    c.esi = c.esi + 1u;  // 001FDC72 inc esi
+    if (int32_t(c.esi) >= int32_t(0xC350u)) goto loc_001FDCC9;  // 001FDC79 jnl 0x001FDCC9
+    ua = R32(c.edx + 0x6Cu); ub = c.ebx;
+    c.ecx = c.edx;  // 001FDC7E mov ecx, edx
+    if (ua != ub) goto loc_001FDC60;  // 001FDC80 jnz 0x001FDC60
+loc_001FDC82:
+    W32(c.eax + 0x70u, c.ecx);  // 001FDC82 mov [eax+0x70], ecx
+    c.edx = R32(c.ecx + 0x6Cu);  // 001FDC85 mov edx, [ecx+0x6C]
+    W32(c.eax + 0x6Cu, c.edx);  // 001FDC88 mov [eax+0x6C], edx
+    W32(c.ecx + 0x6Cu, c.eax);  // 001FDC8B mov [ecx+0x6C], eax
+    c.ecx = R32(c.eax + 0x6Cu);  // 001FDC8E mov ecx, [eax+0x6C]
+    if (c.ecx == c.ebx) goto loc_001FDC98;  // 001FDC93 jz 0x001FDC98
+    W32(c.ecx + 0x70u, c.eax);  // 001FDC95 mov [ecx+0x70], eax
+loc_001FDC98:
+    c.eax = R32(c.esp + 0x10u);  // 001FDC98 mov eax, [esp+0x10]
+    c.ecx = uint32_t(int32_t(int16_t(uint32_t(R16(c.edi + 0x24u)))));  // 001FDC9C movsx ecx, word ptr [edi+0x24]
+    c.eax = c.eax + 1u;  // 001FDCA0 inc eax
+    c.ebp = c.ebp + 0xCu;  // 001FDCA1 add ebp, 0x0C
+    ua = c.eax; ub = c.ecx;
+    W32(c.esp + 0x10u, c.eax);  // 001FDCA6 mov [esp+0x10], eax
+    if (int32_t(ua) < int32_t(ub)) goto loc_001FDB70;  // 001FDCAA jl 0x001FDB70
+    c.edx = R32(c.esp + 0xA4u);  // 001FDCB0 mov edx, [esp+0xA4]
+loc_001FDCB7:
+    W32(c.edi + 0x70u, c.ebx);  // 001FDCB7 mov [edi+0x70], ebx
+    c.eax = R32(c.esp + 0x80u);  // 001FDCBA mov eax, [esp+0x80]
+    if (c.eax != c.ebx) goto loc_001FDB30;  // 001FDCC3 jnz 0x001FDB30
+loc_001FDCC9:
+    c.ecx = c.esp + 0x50u;  // 001FDCC9 lea ecx, [esp+0x50]
+    CallAt(c, 0x0011D640, 0x001FDCD2);  // 001FDCCD call 0x0011D640
+    c.ecx = c.esp + 0x4Cu;  // 001FDCD2 lea ecx, [esp+0x4C]
+    CallAt(c, 0x0011D640, 0x001FDCDB);  // 001FDCD6 call 0x0011D640
+    c.ecx = c.esp + 0x48u;  // 001FDCDB lea ecx, [esp+0x48]
+    CallAt(c, 0x0011D640, 0x001FDCE4);  // 001FDCDF call 0x0011D640
+    c.ecx = c.esp + 0x44u;  // 001FDCE4 lea ecx, [esp+0x44]
+    CallAt(c, 0x0011D640, 0x001FDCED);  // 001FDCE8 call 0x0011D640
+    c.edi = Pop(c);  // 001FDCED pop edi
+    c.esi = Pop(c);  // 001FDCEE pop esi
+    c.ebp = Pop(c);  // 001FDCEF pop ebp
+    c.eax = 0u;  // 001FDCF0 xor eax, eax
+    c.ebx = Pop(c);  // 001FDCF2 pop ebx
+    c.esp = c.esp + 0x84u;  // 001FDCF3 add esp, 0x84
+    return Ret(c);  // 001FDCF9 ret
+loc_001FDCFA:
+    c.ecx = R32(c.esp + 0x98u);  // 001FDCFA mov ecx, [esp+0x98]
+    if (c.ecx == c.ebx) {  // 001FDD03 jnz 0x001FDD39
+        c.ecx = c.esp + 0x50u;  // 001FDD05 lea ecx, [esp+0x50]
+        CallAt(c, 0x0011D640, 0x001FDD0E);  // 001FDD09 call 0x0011D640
+        c.ecx = c.esp + 0x4Cu;  // 001FDD0E lea ecx, [esp+0x4C]
+        CallAt(c, 0x0011D640, 0x001FDD17);  // 001FDD12 call 0x0011D640
+        c.ecx = c.esp + 0x48u;  // 001FDD17 lea ecx, [esp+0x48]
+        CallAt(c, 0x0011D640, 0x001FDD20);  // 001FDD1B call 0x0011D640
+        c.ecx = c.esp + 0x44u;  // 001FDD20 lea ecx, [esp+0x44]
+        CallAt(c, 0x0011D640, 0x001FDD29);  // 001FDD24 call 0x0011D640
+        c.edi = Pop(c);  // 001FDD29 pop edi
+        c.esi = Pop(c);  // 001FDD2A pop esi
+        c.ebp = Pop(c);  // 001FDD2B pop ebp
+        c.eax = 0x1u;  // 001FDD2C mov eax, 0x01
+        c.ebx = Pop(c);  // 001FDD31 pop ebx
+        c.esp = c.esp + 0x84u;  // 001FDD32 add esp, 0x84
+        return Ret(c);  // 001FDD38 ret
+    }
+    c.esi = R32(c.esp + 0xB0u);  // 001FDD39 mov esi, [esp+0xB0]
+    Push(c, c.esi);  // 001FDD40 push esi
+    c.esi = R32(c.esp + 0xB0u);  // 001FDD41 mov esi, [esp+0xB0]
+    Push(c, c.esi);  // 001FDD48 push esi
+    Push(c, c.eax);  // 001FDD49 push eax
+    c.eax = R32(c.esp + 0xACu);  // 001FDD4A mov eax, [esp+0xAC]
+    Push(c, c.edx);  // 001FDD51 push edx
+    c.edx = R32(c.esp + 0xB8u);  // 001FDD52 mov edx, [esp+0xB8]
+    Push(c, c.edx);  // 001FDD59 push edx
+    c.edx = R32(c.esp + 0xB0u);  // 001FDD5A mov edx, [esp+0xB0]
+    Push(c, c.eax);  // 001FDD61 push eax
+    CallAt(c, 0x002144F0, 0x001FDD67);  // 001FDD62 call 0x002144F0
+    c.ecx = c.esp + 0x50u;  // 001FDD67 lea ecx, [esp+0x50]
+    c.esi = c.eax;  // 001FDD6B mov esi, eax
+    CallAt(c, 0x0011D640, 0x001FDD72);  // 001FDD6D call 0x0011D640
+    c.ecx = c.esp + 0x4Cu;  // 001FDD72 lea ecx, [esp+0x4C]
+    CallAt(c, 0x0011D640, 0x001FDD7B);  // 001FDD76 call 0x0011D640
+    c.ecx = c.esp + 0x48u;  // 001FDD7B lea ecx, [esp+0x48]
+    CallAt(c, 0x0011D640, 0x001FDD84);  // 001FDD7F call 0x0011D640
+    c.ecx = c.esp + 0x44u;  // 001FDD84 lea ecx, [esp+0x44]
+    CallAt(c, 0x0011D640, 0x001FDD8D);  // 001FDD88 call 0x0011D640
+    c.edi = Pop(c);  // 001FDD8D pop edi
+    c.eax = c.esi;  // 001FDD8E mov eax, esi
+    c.esi = Pop(c);  // 001FDD90 pop esi
+    c.ebp = Pop(c);  // 001FDD91 pop ebp
+    c.ebx = Pop(c);  // 001FDD92 pop ebx
+    c.esp = c.esp + 0x84u;  // 001FDD93 add esp, 0x84
+    return Ret(c);  // 001FDD99 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(001FDA90) { decomp::exact::Path_FindPath(ctx); }
 
 // ---- from ai_game_small3.cpp ----
 // Small actor, sentient, path, player, vehicle and game entity helpers, decompiled from drafts of tools/decomp/draft.py and checked against the original with made-up cases
@@ -18028,18 +18899,6 @@ void Actor_RecordSentientPosition_IndexSign(X86Context& c) {
     return Jump(c, 0x00200068);
 }
 
-// Actor_RecordSentientPosition_StampTime (00200068): a run-on part of Actor_RecordSentientPosition: the sentient
-// index finished and the level time (0x98540C) stamped in its record (+0x868 of the actor esi, 0x50 bytes each) (in:
-// EAX, EDX, ESI)
-void Actor_RecordSentientPosition_StampTime(X86Context& c) {
-    c.eax = c.eax + c.edx;
-    c.edx = R32(0x98540Cu);
-    c.eax = c.eax + c.eax * 4;
-    c.eax = c.eax << 4u;
-    W32(c.eax + c.esi * 1 + 0x868u, c.edx);
-    return Jump(c, 0x0020007D);
-}
-
 // Actor_RecordSentientPosition_CopyOrigin (0020007D): a run-on part of Actor_RecordSentientPosition: the sentient
 // entity's origin (+0x140..+0x148) read and its x and y stored in the record (+0x20, +0x24 of the entry at
 // esi+0x850) (in: ECX, EAX, ESI)
@@ -18097,7 +18956,20 @@ void Actor_RecordSentientPosition_StoreOwnZ(X86Context& c) {
 
 DECOMP_FUNC(00200055) { decomp::Actor_RecordSentientPosition_IndexDivide(ctx); }
 DECOMP_FUNC(00200065) { decomp::Actor_RecordSentientPosition_IndexSign(ctx); }
-DECOMP_FUNC(00200068) { decomp::Actor_RecordSentientPosition_StampTime(ctx); }
+namespace decomp::exact {
+// Actor_RecordSentientPosition_StampTime (00200068): a run-on part of Actor_RecordSentientPosition: the sentient
+// index finished and the level time (0x98540C) stamped in its record (+0x868 of the actor esi, 0x50 bytes each) (in:
+// EAX, EDX, ESI)
+static void Actor_RecordSentientPosition_StampTime(X86Context& c) {
+    c.eax = c.eax + c.edx;  // 00200068 add eax, edx
+    c.edx = R32(0x98540Cu);  // 0020006A mov edx, [0x0098540C]
+    c.eax = c.eax + c.eax * 4;  // 00200070 lea eax, [eax+eax*4]
+    c.eax = c.eax << 4u;  // 00200073 shl eax, 0x04
+    W32(c.eax + c.esi * 1 + 0x868u, c.edx);  // 00200076 mov [eax+esi*1+0x868], edx
+    return Jump(c, 0x0020007D);  // 00200076 runs on into 0020007D
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00200068) { decomp::exact::Actor_RecordSentientPosition_StampTime(ctx); }
 DECOMP_FUNC(0020007D) { decomp::Actor_RecordSentientPosition_CopyOrigin(ctx); }
 DECOMP_FUNC(002000A8) { decomp::Actor_RecordSentientPosition_CopyState(ctx); }
 DECOMP_FUNC(002000C7) { decomp::Actor_RecordSentientPosition_CopyOwnY(ctx); }

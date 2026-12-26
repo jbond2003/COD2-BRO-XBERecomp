@@ -3326,18 +3326,6 @@ uint32_t BG_AllocWeaponDef(uint32_t index, uint32_t fields, int32_t count) {
     return def;
 }
 
-// each physics vehicle (list 0x008feb70, count 0x008feb9c): its pose (16 words at +0x170) copied to its entity
-// (+0x154 -> +0x160), then the entity's physics frame (0x002ddf80, eax entity)
-void Vehicle_PhysicsPreFrame() {
-    const uint32_t count = title_global<uint32_t>(0x008FEB9C);
-    for (uint32_t i = 0; i < count; i++) {
-        const uint32_t record = title_global<uint32_t>(0x008FEB70 + i * 4);
-        const uint32_t ent = at<uint32_t>(record, 0x154);
-        for (uint32_t j = 0; j < 0x40; j += 4) at<uint32_t>(ent, 0x160 + j) = at<uint32_t>(record, 0x170 + j);
-        CallReg(&X86Context::eax, at<uint32_t>(record, 0x154), 0x002DDF80, {});
-    }
-}
-
 // whether the player can use the turret: its def (+0x24c) allows it (flag 0x10 of byte +3), it is no vehicle
 // (+0x297 0), it has a use target (+0x29c), the player is in its arc (0x00254bd0, esi turret, edi player) and the
 // player's client is free (+0x3c 0) with +0x60 set
@@ -4069,10 +4057,41 @@ DECOMP_FUNC(002B5DF0) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(002314C0) {
-    decomp::Vehicle_PhysicsPreFrame();
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// each physics vehicle (list 0x008feb70, count 0x008feb9c): its pose (16 words at +0x170) copied to its entity
+// (+0x154 -> +0x160), then the entity's physics frame (0x002ddf80, eax entity)
+static void Vehicle_PhysicsPreFrame(X86Context& c) {
+    Push(c, c.ebx);  // 002314C0 push ebx
+    Push(c, c.ebp);  // 002314C1 push ebp
+    c.ebp = R32(0x8FEB9Cu);  // 002314C2 mov ebp, [0x008FEB9C]
+    c.ebx = 0x8FEB70u;  // 002314C8 mov ebx, 0x8FEB70
+    c.ebp = c.ebp * 4 + 0x8FEB70u;  // 002314CD lea ebp, [ebp*4+0x8FEB70]
+    if (c.ebp == c.ebx) goto loc_0023150F;  // 002314D6 jz 0x0023150F
+    Push(c, c.esi);  // 002314D8 push esi
+    Push(c, c.edi);  // 002314D9 push edi
+    c.ebx = c.ebx;  // 002314DA lea ebx, [ebx]
+loc_002314E0:
+    c.eax = R32(c.ebx);  // 002314E0 mov eax, [ebx]
+    c.edi = R32(c.eax + 0x154u);  // 002314E2 mov edi, [eax+0x154]
+    c.esi = c.eax + 0x170u;  // 002314E8 lea esi, [eax+0x170]
+    c.edi = c.edi + 0x160u;  // 002314EE add edi, 0x160
+    c.ecx = 0x10u;  // 002314F4 mov ecx, 0x10
+    x86_rep_movs(c, kernel::g_base, 4);  // 002314F9 rep movsd
+    c.eax = R32(c.eax + 0x154u);  // 002314FB mov eax, [eax+0x154]
+    CallAt(c, 0x002DDF80, 0x00231506);  // 00231501 call 0x002DDF80
+    c.ebx = c.ebx + 0x4u;  // 00231506 add ebx, 0x04
+    if (c.ebx != c.ebp) goto loc_002314E0;  // 0023150B jnz 0x002314E0
+    c.edi = Pop(c);  // 0023150D pop edi
+    c.esi = Pop(c);  // 0023150E pop esi
+loc_0023150F:
+    c.ebp = Pop(c);  // 0023150F pop ebp
+    c.ebx = Pop(c);  // 00231510 pop ebx
+    return Ret(c);  // 00231511 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(002314C0) { decomp::exact::Vehicle_PhysicsPreFrame(ctx); }
 
 // the player in eax, the turret in ecx; the answer in eax
 DECOMP_FUNC(00258A10) {
