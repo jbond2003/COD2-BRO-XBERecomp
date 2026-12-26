@@ -525,3 +525,4 @@ Functions changed so that the test with every callee stood in (`--strict`) shows
 | HudCompGrenades_Setup | 0x324480 | cgame/cg_hud.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 0/0 directions, 41 cases equal |
 | HudCompAmmo_Setup | 0x3244C0 | cgame/cg_hud.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 0/0 directions, 41 cases equal |
 | FE_SetDifficultyPicture | 0x325D60 | ui/fe_main.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 18/20 directions, 48 cases equal |
+| ChapterMenu_OnButton100 | 0x30CC20 | ui/fe_special.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 10/10 directions, 50 cases equal |
