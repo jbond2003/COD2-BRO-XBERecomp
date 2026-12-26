@@ -536,51 +536,6 @@ uint32_t AnimTree_ClearGoalWeight(uint32_t info, uint32_t index, uint32_t time_s
     return eax;
 }
 
-// AnimTree_ClearSiblingGoalWeights (cdecl: tree info, node, blend time; the node's goal in xmm2): the largest of the
-// siblings' weights (+0x14 of their anims at 0x965d00; for the node itself its distance from the goal) times the blend
-// time, 0 below 0x83eb4c, is the time over which every other sibling's goal weight is cleared (0x2be720). esp the
-// function's entry esp; eax and xmm0, xmm1, xmm3, xmm4 as the game leaves them
-uint32_t AnimTree_ClearSiblingGoalWeights(uint32_t info, uint32_t index, uint32_t time, uint32_t esp) {
-    auto& x = t_ctx->xmm;
-    if (index == 0) return 0;
-    const uint32_t tree = at<uint32_t>(info, 8);
-    const uint32_t count = at<uint32_t>(tree, 4);
-    uint32_t parent = at<uint16_t>((index < count ? index : 0) * 0x38 + at<uint32_t>(tree, 8), 0x22);
-    if (parent >= count) parent = 0;
-    const uint32_t node = parent * 0x38 + at<uint32_t>(tree, 8);
-    for (int i = 0; i < 4; i++) x[3].u[i] = 0;
-    x[1] = x[3];
-    const uint32_t n = at<uint16_t>(node, 0x20);
-    const uint32_t first = at<uint16_t>(node, 0x36);
-    uint32_t eax = node;
-    // (the game's loop runs four children a round, then the rest; the order is the same)
-    for (uint32_t i = 0; i < n; i++) {
-        const uint16_t a = at<uint16_t>(info + (first + i) * 2, 0x18);
-        if (a != 0) SetScalar(0, at<float>(uint32_t(a) * 0x30 + 0x00965D14, 0));
-        else x[0] = x[3];
-        if (first + i == index) {
-            x[4] = x[2];
-            x[4].f[0] = x[4].f[0] - x[0].f[0];
-            SetScalar(0, std::bit_cast<float>(x[4].u[0] & 0x7FFFFFFFu));
-        }
-        if (x[0].f[0] > x[1].f[0]) x[1] = x[0];
-    }
-    if (n >= 4) eax = info + 0x1A + first * 2 + (n / 4) * 8;
-    if (n % 4 != 0) eax = 0;
-    x[1].f[0] = x[1].f[0] * std::bit_cast<float>(time);
-    SetScalar(0, g(0x0083EB4C));
-    const uint32_t blend = x[0].f[0] > x[1].f[0] ? x[3].u[0] : x[1].u[0];
-    for (uint32_t i = 0; i < n; i++) {
-        const uint32_t c = uint32_t(at<uint16_t>(node, 0x36)) + i;
-        eax = at<uint16_t>(node, 0x36);
-        if (c == index) continue;
-        GameEsp ge(esp - 0x1C);
-        eax = CallRegs(0x002BE720, {{&X86Context::eax, info}, {&X86Context::ebx, c}, {&X86Context::esi, i},
-                                    {&X86Context::edi, blend}, {&X86Context::ebp, n}}, {blend});
-    }
-    return eax;
-}
-
 // AnimTree_ClearGoalWeight_r (cdecl: tree info, node, blend time): AnimTree_ClearGoalWeight on the node and its
 // children down
 uint32_t AnimTree_ClearGoalWeight_r(uint32_t info, uint32_t index, uint32_t time_slot, uint32_t eax) {
@@ -763,71 +718,6 @@ uint32_t AnimTree_SyncChildTimes_r(uint32_t index, uint32_t src) {
     return at<uint16_t>(node, 0x20);
 }
 
-// AnimTree_SampleRootTransform / AnimTree_SampleRootTransformBetween (node in eax; cdecl: out, time / out, from, to):
-// the node's anim data (+0x24, loaded by AnimData_EnsureLoaded when missing) opened as a clip player (0x93950: 0x30
-// bytes; 0x87dd0 with the data and its +0x30), whose skeleton (+0xc, kept only with the type 0x903fdc) starts a pose
-// object on the stack (0x87ad0); the player samples the root (0x881c0: the time, or from and to, with to + 1
-// (0x83eb20) when it wrapped, written back to its argument), the root's transform (0x86d30) goes through 0x1cae0
-// into 32 bytes at out, then the player and the pose object are freed. esp the function's entry esp; eax as the
-// game leaves it
-uint32_t AnimTree_SampleRoot(uint32_t node, uint32_t esp, bool between) {
-    const uint32_t f = ((esp - 4) & ~0xFu) - 0x60;
-    GameEsp ge(f);
-    const uint32_t out = at<uint32_t>(esp, 4);
-    uint32_t eax = at<uint32_t>(node, 0x24);
-    if (eax == 0) eax = CallRegs(0x002BFB90, {{&X86Context::eax, 0}, {&X86Context::edi, node}}, {});
-    uint32_t data = at<uint32_t>(node, 0x24);
-    if (data == 0) return eax;
-    const uint32_t extra = at<uint32_t>(data, 0x30);
-    eax = Call(0x00093950, {0x30, 4, 0});
-    if (eax == 0) return eax;
-    const uint32_t player = CallRegs(0x00087DD0, {{&X86Context::ecx, eax}, {&X86Context::esi, data}, {&X86Context::edi, extra}},
-                                     {data, extra});
-    if (player == 0) return 0;
-    uint32_t skel = at<uint32_t>(player, 0x0C);
-    if (skel != 0 && at<uint32_t>(skel, 0) != title_global<uint32_t>(0x00903FDC)) skel = 0;
-    const uint32_t pose = f + 0x10;
-    CallRegs(0x00087AD0, {{&X86Context::ecx, pose}, {&X86Context::ebx, player}, {&X86Context::esi, skel}}, {skel, 0});
-    const uint32_t last = at<uint32_t>(skel, 0x60) - 1;
-    if (between) {
-        auto& x = t_ctx->xmm;
-        SetScalar(1, std::bit_cast<float>(at<uint32_t>(esp, 8)));
-        SetScalar(0, std::bit_cast<float>(at<uint32_t>(esp, 0x0C)));
-        if (x[1].f[0] > x[0].f[0]) {
-            x[0].f[0] = x[0].f[0] + g(0x0083EB20);
-            at<float>(esp, 0x0C) = x[0].f[0];
-        }
-        CallRegs(0x000881C0,
-                 {{&X86Context::eax, at<uint32_t>(esp, 8)}, {&X86Context::ecx, player}, {&X86Context::edx, pose},
-                  {&X86Context::ebx, player}, {&X86Context::esi, skel + 0xC8}, {&X86Context::edi, extra}},
-                 {at<uint32_t>(esp, 0x0C), at<uint32_t>(esp, 8), pose, skel + 0xC8, last, 0});
-        CallRegs(0x00086D30,
-                 {{&X86Context::eax, pose}, {&X86Context::ecx, at<uint32_t>(pose, 0)}, {&X86Context::edx, f + 0x20},
-                  {&X86Context::ebx, player}, {&X86Context::esi, skel + 0xC8}, {&X86Context::edi, extra}},
-                 {pose, f + 0x20});
-    } else {
-        CallRegs(0x000881C0,
-                 {{&X86Context::eax, at<uint32_t>(esp, 8)}, {&X86Context::ecx, player}, {&X86Context::edx, pose},
-                  {&X86Context::ebx, player}, {&X86Context::esi, skel + 0xC8}, {&X86Context::edi, extra}},
-                 {at<uint32_t>(esp, 8), 0, pose, skel + 0xC8, last, 0});
-        CallRegs(0x00086D30,
-                 {{&X86Context::ecx, at<uint32_t>(pose, 0)}, {&X86Context::edx, pose}, {&X86Context::ebx, player},
-                  {&X86Context::esi, skel + 0xC8}, {&X86Context::edi, extra}},
-                 {pose, f + 0x20});
-    }
-    const uint32_t src = CallRegs(0x0001CAE0, {{&X86Context::ebx, player}, {&X86Context::edi, out}},
-                                  {f + 0x40, out, f + 0x20});
-    for (uint32_t k = 0; k < 8; k++) at<uint32_t>(out, k * 4) = at<uint32_t>(src, k * 4);
-    CallRegs(at<uint32_t>(at<uint32_t>(player, 0), 0),
-             {{&X86Context::ecx, player}, {&X86Context::ebx, player}, {&X86Context::esi, src + 0x20},
-              {&X86Context::edi, out + 0x20}},
-             {1});
-    return CallRegs(0x00086DA0,
-                    {{&X86Context::ecx, pose}, {&X86Context::ebx, player}, {&X86Context::esi, src + 0x20},
-                     {&X86Context::edi, out + 0x20}},
-                    {});
-}
-
 // AnimTree_DebugDraw_r (cdecl: tree info, node, depth, &line): for a node whose anim (0x965d00 entries) has a weight
 // (+0x14), one debug text line (0x23bf30, white, at x 0x10 + 12 * depth, y (line + 2) * 16; line counted up) made
 // by va (0x2a93d0) from the weights (+0x14, +0x10), the times (+4, +0) and, for a leaf, the anim's name (its data's
@@ -942,157 +832,6 @@ uint32_t AnimTree_DebugDraw_r(uint32_t info, uint32_t index, uint32_t depth, uin
         eax = at<uint32_t>(f, 0x10);
     }
     return eax;
-}
-
-// AnimTree_ProcessNotetracks (cdecl: anim, node; the entity at 0x95f51c): the notetracks (12-byte entries from the
-// node's +0x28 while +4 is set, the time at +8) passed by the step from 0x93e754 to 0x927f58 notified to the entity
-// under the anim's name (+4), from the anim's note index (+2); the index then moved to the next note. A node whose
-// first note is the special name 0x832af8 notifies the entity at [0x95f534]+4 (written to 0x95f51c) with that name.
-// An anim at time 0 (0x83eb20), or a parent without an anim (+0) wrapped or at time 0, notifies the end (0x965ce8)
-// only. A parent's notes are its anim's node's (+0 through the tree at 0x928588; written to the node argument). esp
-// the function's entry esp; eax and xmm0-2 as the game leaves them
-uint32_t AnimTree_ProcessNotetracks(uint32_t anim, uint32_t node, uint32_t esp) {
-    auto& x = t_ctx->xmm;
-    const uint32_t frame = esp - 0x18, local = esp - 4;
-    const uint32_t ebp = anim + 4;
-    bool special = false;
-    uint32_t eax = at<uint32_t>(node, 0x28);
-    uint32_t ent;
-    if (eax != 0 && at<uint32_t>(eax, 0) != 0 && at<uint32_t>(eax, 0) + 6 != 0 &&
-        at<uint8_t>(at<uint32_t>(eax, 0), 6) != 0) {
-        GameEsp ge(frame);
-        eax = Call(0x001EFB10, {at<uint32_t>(eax, 0) + 6, 0x00832AF8});
-        if (eax != 0) {
-            eax = title_global<uint32_t>(0x0095F534);
-            ent = at<uint32_t>(eax, 4);
-            title_global<uint32_t>(0x0095F51C) = ent;
-            special = true;
-        } else {
-            ent = title_global<uint32_t>(0x0095F51C);
-        }
-    } else {
-        ent = title_global<uint32_t>(0x0095F51C);
-    }
-    if (ent == 0) return eax;
-    eax = at<uint32_t>(anim, 4);
-    if (eax == 0) return 0;
-    // the end notified: 22df0(name, 0x965ce8) with the entity in ebx
-    auto notify_end = [&]() {
-        GameEsp ge(frame);
-        return CallRegs(0x00022DF0, {{&X86Context::ebx, ent}, {&X86Context::esi, ent}, {&X86Context::ebp, ebp}},
-                        {at<uint32_t>(ebp, 0), 0x00965CE8});
-    };
-    SetScalar(0, title_global<float>(0x0093E754));
-    SetScalar(2, g(0x0083EB20));
-    eax = LahfCompare(eax, x[0].f[0], x[2].f[0]);
-    if (x[0].f[0] == x[2].f[0]) return notify_end();
-    if (at<uint16_t>(node, 0x20) != 0) {
-        const uint16_t a = at<uint16_t>(anim, 0);
-        eax = (eax & 0xFFFF0000u) | a;
-        if (a == 0) {
-            SetScalar(1, title_global<float>(0x00927F58));
-            if (x[0].f[0] > x[1].f[0]) return notify_end();
-            eax = LahfCompare(eax, x[1].f[0], x[2].f[0]);
-            if (!(x[1].f[0] == x[2].f[0])) return eax;
-            return notify_end();
-        }
-        const uint32_t tree = at<uint32_t>(title_global<uint32_t>(0x00928588), 8);
-        eax = a < at<uint32_t>(tree, 4) ? a : 0;
-        eax = eax * 0x38 + at<uint32_t>(tree, 8);
-        at<uint32_t>(esp, 8) = eax;
-        node = eax;
-    }
-    const uint16_t idx = at<uint16_t>(anim, 2);
-    eax = (eax & 0xFFFF0000u) | idx;
-    if (int16_t(idx) < 0) return eax;
-    SetScalar(1, title_global<float>(0x00927F58));
-    eax = at<uint32_t>(node, 0x28);
-    uint32_t edi = eax + uint32_t(int32_t(int16_t(idx))) * 12;
-    // 2bfaa0(note) with the name in ecx, the entity in edx
-    auto notify = [&](uint32_t note, uint32_t name, uint32_t who) {
-        GameEsp ge(frame);
-        CallRegs(0x002BFAA0,
-                 {{&X86Context::eax, note}, {&X86Context::ecx, name}, {&X86Context::edx, who}, {&X86Context::ebp, ebp}},
-                 {note + 4});
-    };
-    // the anim's note index moved to the next note after the time at 0x927f58
-    auto next_index = [&]() {
-        SetScalar(2, title_global<float>(0x00927F58));
-        eax = CallEax(0x002A8330, at<uint32_t>(esp, 8), {});
-        at<uint16_t>(anim, 2) = uint16_t(eax);
-        return eax;
-    };
-    if (x[0].f[0] > x[1].f[0]) {
-        // wrapped: the notes from the index to the end, then those from the start before the new time
-        if (x[1].f[0] > at<float>(edi, 8)) {
-            // (the game's loop for a note index already past the new time: each note to the entity directly)
-            for (;;) {
-                {
-                    GameEsp ge(frame);
-                    CallRegs(0x00022DF0, {{&X86Context::ebx, ent}, {&X86Context::esi, ent}, {&X86Context::edi, edi},
-                                          {&X86Context::ebp, ebp}}, {at<uint32_t>(ebp, 0), edi});
-                    CallRegs(0x002B75C0, {{&X86Context::ebx, ent}, {&X86Context::esi, ent}, {&X86Context::edi, edi},
-                                          {&X86Context::ebp, ebp}}, {at<uint32_t>(edi, 4)});
-                }
-                eax = at<uint32_t>(edi, 0x10);
-                SetScalar(2, title_global<float>(0x00927F58));
-                edi += 0x0C;
-                if (eax == 0 || !(x[2].f[0] > at<float>(edi, 8))) break;
-                ent = title_global<uint32_t>(0x0095F51C);
-            }
-            return next_index();
-        }
-        if (x[0].f[0] > at<float>(edi, 8)) return eax;
-        for (;;) {
-            notify(edi, ebp, ent);
-            eax = at<uint32_t>(edi, 0x10);
-            edi += 0x0C;
-            if (eax == 0) break;
-            ent = title_global<uint32_t>(0x0095F51C);
-        }
-        uint32_t esi = at<uint32_t>(node, 0x28);
-        SetScalar(2, title_global<float>(0x00927F58));
-        while (x[2].f[0] > at<float>(esi, 8)) {
-            notify(esi, ebp, title_global<uint32_t>(0x0095F51C));
-            SetScalar(2, title_global<float>(0x00927F58));
-            esi += 0x0C;
-        }
-        eax = CallEax(0x002A8330, node, {});
-        at<uint16_t>(anim, 2) = uint16_t(eax);
-        return eax;
-    }
-    eax = LahfCompare(eax, x[1].f[0], x[2].f[0]);
-    if (x[1].f[0] == x[2].f[0]) {
-        // the anim ended at time 0: every note from the index on
-        if (x[0].f[0] > at<float>(edi, 8)) return eax;
-        for (;;) {
-            notify(edi, ebp, ent);
-            eax = at<uint32_t>(edi, 0x10);
-            edi += 0x0C;
-            if (eax == 0) return eax;
-            ent = title_global<uint32_t>(0x0095F51C);
-        }
-    }
-    SetScalar(2, at<float>(edi, 8));
-    if (x[2].f[0] >= x[1].f[0]) return eax;
-    if (x[0].f[0] > x[2].f[0]) return eax;
-    uint32_t ebx = edi + 4;
-    for (;;) {
-        uint32_t name = ebp;
-        if (special) {
-            GameEsp ge(frame);
-            at<uint32_t>(local, 0) = CallRegs(0x00292FE0, {{&X86Context::edx, 0x00832AF8}}, {});
-            name = local;
-        }
-        notify(edi, name, ent);
-        eax = at<uint32_t>(ebx, 0x0C);
-        SetScalar(2, title_global<float>(0x00927F58));
-        ebx += 0x0C;
-        edi += 0x0C;
-        if (eax == 0 || !(x[2].f[0] > at<float>(ebx, 4))) break;
-        ent = title_global<uint32_t>(0x0095F51C);
-    }
-    return next_index();
 }
 
 // AnimTree_ProcessNotetracks_r (cdecl: anim, node): the anim's notetracks through 0x2c45f0, then each child's with
@@ -1324,51 +1063,6 @@ uint32_t AnimTree_SetKnob(uint32_t index, uint32_t args) {
     return AnimTree_UpdateNoteIndex(index);
 }
 
-// AnimTree_AllocInfo (node in eax; cdecl: tree info): an anim taken from the free list (head word 0x965cfc; none:
-// 0x42460, eax 0) for the node, cleared; for a leaf with anim data its notetracks (built by 0x2b7e40 when missing)
-// and, in the tree's memory context, a new 0x30-byte anim state (0x87dd0). eax the anim (0x965cf0 entry)
-uint32_t AnimTree_AllocInfo(uint32_t index, uint32_t info) {
-    const uint16_t head = title_global<uint16_t>(0x00965CFC);
-    if (head == 0) {
-        Call(0x00042460, {});
-        return 0;
-    }
-    at<uint32_t>(info, 0x14) = at<uint32_t>(info, 0x14) + 1;
-    const uint32_t e = uint32_t(head) * 0x30;
-    const uint16_t next = at<uint16_t>(e, 0x00965CFC);
-    title_global<uint16_t>(0x00965CFC) = next;
-    at<uint16_t>(uint32_t(next) * 0x30, 0x00965CFA) = 0;
-    at<uint16_t>(info + index * 2, 0x18) = head;
-    Call(0x002971A0, {e + 0x00965D00, 0, 0x20});
-    const uint32_t anim = e + 0x00965CF0;
-    at<uint16_t>(anim, 0) = 0;
-    at<uint32_t>(anim, 4) = 0;
-    at<uint16_t>(anim, 2) = 0xFFFF;
-    at<uint16_t>(anim, 8) = 0;
-    const uint32_t node = TreeNode(at<uint32_t>(info, 8), index);
-    if (at<uint16_t>(node, 0x20) != 0) return anim;
-    if (at<uint32_t>(node, 0x24) == 0) {
-        AnimData_EnsureLoaded(node);
-        if (at<uint32_t>(node, 0x24) == 0) return anim;
-    }
-    const uint32_t notes = at<uint32_t>(node, 0x28);
-    if (notes == 0) Call(0x002B7E40, {node});
-    else at<uint32_t>(anim, 4) = at<uint32_t>(notes, 4);
-    GuestArray<uint32_t, 2> scope({0, 0});
-    CallRegs(0x0028FCC0, {{&X86Context::eax, 1}, {&X86Context::ecx, at<uint32_t>(info, 0x10)}}, {scope.addr()});
-    const uint32_t data = at<uint32_t>(node, 0x24);
-    const uint32_t length = at<uint32_t>(data, 0x30);
-    const uint32_t mem = Call(0x00093950, {0x30, 4, 0});
-    const uint32_t state = mem != 0 ? CallReg(&X86Context::ecx, mem, 0x00087DD0, {data, length}) : 0;
-    at<uint32_t>(e, 0x00965D1C) = state;
-    if (at<uint32_t>(scope.addr(), 0) != 0xFFFFFFFF) {
-        title_global<uint8_t>(0x0095F5D1) = 0;
-        title_global<uint8_t>(0x0095F5D0) = at<uint8_t>(scope.addr(), 4);
-        CallReg(&X86Context::edx, title_global<uint32_t>(0x0095F638), 0x0028C690, {});
-    }
-    return anim;
-}
-
 // AnimTree_FreeInactive_r (cdecl: node; the tree info at 0x928588): the anim's weight (+0x10 of the 0x965d00 entry)
 // to its last weight (+0x14), +0xc cleared; frees (AnimTree_FreeInfo) the anims of a subtree whose weights are all 0.
 // AL 1 when something stays; eax as the game's lahf and calls leave it
@@ -1479,35 +1173,6 @@ uint32_t AnimTree_GetAvgFrequency_r(uint32_t index, uint32_t slot) {
     return eax;
 }
 
-// AnimTree_FreeNotetracks (tree index in eax): every node of the tree (index out of range taken as 0) loses its anim
-// data (+0x24), child count (+0x20), notetracks (+0x28, a counted array of 12-byte names) and level stamp (+0x2c).
-// eax the node count
-uint32_t AnimTree_FreeNotetracks(uint32_t index) {
-    const uint32_t trees = at<uint32_t>(title_global<uint32_t>(kTrees), 4);
-    if (index >= at<uint32_t>(trees, 0)) index = 0;
-    const uint32_t entry = at<uint32_t>(trees, 4) + index * 12;
-    for (uint32_t j = 0; j < at<uint32_t>(entry, 4); j++) {
-        const uint32_t node = (j < at<uint32_t>(entry, 4) ? j : 0) * 0x38 + at<uint32_t>(entry, 8);
-        const uint32_t notes = at<uint32_t>(node, 0x28);
-        at<uint32_t>(node, 0x24) = 0;
-        at<uint16_t>(node, 0x20) = 0;
-        if (notes != 0) {
-            const uint32_t n = at<uint32_t>(notes - 4, 0);
-            uint32_t e = notes + n * 12;
-            if (int32_t(n - 1) >= 0) {
-                for (uint32_t k = n; k != 0; k--) {
-                    e -= 12;
-                    CallReg(&X86Context::ecx, e, 0x0011D640, {});
-                }
-            }
-            Call(0x000428D0, {notes - 4});
-            at<uint32_t>(node, 0x28) = 0;
-        }
-        at<uint32_t>(node, 0x2C) = 0;
-    }
-    return at<uint32_t>(entry, 4);
-}
-
 // AnimTree_BlendWeights_r (cdecl: node; the tree info at 0x928588, the step at 0x92f550): the anim's time and loop
 // count kept as the previous (+4, +0xa of the 0x965d00 entry), its weight (+0x14) moved toward its goal (+0x10) over
 // the blend time left (+0xc; reached when the step covers it, a weight below 0x83efdc snapped to goal * 0x83eb4c),
@@ -1580,92 +1245,6 @@ uint32_t AnimTree_BlendWeights_r(uint32_t index, uint32_t eax) {
     eax = AnimTree_FreeInfo(title_global<uint32_t>(0x00928588), arg.addr());
     at<uint16_t>(title_global<uint32_t>(0x00928588) + index * 2, 0x18) = 0;
     return eax;
-}
-
-// AnimData_Purge (cdecl: anim data): every node of the anim-tree table ([[0x95f524]+4]: count, 12-byte entries from
-// entry 1, each a tree: +4 count, +8 nodes) that uses the data loses it. The live trees on that entry (list 0x8dda40,
-// the last entry, whose next is 0, left out) free the node's anim; the node drops its data, child count, notetracks
-// and level stamp. The game returns the last entry's node count
-uint32_t AnimData_Purge(uint32_t data) {
-    const uint32_t table = at<uint32_t>(title_global<uint32_t>(0x0095F524), 4);
-    uint32_t eax = title_global<uint32_t>(0x0095F524);
-    for (uint32_t e = 1; e < at<uint32_t>(table, 0); e++) {
-        const uint32_t entry = at<uint32_t>(table, 4) + (e < at<uint32_t>(table, 0) ? e : 0) * 12;
-        eax = at<uint32_t>(entry, 4);
-        if (eax == 0) continue;
-        for (uint32_t i = 0; i < at<uint32_t>(entry, 4); eax = at<uint32_t>(entry, 4)) {
-            const uint32_t k = i < at<uint32_t>(entry, 4) ? i : 0;
-            if (at<uint32_t>(at<uint32_t>(entry, 8) + k * 0x38, 0x24) == data) {
-                uint32_t tree = title_global<uint32_t>(0x008DDA40);
-                uint32_t next = tree != 0 ? at<uint32_t>(tree, 0) : 0;
-                if (tree != 0x008DDA44 && next != 0) {
-                    for (;;) {
-                        if (at<uint32_t>(tree, 8) == entry) {
-                            const uint16_t id = at<uint16_t>(tree + i * 2, 0x18);
-                            if (id != 0) {
-                                GuestArray<uint32_t, 1> arg({id});
-                                AnimTree_FreeInfo(tree, arg.addr());
-                                at<uint16_t>(tree + i * 2, 0x18) = 0;
-                            }
-                        }
-                        tree = next;
-                        next = at<uint32_t>(next, 0);
-                        if (next == 0) break;
-                    }
-                }
-                const uint32_t node = at<uint32_t>(entry, 8) + (i < at<uint32_t>(entry, 4) ? i : 0) * 0x38;
-                const uint32_t notes = at<uint32_t>(node, 0x28);
-                at<uint32_t>(node, 0x24) = 0;
-                at<uint16_t>(node, 0x20) = 0;
-                if (notes != 0) {
-                    const uint32_t n = at<uint32_t>(notes - 4, 0);
-                    uint32_t p = notes + n * 12;
-                    if (int32_t(n - 1) >= 0) {
-                        for (uint32_t c = n; c != 0; c--) {
-                            p -= 12;
-                            CallReg(&X86Context::ecx, p, 0x0011D640, {});
-                        }
-                    }
-                    Call(0x000428D0, {notes - 4});
-                    at<uint32_t>(node, 0x28) = 0;
-                }
-                at<uint32_t>(node, 0x2C) = 0;
-            }
-            i++;
-        }
-    }
-    return eax;
-}
-
-// AnimTree_Create (cdecl: owner, anims): a tree info (0x18 bytes and a word per node of the anims' tree, cleared) from
-// the owner's memory context (+0x220; without an owner, or -1 there, the client's +0x34; -1 for none) or the heap,
-// 16-aligned: +8 the anims, +0x10 the context, +0xc the owner's +0x224. Every node's data loaded; linked at the end
-// of the live list (0x8dda44 ends it, 0x8dda48 its last, count 0x8dda3c)
-uint32_t AnimTree_Create(uint32_t owner, uint32_t anims) {
-    const uint32_t size = at<uint32_t>(anims, 4) * 2 + 0x18;
-    uint32_t eax = owner;
-    uint32_t id = 0xFFFFFFFF;
-    if (owner != 0) id = eax = at<uint32_t>(owner, 0x220);
-    if (id == 0xFFFFFFFF) id = at<uint32_t>(title_global<uint32_t>(0x0095F638), 0x34);
-    uint32_t info = 0;
-    if (id != 0xFFFFFFFF) {
-        const bool known = int32_t(id) >= 0 && int32_t(id) < 0x63;
-        const uint32_t context = known ? at<uint32_t>(title_global<uint32_t>(0x0095F638) + id * 4, 0x38) : 0;
-        info = CallRegs(0x0028C0F0, {{&X86Context::eax, eax}, {&X86Context::ecx, context}}, {0x10, size});
-    }
-    if (info == 0) info = Call(0x00042C50, {0x10, size});
-    Call(0x002971A0, {info, 0, size});
-    at<uint32_t>(info, 8) = anims;
-    at<uint32_t>(info, 0x10) = id;
-    at<uint32_t>(info, 0xC) = owner != 0 ? at<uint32_t>(owner, 0x224) : 0;
-    for (uint32_t i = 0; i < at<uint32_t>(anims, 4); i++)
-        AnimData_EnsureLoaded(at<uint32_t>(anims, 8) + (i < at<uint32_t>(anims, 4) ? i : 0) * 0x38);
-    at<uint32_t>(info, 0) = 0x008DDA44;
-    at<uint32_t>(info, 4) = title_global<uint32_t>(0x008DDA48);
-    at<uint32_t>(title_global<uint32_t>(0x008DDA48), 0) = info;
-    title_global<uint32_t>(0x008DDA3C) = title_global<uint32_t>(0x008DDA3C) + 1;
-    title_global<uint32_t>(0x008DDA48) = info;
-    return info;
 }
 
 // a note name's hash as the game takes it inline: rotate left 5, xor the character (sign-extended, A-Z lowered);
@@ -2076,11 +1655,6 @@ DECOMP_FUNC(002BE720) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(002C3E60) {
-    ctx.eax = decomp::AnimTree_ClearGoalWeight_r(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp + 0x0C, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the node in eax
 DECOMP_FUNC(002C9A90) {
     ctx.eax = decomp::AnimTree_ClearChildGoalWeights(ctx.eax, decomp::Arg(ctx, 0), ctx.esp + 8);
@@ -2090,11 +1664,6 @@ DECOMP_FUNC(002C9A90) {
 // the tree info in ebx
 DECOMP_FUNC(002BFAD0) {
     ctx.eax = decomp::AnimTree_FreeInfo(ctx.ebx, ctx.esp + 4);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(002C3AE0) {
-    ctx.eax = decomp::AnimTree_ClearNode_r(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp + 4);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -2116,11 +1685,6 @@ DECOMP_FUNC(002BFAA0) {
 
 DECOMP_FUNC(002AEDB0) {
     ctx.eax = decomp::AnimTree_FindHeaviestLeaf_r(decomp::Arg(ctx, 0), ctx.esp + 4);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(002B7A30) {
-    ctx.eax = decomp::AnimTree_SyncChildTimes_r(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -2158,12 +1722,6 @@ DECOMP_FUNC(002D7D40) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the node in eax
-DECOMP_FUNC(002C3ED0) {
-    ctx.eax = decomp::AnimTree_AllocInfo(ctx.eax, decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(002C48C0) {
     ctx.eax = decomp::AnimTree_FreeInactive_r(decomp::Arg(ctx, 0), ctx.eax);
     decomp::ReturnCdecl(ctx);
@@ -2174,19 +1732,8 @@ DECOMP_FUNC(002AF0A0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the tree index in eax
-DECOMP_FUNC(002F6840) {
-    ctx.eax = decomp::AnimTree_FreeNotetracks(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(002C9C20) {
     ctx.eax = decomp::AnimTree_BlendWeights_r(decomp::Arg(ctx, 0), ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(002C4AE0) {
-    ctx.eax = decomp::AnimData_Purge(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -2209,11 +1756,6 @@ DECOMP_FUNC(00379DD0) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(002C4A00) {
-    ctx.eax = decomp::AnimTree_Create(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(002B7E40) {
     ctx.eax = decomp::XAnim_BuildNotetracks(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
@@ -2232,24 +1774,6 @@ DECOMP_FUNC(002BF7D0) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(002C45F0) {
-    ctx.eax = decomp::AnimTree_ProcessNotetracks(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the goal in xmm2
-DECOMP_FUNC(002C3BD0) {
-    using decomp::Arg;
-    ctx.eax = decomp::AnimTree_ClearSiblingGoalWeights(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the node in eax
-DECOMP_FUNC(002E4570) {
-    ctx.eax = decomp::AnimTree_SampleRoot(ctx.eax, ctx.esp, false);
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(002C4310) {
     using decomp::Arg;
     ctx.eax = decomp::AnimTree_DebugDraw_r(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), ctx.esp, ctx.eax);
@@ -2264,153 +1788,9 @@ DECOMP_FUNC(002C4310) {
 namespace decomp {
 namespace {
 
-// a call into recompiled code with registers set for it, leaving eax, ecx and edx as the callee leaves them (the
-// caller's ebx, esi, edi, ebp and esp kept)
-uint32_t CallScratch(uint32_t fn, std::initializer_list<RegArg> regs, std::initializer_list<uint32_t> args) {
-    X86Context& c = *t_ctx;
-    const uint32_t saved[5] = {c.ebx, c.esi, c.edi, c.ebp, c.esp};
-    for (const RegArg& r : regs) c.*r.reg = r.value;
-    for (const uint32_t* p = args.end(); p != args.begin();) {
-        c.esp -= 4;
-        kernel::W32(c.esp, *--p);
-    }
-    c.esp -= 4;
-    kernel::W32(c.esp, 0xFFFFFFF0u);  // calls return through the host stack
-    {
-        X86GuestFp guest_fp(c);
-        x86_icall(c, kernel::g_base, fn);
-    }
-    c.ebx = saved[0], c.esi = saved[1], c.edi = saved[2], c.ebp = saved[3], c.esp = saved[4];
-    return c.eax;
-}
-
-// two 32-byte names equal word by word
-bool SameName(uint32_t a, uint32_t b) {
-    for (uint32_t i = 0; i < 32; i += 4)
-        if (at<uint32_t>(a, i) != at<uint32_t>(b, i)) return false;
-    return true;
-}
 }  // namespace
 
-// NAL_Clip_FindChannelByName: a channel of the clip (edi) by its name (32 bytes at name, against the channels'
-// records of 40 bytes from +0x80) and its bone's name (bone, against the bone names of 48 bytes from +0x74, the
-// channel's +0x20 the bone). The groups (+0x84 of them, 48 bytes from +0x88, their channel counts +0x28) are walked
-// with the channels counted on across them. A found channel's group decoder (+0x20) gets its first virtual call and
-// the handle (the clip, the group, the channel's index in it) is written to out; out's last word, and with nothing
-// found the three after a cleared first, are copied from words of the frame the game never wrote. The answer the
-// group (eax)
-uint32_t NAL_Clip_FindChannelByName(uint32_t clip, uint32_t out, uint32_t bone, uint32_t name, uint32_t entry) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t L = entry - 0x1C;
-    at<uint32_t>(out, 0) = 0;
-    at<uint32_t>(out, 4) = at<uint32_t>(L, 0x10);
-    at<uint32_t>(out, 8) = at<uint32_t>(L, 0x14);
-    at<uint32_t>(out, 0xC) = at<uint32_t>(L, 0x18);
-    at<uint32_t>(L, 0) = 0;
-    at<uint32_t>(L, 4) = 0;
-    ctx.ecx = out;
-    ctx.edx = at<uint32_t>(L, 0x18);
-    if (int32_t(at<uint32_t>(clip, 0x84)) <= 0) return 0;
-    uint32_t ptr = at<uint32_t>(clip, 0x88) + 0x28;
-    at<uint32_t>(L, 8) = ptr;
-    for (;;) {
-        const int32_t count = int32_t(at<uint32_t>(ptr, 0));
-        if (count > 0) {
-            uint32_t rec = at<uint32_t>(clip, 0x80) + at<uint32_t>(L, 0) * 40;
-            for (int32_t j = 0; j < count; j++, rec += 40) {
-                if (SameName(name, rec) &&
-                    SameName(bone, at<uint32_t>(clip, 0x74) + at<uint32_t>(rec, 0x20) * 48)) {
-                    const uint32_t off = at<uint32_t>(L, 4) * 48;
-                    const uint32_t groups = at<uint32_t>(clip, 0x88);
-                    const uint32_t obj = at<uint32_t>(groups + off, 0x20);
-                    const uint32_t vt = at<uint32_t>(obj, 0);
-                    {
-                        GameEsp game(entry - 0x28);
-                        CallScratch(at<uint32_t>(vt, 0), {{&X86Context::eax, vt}, {&X86Context::ecx, obj},
-                                                          {&X86Context::edx, groups}, {&X86Context::ebx, uint32_t(j)},
-                                                          {&X86Context::esi, off}, {&X86Context::edi, clip},
-                                                          {&X86Context::ebp, at<uint32_t>(bone, 0x1C)}}, {});
-                    }
-                    const uint32_t group = at<uint32_t>(clip, 0x88) + off;
-                    ctx.ecx = out;
-                    ctx.edx = at<uint32_t>(L, 0x18);
-                    at<uint32_t>(out, 0) = clip;
-                    at<uint32_t>(out, 4) = group;
-                    at<uint32_t>(out, 8) = uint32_t(j);
-                    at<uint32_t>(out, 0xC) = ctx.edx;
-                    return group;
-                }
-                at<uint32_t>(L, 0) = at<uint32_t>(L, 0) + 1;
-            }
-        }
-        const uint32_t g = at<uint32_t>(L, 4) + 1;
-        ptr += 0x30;
-        at<uint32_t>(L, 4) = g;
-        at<uint32_t>(L, 8) = ptr;
-        ctx.ecx = g;
-        ctx.edx = at<uint32_t>(clip, 0x84);
-        if (!(int32_t(g) < int32_t(ctx.edx))) return ptr;
-    }
-}
-
-// NAL_Clip_FindChannelData: the data of a channel (handle: +4 its group, +8 its index) for an anim instance (ebx: its
-// clip +0x30, data cursor +0x50, present channel bits +0x54): each group's decoder (+0x20) starts the group with its
-// virtual calls +0x50, +0x54, +0x58 on a cursor on the frame; each present channel (bit +0x24 + index) that is not
-// the one sought is skipped (+0x5c). The answer the cursor at the channel, 0 when it is not found
-uint32_t NAL_Clip_FindChannelData(uint32_t inst, uint32_t handle, uint32_t entry) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t cursor = entry - 0xC;
-    at<uint32_t>(cursor, 0) = at<uint32_t>(inst, 0x50);
-    const uint32_t clip = at<uint32_t>(inst, 0x30);
-    uint32_t group = at<uint32_t>(clip, 0x88);
-    at<uint32_t>(entry - 8, 0) = 0;
-    if (int32_t(at<uint32_t>(clip, 0x84)) <= 0) return 0;
-    GameEsp game(entry - 0x18);
-    uint32_t edi = ctx.edi;
-    auto vcall = [&](uint32_t slot) {
-        const uint32_t obj = at<uint32_t>(group, 0x20);
-        const uint32_t vt = at<uint32_t>(obj, 0);
-        CallScratch(at<uint32_t>(vt, slot), {{&X86Context::eax, cursor}, {&X86Context::ecx, obj}, {&X86Context::edx, vt},
-                                             {&X86Context::ebx, inst}, {&X86Context::esi, group},
-                                             {&X86Context::edi, edi}, {&X86Context::ebp, clip}}, {cursor});
-    };
-    for (;;) {
-        vcall(0x50);
-        vcall(0x54);
-        vcall(0x58);
-        edi = 0;
-        for (; int32_t(edi) < int32_t(at<uint32_t>(group, 0x28)); edi++) {
-            const int32_t bit = int32_t(at<uint32_t>(group, 0x24) + edi);
-            const uint32_t mask = 1u << (uint32_t(bit) & 0x1F);
-            at<uint32_t>(entry - 4, 0) = mask;
-            const int32_t word = int32_t(uint32_t(bit) + (uint32_t(bit >> 31) & 0x1F)) >> 5;
-            ctx.edx = mask;
-            if (!(at<uint32_t>(at<uint32_t>(inst, 0x54) + uint32_t(word) * 4, 0) & mask)) continue;
-            if (at<uint32_t>(handle, 4) == group && at<uint32_t>(handle, 8) == edi) return at<uint32_t>(cursor, 0);
-            vcall(0x5C);
-        }
-        const uint32_t g = at<uint32_t>(entry - 8, 0) + 1;
-        group += 0x30;
-        at<uint32_t>(entry - 8, 0) = g;
-        ctx.ecx = at<uint32_t>(clip, 0x84);
-        if (!(int32_t(g) < int32_t(ctx.ecx))) return 0;
-    }
-}
 }  // namespace
-
-// the clip in edi; out, the bone's name and the channel's name on the stack (the function pops them); the answer in
-// eax
-DECOMP_FUNC(00022BE0) {
-    using decomp::Arg;
-    ctx.eax = decomp::NAL_Clip_FindChannelByName(ctx.edi, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), ctx.esp);
-    ctx.esp += 16;
-}
-
-// the instance in ebx, the channel's handle on the stack (the function pops it); the answer in eax
-DECOMP_FUNC(00022D10) {
-    ctx.eax = decomp::NAL_Clip_FindChannelData(ctx.ebx, decomp::Arg(ctx, 0), ctx.esp);
-    ctx.esp += 8;
-}
 
 // ---- from a1_r27.cpp ----
 // Agent 1, round 27: small functions from 0x2F4550 to 0x302210: the game interface entries the tables at
@@ -2505,99 +1885,6 @@ void Model_RelocatePointers(X86Context& c) {
     return Ret(c);
 }
 
-// AnimData_GetLooping (002C3A90): an animation's (eax in the list ecx, 0x38 each) loop bit (+0x34 bit 0), loaded
-// first when needed (AnimData_EnsureLoaded) (in: EAX, ECX)
-void AnimData_GetLooping(X86Context& c) {
-    if (c.eax >= R32(c.ecx + 0x4u)) {
-        c.eax = 0u;
-    }
-    c.edx = R32(c.ecx + 0x8u);
-    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x38u));
-    c.eax = c.eax + c.edx;
-    Push(c, c.edi);
-    c.edi = c.eax;
-    if (uint32_t(R16(c.edi + 0x20u)) != 0x0u) {
-        c.eax = 0u;
-        SetLow8(c.eax, uint32_t(R8(c.edi + 0x34u)));
-        c.edi = Pop(c);
-        c.eax = c.eax & 0x1u;
-        return Ret(c);
-    }
-    c.eax = R32(c.edi + 0x24u);
-    if (c.eax == 0) {
-        CallAt(c, 0x002BFB90, 0x002C3ABF);
-    }
-    c.edi = R32(c.edi + 0x24u);
-    if (c.edi != 0) {
-        SetLow8(c.eax, uint32_t(R8(c.edi + 0x34u)));
-        SetLow8(c.eax, (c.eax & 0xFF) & 0x1u);
-        c.eax = (c.eax & 0xFF);
-        c.edi = Pop(c);
-        return Ret(c);
-    }
-    SetLow8(c.eax, 0u);
-    c.eax = (c.eax & 0xFF);
-    c.edi = Pop(c);
-    return Ret(c);
-}
-
-// AnimData_GetName (002C4290): an animation's (eax in the list ecx) name (+0xC of its data, loaded first when
-// needed), or the defaults 0x832A60 and 0x832AEC (in: EAX, ECX)
-void AnimData_GetName(X86Context& c) {
-    uint32_t ua = 0;
-    if (c.eax >= R32(c.ecx + 0x4u)) {
-        c.eax = 0u;
-    }
-    c.edx = R32(c.ecx + 0x8u);
-    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x38u));
-    c.eax = c.eax + c.edx;
-    Push(c, c.edi);
-    c.edi = c.eax;
-    if (uint32_t(R16(c.edi + 0x20u)) != 0x0u) {
-        c.eax = 0x832A60u;
-        c.edi = Pop(c);
-        return Ret(c);
-    }
-    c.eax = R32(c.edi + 0x24u);
-    if (c.eax == 0) {
-        CallAt(c, 0x002BFB90, 0x002C42BC);
-    }
-    c.edi = R32(c.edi + 0x24u);
-    ua = c.edi;
-    c.eax = c.edi + 0xCu;
-    if (ua == 0) {
-        c.eax = 0x832AECu;
-    }
-    c.edi = Pop(c);
-    return Ret(c);
-}
-
-// AnimData_GetRate (002C42D0): an animation's (eax in the list ecx) rate (+0x38 of its data, loaded first when
-// needed), or 1.0 (in: EAX, ECX)
-void AnimData_GetRate(X86Context& c) {
-    if (c.eax >= R32(c.ecx + 0x4u)) {
-        c.eax = 0u;
-    }
-    c.edx = R32(c.ecx + 0x8u);
-    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x38u));
-    c.eax = c.eax + c.edx;
-    Push(c, c.edi);
-    c.edi = c.eax;
-    c.eax = R32(c.edi + 0x24u);
-    if (c.eax == 0) {
-        CallAt(c, 0x002BFB90, 0x002C42EE);
-    }
-    c.edi = R32(c.edi + 0x24u);
-    if (c.edi != 0) {
-        LoadSS(c, 0, R32(c.edi + 0x38u));
-        c.edi = Pop(c);
-        return Ret(c);
-    }
-    LoadSS(c, 0, R32(0x83EB20u));
-    c.edi = Pop(c);
-    return Ret(c);
-}
-
 // AnimTree_ClearNode (002C9A80): AnimTree_ClearNode_r of eax from 0
 void AnimTree_ClearNode(X86Context& c) {
     Push(c, 0x0u);
@@ -2674,9 +1961,6 @@ void AnimTree_SetGoalWeightAlone(X86Context& c) {
 }  // namespace
 DECOMP_FUNC(002BE710) { decomp::AnimTree_MarkSyncAll(ctx); }
 DECOMP_FUNC(002C0C10) { decomp::Model_RelocatePointers(ctx); }
-DECOMP_FUNC(002C3A90) { decomp::AnimData_GetLooping(ctx); }
-DECOMP_FUNC(002C4290) { decomp::AnimData_GetName(ctx); }
-DECOMP_FUNC(002C42D0) { decomp::AnimData_GetRate(ctx); }
 DECOMP_FUNC(002C9A80) { decomp::AnimTree_ClearNode(ctx); }
 DECOMP_FUNC(002C9DC0) { decomp::Cbuf_AddText_832B98(ctx); }
 DECOMP_FUNC(002C9DD0) { decomp::Cbuf_AddText_832BB8(ctx); }

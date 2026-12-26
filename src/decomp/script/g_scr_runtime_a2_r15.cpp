@@ -343,8 +343,6 @@ loc_0017F944:
     return Ret(c, 0x10);  // 0017F9B3 ret 0x10
 }
 
-// HashMap_Insert_2 (0017E680): HashMap_Insert of one value type (resize 0x0017DC30, size check 0x0017D8D0, node 0x0017BC40)
-void HashMap_Insert_2(X86Context& c) { HashMap_Insert_a2_r15<0x0017E680u, 0x0017DC30u, 0x0017D8D0u, 0x0017BC40u>(c); }
 // HashMap_Insert_3 (0017E8D0): HashMap_Insert of one value type (resize 0x0017DDD0, size check 0x0017D8D0, node 0x0017CD90)
 void HashMap_Insert_3(X86Context& c) { HashMap_Insert_a2_r15<0x0017E8D0u, 0x0017DDD0u, 0x0017D8D0u, 0x0017CD90u>(c); }
 // HashMap_Insert_4 (0017FA30): HashMap_Insert of one value type (resize 0x0017E370, size check 0x0017D5E0, node 0x0017F320)
@@ -363,7 +361,6 @@ void HashMap_Insert_9(X86Context& c) { HashMap_Insert_a2_r15<0x00180D80u, 0x0017
 }  // namespace
 }  // namespace decomp
 
-DECOMP_FUNC(0017E680) { decomp::HashMap_Insert_2(ctx); }
 DECOMP_FUNC(0017E8D0) { decomp::HashMap_Insert_3(ctx); }
 DECOMP_FUNC(0017FA30) { decomp::HashMap_Insert_4(ctx); }
 DECOMP_FUNC(0017FC80) { decomp::HashMap_Insert_5(ctx); }

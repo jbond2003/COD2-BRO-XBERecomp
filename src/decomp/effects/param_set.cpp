@@ -21,33 +21,6 @@ struct StackDepth {
 };
 }  // namespace
 
-// a parameter list (eax) emptied: its values (+8, count +4) and its 18 fields from +0x208 cleared
-void ParamList_Clear(uint32_t list) {
-    X86Context& ctx = *t_ctx;
-    StackDepth push_esi(4);
-    uint32_t i = 0;
-    ctx.edx = at<uint32_t>(list, 4);
-    if (at<uint32_t>(list, 4) != 0) {
-        StackDepth push_edi(4);
-        do {
-            at<uint32_t>(list, 8 + i * 4) = 0;
-            i++;
-        } while (i < at<uint32_t>(list, 4));
-        ctx.edx = list + 8 + i * 4;
-    }
-    ctx.ecx = i;
-    at<uint32_t>(list, 4) = 0;
-    for (uint32_t k = 0x208; k <= 0x24C; k += 4) at<uint32_t>(list, k) = 0;
-}
-
-// a parameter list (eax) set up empty (its table 0x8376c0)
-void ParamList_Init(uint32_t list) {
-    at<uint32_t>(list, 0) = 0x008376C0;
-    at<uint32_t>(list, 4) = 0;
-    for (uint32_t k = 0x208; k <= 0x24C; k += 4) at<uint32_t>(list, k) = 0;
-    t_ctx->ecx = 0;
-}
-
 // a parameter set (ecx) destroyed: its table 0x8376b8, +0x45c and +0x258 cleared, its list (+8) emptied, given
 // back its own table (0x8376c0) and emptied again; eax the list
 uint32_t ParamSet_Destruct(uint32_t set) {
@@ -58,69 +31,18 @@ uint32_t ParamSet_Destruct(uint32_t set) {
         at<uint32_t>(set, 0x45C) = 0;
         {
             StackDepth call(4);
-            ParamList_Clear(list);
         }
         at<uint8_t>(set, 0x258) = 0;
         at<uint32_t>(list, 0) = 0x008376C0;
     }
-    ParamList_Clear(list);
     return list;
 }
 
-// a parameter choice (edi: its values +0, its parameter list +4) for the parameter named by the word in bx: the
-// list's entry (+0x20, count word +0x1e) with that name, and the value the choice picks in it (+8 of the entry,
-// the choice's word for it); 0 when the name or the choice is missing
-uint32_t ParamChoice_GetValue(uint32_t choice, uint16_t name) {
-    X86Context& ctx = *t_ctx;
-    StackDepth pushes(8);  // ebp, esi
-    const uint32_t list = at<uint32_t>(choice, 4);
-    const uint32_t count = at<uint16_t>(list, 0x1E);
-    ctx.ecx = count;
-    uint32_t i = 0;
-    bool found = false;
-    if (count != 0) {
-        const uint32_t names = at<uint32_t>(list, 0x20);
-        for (; i < count; i++) {
-            ctx.edx = names + i * 4;
-            if (at<uint16_t>(at<uint32_t>(names, i * 4), 0) == name) {
-                found = true;
-                break;
-            }
-        }
-    }
-    const int32_t index = found ? int32_t(int16_t(i)) : -1;
-    if (index == -1) return 0;
-    const int32_t pick = at<int16_t>(at<uint32_t>(choice, 0) + uint32_t(index) * 2, 0);
-    ctx.ecx = uint32_t(pick);
-    if (pick == -1) return 0;
-    const uint32_t entry = at<uint32_t>(at<uint32_t>(list, 0x20), (uint32_t(index) & 0xFFFF) * 4);
-    ctx.edx = entry;
-    ctx.ecx = at<uint32_t>(entry, 8);
-    return Wrap(ctx.ecx + (uint32_t(pick) & 0xFFFF) * 4);
-}
 }  // namespace
-
-// the list in eax, left there
-DECOMP_FUNC(000237B0) {
-    decomp::ParamList_Clear(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
 
 // the set in ecx
 DECOMP_FUNC(00023870) {
     ctx.eax = decomp::ParamSet_Destruct(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the list in eax, left there
-DECOMP_FUNC(00023690) {
-    decomp::ParamList_Init(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the choice in edi, the name in bx; the value's address in eax
-DECOMP_FUNC(00024940) {
-    ctx.eax = decomp::ParamChoice_GetValue(ctx.edi, uint16_t(ctx.ebx));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -137,25 +59,7 @@ constexpr uint32_t kListClear = 0x000237B0;  // ParamList_Clear (the list in eax
 constexpr uint32_t kListAdd = 0x00023710;    // ParamList_Add (the list in eax, the node in esi, the flag in cl)
 constexpr uint32_t kZFree = 0x000428D0;      // Z_Free (cdecl)
 
-// a bit (index, a signed shift by 5 for the word) of a bit field set or cleared
-void SetBit(uint32_t field, uint32_t index, bool on) {
-    const uint32_t word = field + uint32_t(int32_t(index) >> 5) * 4;
-    const uint32_t bit = 1u << (index & 0x1F);
-    at<uint32_t>(word, 0) = on ? at<uint32_t>(word, 0) | bit : at<uint32_t>(word, 0) & ~bit;
-}
 }  // namespace
-
-// a node (esi) added to a parameter list (eax) with a flag (cl): the flag kept by the node's place (+0x228) and by its
-// id (+2, at +0x230), the id marked present (+0x208), its place kept by id (+0x108) and the node stored
-void ParamList_Add(uint32_t list, uint32_t node, uint32_t flag) {
-    const bool on = uint8_t(flag) != 0;
-    SetBit(list + 0x228, at<uint32_t>(list, 4), on);
-    SetBit(list + 0x230, at<uint16_t>(node, 2), on);
-    SetBit(list + 0x208, at<uint16_t>(node, 2), true);
-    at<uint8_t>(list + at<uint16_t>(node, 2), 0x108) = at<uint8_t>(list, 4);
-    at<uint32_t>(list + at<uint32_t>(list, 4) * 4, 8) = node;
-    at<uint32_t>(list, 4) = at<uint32_t>(list, 4) + 1;
-}
 
 // a parameter list (ecx) destroyed (its table 0x8376c0, emptied) and freed when the flag's bit 0 is set; returns it
 uint32_t ParamList_Delete(uint32_t list, uint32_t flags) {
@@ -208,67 +112,6 @@ void ParamNode_CollectChoices(uint32_t nodes, uint32_t out) {
     }
 }
 
-// a parameter (by id, the definition's +0x20 list of +0x1e entries) added to a set (edx) with its own node from the
-// set's storage (4-aligned at +0x259 plus the fill +0x45c, which grows by `size`): its two type bytes (the
-// definition's +0x30 tables +4 and +8 by id), the id, and the value (`copy`); an unknown id marks the set full
-// (+0x258) unless the flag is set. eax as the code leaves it
-uint32_t ParamSet_AddNode(uint32_t set, uint32_t id, uint32_t value, uint32_t flag, uint32_t size,
-                          void (*copy)(uint32_t node, uint32_t value)) {
-    X86Context& ctx = *t_ctx;
-    if (at<uint8_t>(set, 0x258) != 0) return (ctx.eax & ~0xFFu) | at<uint8_t>(set, 0x258);
-    StackDepth pushes(16);  // ebx, ebp, esi, edi
-    const uint32_t def = at<uint32_t>(set, 4);
-    const uint32_t n = at<uint16_t>(def, 0x1E);
-    const uint32_t types = at<uint32_t>(def, 0x30);
-    uint32_t eax = def;
-    uint32_t i = 0;
-    bool found = false;
-    if (n != 0) {
-        eax = at<uint32_t>(def, 0x20);
-        for (; i < n; i++, eax += 4) {
-            if (at<uint16_t>(at<uint32_t>(eax, 0), 0) == uint16_t(id)) {
-                found = uint16_t(i) != 0xFFFF;
-                break;
-            }
-        }
-    }
-    if (!found) {
-        eax = (eax & ~0xFFu) | (flag & 0xFF);
-        if (uint8_t(flag) == 0) at<uint8_t>(set, 0x258) = 1;
-        return eax;
-    }
-    uint32_t fill = at<uint32_t>(set, 0x45C);
-    if ((fill + set + 1) & 3) {
-        do fill++;
-        while ((fill + set + 1) & 3);
-        at<uint32_t>(set, 0x45C) = fill;
-    }
-    fill = at<uint32_t>(set, 0x45C);
-    const uint32_t node = fill + set + 0x259;
-    at<uint32_t>(set, 0x45C) = fill + size;
-    if (node != 0) {
-        const uint32_t k = uint16_t(id);
-        at<uint8_t>(node, 0) = at<uint8_t>(at<uint32_t>(types, 4) + k, 0);
-        at<uint8_t>(node, 1) = at<uint8_t>(at<uint32_t>(types, 8) + k, 0);
-        at<uint16_t>(node, 2) = uint16_t(id);
-        copy(node, value);
-    }
-    CallRegs(kListAdd, {{&X86Context::eax, set + 8}, {&X86Context::esi, node}, {&X86Context::ecx, flag & 0xFF}}, {});
-    return set + 8;
-}
-
-// a string parameter (0x80 bytes) added to a set (edx)
-uint32_t ParamSet_AddString(uint32_t set, uint32_t id, uint32_t text, uint32_t flag) {
-    return ParamSet_AddNode(set, id, text, flag, 0x84, [](uint32_t node, uint32_t v) {
-        for (uint32_t i = 0; i < 0x80; i += 4) at<uint32_t>(node, 4 + i) = at<uint32_t>(v, i);
-    });
-}
-
-// a value parameter (a dword) added to a set (edx)
-uint32_t ParamSet_AddValue(uint32_t set, uint32_t id, uint32_t value, uint32_t flag) {
-    return ParamSet_AddNode(set, id, value, flag, 8,
-                            [](uint32_t node, uint32_t v) { at<uint32_t>(node, 4) = at<uint32_t>(v, 0); });
-}
 namespace {
 // a parameter's node in a set's list (eax: the place by id +0x110, the nodes +0x10)
 uint32_t NodeOf(uint32_t list, uint32_t id) {
@@ -373,50 +216,10 @@ uint32_t ParamSet_TestCondition(uint32_t list, uint32_t id, uint32_t value) {
     }
 }
 
-// an effect's parameter overrides (eax: a mask +0, the flags +0xc, the values from +0x18) added to a set (edi): each
-// parameter whose mask bit is set, as a string (ParamSet_AddString) or a value (ParamSet_AddValue) with the same bit
-// of the flags. eax as the code leaves it
-uint32_t ParamSet_AddFxOverrides(uint32_t over, uint32_t set) {
-    X86Context& ctx = *t_ctx;
-    StackDepth pushes(4);  // esi
-    struct Override {
-        uint32_t bit, offset;
-        bool text;
-    };
-    static constexpr Override kOverrides[10] = {{7, 0x18, true},   {4, 0x98, false},  {5, 0x9C, false},
-                                                 {11, 0xA0, false}, {2, 0xA4, false},  {8, 0xA8, true},
-                                                 {9, 0x128, false}, {10, 0x12C, false}, {1, 0x130, false},
-                                                 {6, 0x134, true}};
-    uint32_t eax = ctx.eax;
-    auto add = [&](uint32_t fn, uint32_t eax_in, uint32_t id, uint32_t offset, uint32_t flag) {
-        return CallRegs(fn, {{&X86Context::eax, eax_in}, {&X86Context::edx, set}}, {id, over + offset, flag});
-    };
-    for (const Override& o : kOverrides) {
-        eax = at<uint32_t>(over, 0) >> o.bit;
-        if (eax & 1)
-            eax = add(o.text ? 0x00024630 : 0x00024730, eax, o.bit, o.offset,
-                      (at<uint32_t>(over, 0xC) >> o.bit) & 0xFFFFFF01u);
-    }
-    if (at<uint8_t>(over, 0) & 1) {
-        eax = at<uint8_t>(over, 0xC) & 1;
-        eax = add(0x00024730, eax, 0, 0x1B4, eax);
-    }
-    if ((at<uint32_t>(over, 0) >> 3) & 1) {
-        eax = (at<uint32_t>(over, 0xC) >> 3) & 0xFFFFFF01u;
-        eax = add(0x00024730, eax, 3, 0x1B8, eax);
-    }
-    return eax;
-}
 namespace {
 }  // namespace
 
 }  // namespace
-
-// the list in eax (left there), the node in esi, the flag in cl
-DECOMP_FUNC(00023710) {
-    decomp::ParamList_Add(ctx.eax, ctx.esi, ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
 
 // thiscall: the list in ecx, the flags (ret 4)
 DECOMP_FUNC(00023840) {
@@ -436,27 +239,9 @@ DECOMP_FUNC(00296E50) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the set in edx; the id, the text and the flag (ret 12)
-DECOMP_FUNC(00024630) {
-    ctx.eax = decomp::ParamSet_AddString(ctx.edx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
-    ctx.esp += 4 + 12;
-}
-
-// the set in edx; the id, the value's address and the flag (ret 12)
-DECOMP_FUNC(00024730) {
-    ctx.eax = decomp::ParamSet_AddValue(ctx.edx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
-    ctx.esp += 4 + 12;
-}
-
 // the set's list in eax, the id in edx, the value's address in ecx; cdecl
 DECOMP_FUNC(00299310) {
     ctx.eax = decomp::ParamSet_TestCondition(ctx.eax, ctx.edx, ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the overrides in eax, the set in edi
-DECOMP_FUNC(00023B20) {
-    ctx.eax = decomp::ParamSet_AddFxOverrides(ctx.eax, ctx.edi);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -486,8 +271,6 @@ constexpr uint32_t kLevelHeaps = 0x008FF4A8;    // the level heaps' addresses
 constexpr uint32_t kBreakOnFail = 0x00901AEC;   // a byte: an int3 when an allocation fails or a free is bad
 constexpr uint32_t kHeapFreeBlock = 0x00043260;
 
-uint32_t& CurrentHeap() { return title_global<uint32_t>(kCurrentHeap); }
-
 // the default heap when it is set up, else 0 (the game's neg, sbb, and)
 uint32_t DefaultHeap() { return title_global<uint32_t>(kDefaultInUse) != 0 ? kHeaps : 0; }
 
@@ -512,33 +295,9 @@ uint32_t TailJump(uint32_t fn, uint32_t esp0) {
 }
 }  // namespace
 uint32_t Heap_Free(uint32_t block, uint32_t tail_esp = 0);
-void Heap_FreeIn(uint32_t heap, uint32_t block);
 uint32_t Heap_FreeFromOwner(uint32_t heap, uint32_t block, uint32_t entry);
 
-// Z_Free: a block freed into the level heap that holds it (0x008ff4a8), else the heap whose region holds it (made
-// current for the free), else the current heap when its region holds it; nothing for a null block
-void Z_Free(uint32_t block) {
-    if (block == 0) return;
-    for (int32_t i = 0; i < int32_t(title_global<uint32_t>(kLevelHeapCount)); i++) {
-        if (Heap_FreeFromOwner(title_global<uint32_t>(kLevelHeaps + uint32_t(i) * 4), block, 0) & 0xFF) return;
-    }
-    for (uint32_t i = 0; i < 8; i++) {
-        const uint32_t heap = kHeaps + i * kHeapSize;
-        if (at<uint32_t>(heap, 0x484) != 0 && block >= at<uint32_t>(heap, 0x474) && block < at<uint32_t>(heap, 0x478)) {
-            Heap_FreeIn(heap, block);
-            return;
-        }
-    }
-    const uint32_t heap = CurrentHeap();
-    if (block >= at<uint32_t>(heap, 0x474) && block < at<uint32_t>(heap, 0x478)) Heap_Free(block);
-}
 }  // namespace
-
-// the block on the stack
-DECOMP_FUNC(000428D0) {
-    decomp::Z_Free(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from qcom_small6.cpp ----
 // Small memory context, stream, common, math and cvar helpers in 0x28C000-0x29FFFF,

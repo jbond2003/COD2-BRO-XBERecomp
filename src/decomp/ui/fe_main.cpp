@@ -44,15 +44,6 @@ void SetLow8_core_small(uint32_t& r, uint8_t v) { r = (r & 0xFFFFFF00u) | v; }
 
 constexpr uint32_t kPoolFree = 0x00044910;  // a block given back to its pool (ecx the pool; the block, popped)
 
-// a scalar deleting destructor's end: the object (esi) freed into the pool when bit 0 of the flags (the argument) is
-// set; returns the object
-void DeleteIfFlag(X86Context& c, uint32_t esp0, uint32_t pool, uint32_t ret) {
-    if ((R8_core_small(esp0 + 4) & 1) != 0) {
-        c.ecx = R32_core_small(pool);
-        Raw(kPoolFree, {c.esi}, ret);
-    }
-    c.eax = c.esi;
-}
 }  // namespace
 
 // UIElement_SetFlag4 (ecx the element; on, popped): bit 2 of +0x10 set or cleared
@@ -119,47 +110,6 @@ void UIElement_DeletingDtor(X86Context& c) {
     c.esp = esp0 + 8;
 }
 
-// ScrWaitBase_DeletingDtor (ecx the object; flags, popped): its vtable back to the base's (0x8317e4) and, with bit 0,
-// freed into the pool at 0x95f494
-void ScrWaitBase_DeletingDtor(X86Context& c) {
-    const uint32_t esp0 = c.esp, esi0 = c.esi;
-    W32_core_small(esp0 - 4, c.esi);
-    c.esp = esp0 - 4;
-    c.esi = c.ecx;
-    W32_core_small(c.esi, 0x008317E4);
-    DeleteIfFlag(c, esp0, 0x0095F494, 0x00013D7C);
-    c.esi = esi0;
-    c.esp = esp0 + 8;
-}
-
-// ScrNotify_DeletingDtor (ecx the object; flags, popped): destroyed (0x2fc230) and, with bit 0, freed into the pool at
-// 0x95f494
-void ScrNotify_DeletingDtor(X86Context& c) {
-    const uint32_t esp0 = c.esp, esi0 = c.esi;
-    W32_core_small(esp0 - 4, c.esi);
-    c.esp = esp0 - 4;
-    c.esi = c.ecx;
-    Raw(0x002FC230, {}, 0x000142C8);
-    DeleteIfFlag(c, esp0, 0x0095F494, 0x000142DB);
-    c.esi = esi0;
-    c.esp = esp0 + 8;
-}
-
-// ScrStringHolder_DeletingDtor (ecx the object; flags, popped): its string (+0x0c) released (0x11d640), its vtable
-// back to the base's (0x7f48c4) and, with bit 0, freed into the pool at 0x95f574
-void ScrStringHolder_DeletingDtor(X86Context& c) {
-    const uint32_t esp0 = c.esp, esi0 = c.esi;
-    W32_core_small(esp0 - 4, c.esi);
-    c.esp = esp0 - 4;
-    c.esi = c.ecx;
-    c.ecx = c.esi + 0x0C;
-    Raw(0x0011D640, {}, 0x00014C5B);
-    W32_core_small(c.esi, 0x007F48C4);
-    DeleteIfFlag(c, esp0, 0x0095F574, 0x00014C74);
-    c.esi = esi0;
-    c.esp = esp0 + 8;
-}
-
 // Iter_Nop (a, b, c; popped): reads its arguments' targets and does nothing else (what is left of an inlined
 // iterator check)
 void Iter_Nop(X86Context& c) {
@@ -214,17 +164,6 @@ void AnimRef_Clear(X86Context& c) {
     W32_core_small(r + 0x18, 0xFFFFFFFFu);
 }
 
-// String_OrEmpty (out, text): out gets the text, or the shared empty string 0x95f4dd when it is ""
-void String_OrEmpty(X86Context& c) {
-    c.eax = R32_core_small(c.esp + 8);
-    if (R8_core_small(c.eax) == 0) {
-        c.eax = R32_core_small(c.esp + 4);
-        W32_core_small(c.eax, 0x0095F4DD);
-    } else {
-        c.ecx = R32_core_small(c.esp + 4);
-        W32_core_small(c.ecx, c.eax);
-    }
-}
 }  // namespace
 DECOMP_FUNC(00011340) {
     decomp::UIElement_SetFlag4(ctx);
@@ -241,15 +180,6 @@ DECOMP_FUNC(000119D0) {
 DECOMP_FUNC(00011B60) {
     decomp::UIElement_DeletingDtor(ctx);
 }
-DECOMP_FUNC(00013D60) {
-    decomp::ScrWaitBase_DeletingDtor(ctx);
-}
-DECOMP_FUNC(000142C0) {
-    decomp::ScrNotify_DeletingDtor(ctx);
-}
-DECOMP_FUNC(00014C50) {
-    decomp::ScrStringHolder_DeletingDtor(ctx);
-}
 DECOMP_FUNC(00022BC0) {
     decomp::Iter_Nop(ctx);
 }
@@ -260,11 +190,6 @@ DECOMP_FUNC(00029650) {
     decomp::AnimRef_Clear(ctx);
     decomp::ReturnCdecl(ctx);
 }
-DECOMP_FUNC(002B5E80) {
-    decomp::String_OrEmpty(ctx);
-    decomp::ReturnCdecl(ctx);
-}
-
 // ---- from fe.cpp ----
 // The front end's small helpers, decompiled: play times split and formatted for the save screens, a button token
 // matched in a text, a mesh list scaled for the screen's aspect, a panel's two triangles joined into a quad, the
@@ -313,23 +238,6 @@ uint32_t FE_FormatPlayTime(uint32_t time) {
                            uint32_t(minutes), seconds > 9 ? kEmpty : kZero, uint32_t(seconds)});
 }
 
-// FE_SplitPlayTime: seconds of play (at most 359999) split into days, hours, minutes and seconds written through
-// the four pointers. eax the seconds' pointer, ecx the seconds, edx the minutes' pointer
-void FE_SplitPlayTime(int32_t total, uint32_t seconds_out, uint32_t minutes_out, uint32_t hours_out,
-                      uint32_t days_out) {
-    if (total > 0x57E3F) total = 0x57E3F;
-    const int32_t in_day = total % 86400;
-    kernel::W32(days_out, uint32_t(total / 86400));
-    const int32_t in_hour = in_day % 3600;
-    kernel::W32(hours_out, uint32_t(in_day / 3600));
-    const int32_t seconds = in_hour % 60;
-    kernel::W32(minutes_out, uint32_t(in_hour / 60));
-    kernel::W32(seconds_out, uint32_t(seconds));
-    t_ctx->eax = seconds_out;
-    t_ctx->ecx = uint32_t(seconds);
-    t_ctx->edx = minutes_out;
-}
-
 // UIMeshList_ScaleXForAspect: every mesh of the list (edi: +0 the meshes, +8 the count) scaled in x about center
 // (xmm0) by the wide (bl set, 0x83eb58) or narrow (0x83eb80) factor: each part's (+0x20, +0x28 the count) four corner
 // x's (+0x40, +0x54, +0x68, +0x7c) and the mesh's own x (+0x14). The registers as the game's loop leaves them
@@ -373,101 +281,6 @@ void UIMeshList_ScaleXForAspect(uint32_t list, bool wide, float center) {
     c.xmm[4].f[0] = x;
 }
 
-// UIQuad_PlaceScaled: a quad's four source corners (x, y at +0, +0xc, +0x18, +0x24 and +4, +0x10, +0x1c, +0x28)
-// placed at (x, y) scaled by (sx, sy) about their center (the middle of their bounds, starting from 1000 and -1000):
-// the corners at +0x40, +0x54, +0x68, +0x7c (x) and +0x44, +0x58, +0x6c, +0x80 (y). xmm0 to xmm7 as the game leaves
-// them
-void UIQuad_PlaceScaled(uint32_t quad, float x, float y, float sx, float sy) {
-    X86Context& c = *t_ctx;
-    float min_x = g(0x0083EB9C), min_y = min_x;
-    float max_x = g(0x0083EC74), max_y = max_x;
-    for (uint32_t o : {0x0u, 0xCu, 0x18u, 0x24u}) {
-        const float vx = at<float>(quad, o), vy = at<float>(quad, o + 4);
-        if (min_x > vx) min_x = vx;
-        if (vx > max_x) max_x = vx;
-        if (min_y > vy) min_y = vy;
-        if (vy > max_y) max_y = vy;
-    }
-    const float half = g(0x0083EB24);
-    float cx = max_x - min_x;
-    float cy = max_y - min_y;
-    cx = cx * half;
-    cx = cx + min_x;
-    cy = cy * half;
-    cy = cy + min_y;
-    float dx = 0.0f, dy = 0.0f, out_x = 0.0f, out_y = 0.0f, dy2 = 0.0f, out_y2 = 0.0f;
-    for (uint32_t i = 0; i < 4; i++) {
-        const uint32_t o = i * 0xC;
-        dx = cx - at<float>(quad, o);
-        dx = dx * sx;
-        out_x = x - dx;
-        at<float>(quad, 0x40 + i * 0x14) = out_x;
-        dy2 = dy;
-        out_y2 = out_y;
-        dy = cy - at<float>(quad, o + 4);
-        dy = dy * sy;
-        out_y = y - dy;
-        at<float>(quad, 0x44 + i * 0x14) = out_y;
-    }
-    const float regs[8] = {dx, dy, out_x, out_y, sx, sy, dy2, out_y2};
-    for (int r = 0; r < 8; r++) {
-        c.xmm[r] = {};
-        c.xmm[r].f[0] = regs[r];
-    }
-}
-
-// the smaller (or with max the larger) of two floats as the game's comiss picks it: the current one kept unless the
-// other is strictly better (a NaN keeps the current one)
-float Pick(float current, float other, bool max) {
-    if (max) return other > current ? other : current;
-    return current > other ? other : current;
-}
-
-// UIPicture_GetBounds (Min 0x32c200, Max 0x32c430): the picture's (eax: +0x20 its meshes, +0x28 their count) bounds
-// corner in x and y over its meshes' four corners (+0x40/+0x44, +0x54/+0x58, +0x68/+0x6c, +0x7c/+0x80), z the
-// global 0x922eb8, written to out. The game works through its frame; the result is the same. eax and ecx out, edx the
-// y bits, xmm0 to xmm5 as the game leaves them
-void UIPicture_GetBounds(uint32_t picture, uint32_t out, bool max) {
-    X86Context& c = *t_ctx;
-    const uint32_t meshes = at<uint32_t>(picture, 0x20);
-    const float z = g(0x00922EB8);
-    float x0 = 0, x1 = 0, x2 = 0, x3 = 0;
-    auto corner = [&](uint32_t mesh, uint32_t o) {
-        x0 = Pick(at<float>(mesh, 0x7C + o), at<float>(mesh, 0x68 + o), max);
-        x1 = at<float>(mesh, 0x68 + o);
-        x2 = Pick(at<float>(mesh, 0x54 + o), at<float>(mesh, 0x40 + o), max);
-        x3 = at<float>(mesh, 0x40 + o);
-        return Pick(x0, x2, max);
-    };
-    uint32_t mesh = at<uint32_t>(meshes, 0);
-    float best_x = corner(mesh, 0);
-    float best_y = corner(mesh, 4);
-    float x4 = z;
-    const uint32_t count = at<uint32_t>(picture, 0x28);
-    if (count > 1) {
-        for (uint32_t i = 1; i < count; i++) {
-            mesh = at<uint32_t>(meshes, i * 4);
-            const float mx = corner(mesh, 0);
-            best_x = Pick(best_x, mx, max);
-            const float my = corner(mesh, 4);
-            best_y = Pick(best_y, my, max);
-            x0 = my;
-        }
-        x4 = best_y;
-        c.xmm[5] = {};
-        c.xmm[5].f[0] = best_x;
-    }
-    at<float>(out, 0) = best_x;
-    at<float>(out, 4) = best_y;
-    at<float>(out, 8) = z;
-    c.ecx = out;
-    c.edx = Bits(best_y);
-    const float regs[5] = {x0, x1, x2, x3, x4};
-    for (int r = 0; r < 5; r++) {
-        c.xmm[r] = {};
-        c.xmm[r].f[0] = regs[r];
-    }
-}
 }  // namespace
 }  // namespace
 
@@ -477,21 +290,8 @@ DECOMP_FUNC(0030CD70) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(0030D0B0) {
-    ctx.eax = decomp::FE_FormatPlayTime(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the seconds in eax, the four pointers on the stack (ret 0x10); the two copies are the same code
 DECOMP_FUNC(0030CDF0) {
-    decomp::FE_SplitPlayTime(int32_t(ctx.eax), decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
-                             decomp::Arg(ctx, 3));
-    ctx.esp += 4 + 0x10;
-}
-
-DECOMP_FUNC(0030D140) {
-    decomp::FE_SplitPlayTime(int32_t(ctx.eax), decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
-                             decomp::Arg(ctx, 3));
     ctx.esp += 4 + 0x10;
 }
 
@@ -499,28 +299,6 @@ DECOMP_FUNC(0030D140) {
 DECOMP_FUNC(003216E0) {
     decomp::UIMeshList_ScaleXForAspect(ctx.edi, (ctx.ebx & 0xFF) != 0, ctx.xmm[0].f[0]);
     decomp::ReturnCdecl(ctx);
-}
-
-// the quad in eax; x, y, sx and sy on the stack (ret 0x10)
-DECOMP_FUNC(00310560) {
-    decomp::UIQuad_PlaceScaled(ctx.eax, decomp::ArgF(ctx, 0), decomp::ArgF(ctx, 1), decomp::ArgF(ctx, 2),
-                               decomp::ArgF(ctx, 3));
-    ctx.esp += 4 + 0x10;
-}
-
-// the picture in eax, the bounds on the stack (ret 4); eax the bounds
-DECOMP_FUNC(0032C200) {
-    const uint32_t out = decomp::Arg(ctx, 0);
-    decomp::UIPicture_GetBounds(ctx.eax, out, false);
-    ctx.eax = out;
-    ctx.esp += 4 + 4;
-}
-
-DECOMP_FUNC(0032C430) {
-    const uint32_t out = decomp::Arg(ctx, 0);
-    decomp::UIPicture_GetBounds(ctx.eax, out, true);
-    ctx.eax = out;
-    ctx.esp += 4 + 4;
 }
 
 // ---- from fe_construct.cpp ----
@@ -589,28 +367,8 @@ uint32_t VCall(uint32_t object, uint32_t slot, std::initializer_list<uint32_t> a
     return CallReg(&X86Context::ecx, object, at<uint32_t>(at<uint32_t>(object, 0), slot), args);
 }
 
-// MissionSuccessFailMenu_ReloadCheckpoint: in the reload mode (0x8dd1cf) the same as a retry, al 1; else the front
-// end's screen 7 put in mode 4, the game paused (0x95f919, cl_paused 1) and screen 7 opened (+0xc); al 0
-uint32_t MissionSuccessFailMenu_ReloadCheckpoint() {
-    if (title_global<uint8_t>(0x008DD1CF) == 1) {
-        title_global<uint8_t>(0x0095EE08) = 1;
-        Call(kCvarSet, {kReloading, kOne, 1});
-        return (CallEax(kExecCommand, kReboot, {}) & ~0xFFu) | 1;
-    }
-    Frame frame({t_ctx->esi});
-    at<uint32_t>(at<uint32_t>(at<uint32_t>(title_global<uint32_t>(0x0095F8FC), 4), 0x1C), 0x48) = 4;
-    const uint32_t fe = title_global<uint32_t>(0x0095F8FC);
-    title_global<uint8_t>(0x0095F919) = 1;
-    Call(kCvarSet, {0x0082CA00, kOne, 1});  // "cl_paused"
-    return VCall(fe, 0x0C, {7}) & ~0xFFu;
-}
 }  // namespace
 }  // namespace
-
-DECOMP_FUNC(003307A0) {
-    ctx.eax = decomp::MissionSuccessFailMenu_ReloadCheckpoint();
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from fe_elements.cpp ----
 // The front end's elements (texts, text lines and pictures): their destructors, setters and small getters, decompiled.
@@ -836,34 +594,6 @@ uint32_t UIText_SetScale(uint32_t text, uint32_t x, uint32_t y) {
     return CallReg(&X86Context::esi, text, kLayoutLines, {});
 }
 
-// an element's alignment flags (+0x10, bits 6 and 7): both cleared, then 0x40 for 0, 0x80 for 2 (a short); eax the
-// caller's with its low byte the flags
-uint32_t UIElement_SetAlign(uint32_t element, uint16_t align, uint32_t eax) {
-    uint8_t flags = at<uint8_t>(element, 0x10) & 0x3F;
-    if (align == 0) flags |= 0x40;
-    else if (align == 2) flags |= 0x80;
-    at<uint8_t>(element, 0x10) = flags;
-    return (eax & ~0xFFu) | flags;
-}
-
-// a picture's rectangle (x0, y0, x1, y1): its corners' x (x0, x1, x0, x1) and y (y0, y0, y1, y1) passed to vtable +0x88,
-// both in the game's own frame (0x10 and 0x20 below the return address), the call at the game's depth; eax its
-uint32_t UIPicture_SetRect(uint32_t picture, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp, ys = entry - 0x20, xs = entry - 0x10;
-    for (uint32_t i = 0; i < 4; i++) {
-        at<uint32_t>(xs, i * 4) = (i & 1) ? x1 : x0;
-        at<uint32_t>(ys, i * 4) = (i & 2) ? y1 : y0;
-    }
-    const uint32_t regs[4] = {x0, y0, x1, y1};
-    for (uint32_t r = 0; r < 4; r++) ctx.xmm[r] = {}, ctx.xmm[r].u[0] = regs[r];
-    ctx.esp = ys;
-    const uint32_t vtable = at<uint32_t>(picture, 0);
-    const uint32_t eax = VCallEax(picture, vtable, 0x88, vtable, {xs, ys});
-    ctx.esp = entry;
-    return eax;
-}
-
 // a quad's 4 vertices (the engine quad at +0x40) moved by (dx, dy) from where they are (x +0, y +4, 0x14 a vertex);
 // eax the last set's
 uint32_t UIQuad_Translate(uint32_t quad, float dx, float dy) {
@@ -954,49 +684,6 @@ void UIQuad_GetVertexExtent(uint32_t quad, uint32_t out, bool min) {
     at<float>(out, 4) = result[1];
     at<uint32_t>(out, 8) = title_global<uint32_t>(0x00922EB8);
     t_ctx->xmm[0].f[0] = winner;
-}
-
-// a text's line spacing (+0x68, copied to +0x6c): the given one, or with -1 the height of the string at 0x82d764 in
-// the text's font (+0x18: none for 7 and 8, else the font table at 0x95f8d4) at its scale (+0x38, +0x3c), measured
-// into the game's own frame (the width in its local, the height in the argument's slot) and stored unsigned as a
-// float. eax the height or the spacing
-uint32_t UIText_SetLineSpacing(uint32_t text, int32_t spacing) {
-    X86Context& ctx = *t_ctx;
-    if (spacing != -1) {
-        const float f = float(spacing);
-        ctx.xmm[0].f[0] = f;
-        at<float>(text, 0x68) = f;
-        at<uint32_t>(text, 0x6C) = at<uint32_t>(text, 0x68);
-        return uint32_t(spacing);
-    }
-    const uint32_t index = at<uint32_t>(text, 0x18);
-    const uint32_t font = index == 7 || index == 8 ? 0 : title_global<uint32_t>(0x0095F8D4 + index * 4);
-    const uint32_t entry = ctx.esp;
-    ctx.esp = entry - 8;
-    Call(kTextExtent, {font, 0x0082D764, entry - 4, entry + 4, at<uint32_t>(text, 0x38), at<uint32_t>(text, 0x3C)});
-    ctx.esp = entry;
-    const int32_t height = at<int32_t>(entry + 4, 0);
-    at<float>(text, 0x68) = height < 0 ? float(X87(double(height) + double(g(0x0083EB2C)))) : float(height);
-    at<uint32_t>(text, 0x6C) = at<uint32_t>(text, 0x68);
-    return uint32_t(height);
-}
-
-// a text line's constructor (the line in ecx): its text (+0x14) made and set to "" (0x82dfeb), its position (+4) set
-// to the constant at 0x922eb8 and then (0, 0, 0), +0 to 8, its block (+0x18) cleared; returns the line
-uint32_t UITextLine_Construct(uint32_t line) {
-    const uint32_t c = title_global<uint32_t>(0x00922EB8);
-    at<uint32_t>(line, 4) = c;
-    at<uint32_t>(line, 8) = c;
-    at<uint32_t>(line, 0xC) = c;
-    CallReg(&X86Context::ecx, line + 0x14, kStringInit, {0});
-    CallReg(&X86Context::ecx, line + 0x14, kStringAssign, {0x0082DFEB});
-    t_ctx->xmm[0] = {};
-    at<float>(line, 4) = 0.0f;
-    at<float>(line, 8) = 0.0f;
-    at<float>(line, 0xC) = 0.0f;
-    at<uint32_t>(line, 0) = 8;
-    at<uint32_t>(line, 0x18) = 0;
-    return line;
 }
 
 // a text's line height: the height of its text (+0x1c, a script string; none for 0) in its font (+0x18: none for 7
@@ -1123,33 +810,6 @@ uint32_t UIElement_UpdateFade(uint32_t element, float dt) {
     return high | flags;
 }
 
-// a picture's x squeezed or stretched for the screen's aspect about a centre (xmm0): each quad's 4 vertex xs (+0x40,
-// 0x14 a vertex) and the picture's x (+0x14) become (x - centre) * scale + centre, scale 0.75 (0x83eb58) when wide
-// (al), else 4/3 (0x83eb80). eax the quad count, or the last quad's pointer
-uint32_t UIPicture_ScaleXForAspect(uint32_t picture, bool wide, float centre) {
-    X86Context& ctx = *t_ctx;
-    const float scale = wide ? g(0x0083EB58) : g(0x0083EB80);
-    auto squeeze = [&](uint32_t addr) {
-        float x = at<float>(addr, 0) - centre;
-        x = x * scale;
-        x = x + centre;
-        at<float>(addr, 0) = x;
-        return x;
-    };
-    uint32_t eax = at<uint32_t>(picture, 0x28);
-    for (uint32_t i = 0; i < at<uint32_t>(picture, 0x28); i++) {
-        const uint32_t quad = at<uint32_t>(at<uint32_t>(picture, 0x20), i * 4);
-        for (uint32_t k = 0; k < 4; k++) squeeze(quad + 0x40 + k * 0x14);
-        eax = at<uint32_t>(picture, 0x28);
-    }
-    const float last = squeeze(picture + 0x14);
-    ctx.xmm[1] = {};
-    ctx.xmm[1].f[0] = scale;
-    ctx.xmm[2] = {};
-    ctx.xmm[2].f[0] = last;
-    return eax;
-}
-
 // every vertex of every quad of a picture given an alpha (times 255 (0x83eb8c) at the game's precision, truncated by
 // _ftol) over its own colour. eax the quad count
 uint32_t UIPicture_SetAlpha(uint32_t picture, float alpha) {
@@ -1181,12 +841,6 @@ uint32_t Color_Modulate(uint32_t out, uint32_t a, uint32_t b) {
     return out;
 }
 }  // namespace
-
-// the line in ecx
-DECOMP_FUNC(003158A0) {
-    ctx.eax = decomp::UITextLine_Dtor(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
 
 // the lines in eax, the flags on the stack (ret 4)
 DECOMP_FUNC(00012480) {
@@ -1282,13 +936,6 @@ DECOMP_FUNC(00011870) {
     ctx.esp += 4 + 8;
 }
 
-// ecx the element, the alignment (a short) on the stack (ret 4)
-DECOMP_FUNC(0030FC20) {
-    ctx.eax = decomp::UIElement_SetAlign(ctx.ecx, uint16_t(decomp::Arg(ctx, 0)), ctx.eax);
-    ctx.edx = (ctx.edx & 0xFFFF0000u) | (decomp::Arg(ctx, 0) & 0xFFFF);
-    ctx.esp += 4 + 4;
-}
-
 // ecx the text, x and y on the stack (ret 8)
 DECOMP_FUNC(00320570) {
     ctx.xmm[0] = {};
@@ -1300,12 +947,6 @@ DECOMP_FUNC(00320570) {
 DECOMP_FUNC(0032BA80) {
     ctx.eax = decomp::UIText_GetTextHeight(ctx.ecx);
     decomp::ReturnCdecl(ctx);
-}
-
-// ecx the picture, the rectangle on the stack (ret 0x10)
-DECOMP_FUNC(00310110) {
-    ctx.eax = decomp::UIPicture_SetRect(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3));
-    ctx.esp += 4 + 0x10;
 }
 
 // ecx the quad, eax the vertex, the color on the stack (ret 4)
@@ -1358,18 +999,6 @@ DECOMP_FUNC(00322C70) {
     decomp::ReturnCdecl(ctx);
 }
 
-// ecx the text, the spacing on the stack (ret 4)
-DECOMP_FUNC(0030F880) {
-    ctx.eax = decomp::UIText_SetLineSpacing(ctx.ecx, int32_t(decomp::Arg(ctx, 0)));
-    ctx.esp += 4 + 4;
-}
-
-// the line in ecx
-DECOMP_FUNC(003158D0) {
-    ctx.eax = decomp::UITextLine_Construct(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
 // ecx the text; the height on the x87 stack
 DECOMP_FUNC(00321030) {
     ctx.eax = decomp::UIText_GetLineHeight(ctx.ecx);
@@ -1399,12 +1028,6 @@ DECOMP_FUNC(0032C190) {
 DECOMP_FUNC(00315E70) {
     ctx.eax = decomp::UIElement_UpdateFade(ctx.ecx, decomp::ArgF(ctx, 0));
     ctx.esp += 4 + 4;
-}
-
-// the picture in edx, wide in al, the centre in xmm0
-DECOMP_FUNC(003166A0) {
-    ctx.eax = decomp::UIPicture_ScaleXForAspect(ctx.edx, (ctx.eax & 0xFF) != 0, ctx.xmm[0].f[0]);
-    decomp::ReturnCdecl(ctx);
 }
 
 // the picture in ecx, the alpha on the stack (ret 4)
@@ -1439,15 +1062,6 @@ uint32_t Virtual(uint32_t object, uint32_t slot, uint32_t X86Context::*vtable_re
                                      args);
     c.eax = saved_eax, c.edx = saved_edx;
     return result;
-}
-
-// a method that leaves its float result on the x87 stack, taken as the game's fstp to a float takes it
-float VirtualFloat(uint32_t object, uint32_t slot, uint32_t X86Context::*vtable_reg) {
-    X86Context& ctx = *t_ctx;
-    Virtual(object, slot, vtable_reg, {});
-    const float v = float(X87_ST(0));
-    x87_pop(ctx);
-    return v;
 }
 
 // UIText_ScrollBy: a scrolling text (+0x94 set) moved by delta: its offset (+0x90) clamped between minus the text's
@@ -1486,83 +1100,6 @@ uint32_t UIText_ScrollBy(uint32_t text, float delta, uint32_t eax) {
     at<int32_t>(text, 0x88) = first;
     at<int32_t>(text, 0x8C) = sse_cvtt(last);
     return uint32_t(first);
-}
-
-// UITextBase_ApplyAlignOffset: a point (x and y pointers) moved by the text's size for its alignment: by the whole
-// width (vtable +0xd0) when right aligned (flag 0x20, vtable +0xd8), by half of it (0x83eb24) unless left aligned
-// (0x10); the same for y by the height (vtable +0xd4) with 0x80 and 0x40. The script string passed by value (its
-// argument slot) released at the end. eax the release's
-uint32_t UITextBase_ApplyAlignOffset(uint32_t text, uint32_t x, uint32_t y, uint32_t string_slot) {
-    const float height = VirtualFloat(text, 0xD4, kRegEax);
-    const float width = VirtualFloat(text, 0xD0, kRegEdx);
-    if (Virtual(text, 0xD8, kRegEax, {0x20}) & 0xFF) {
-        at<float>(x, 0) = at<float>(x, 0) - width;
-    } else if (!(Virtual(text, 0xD8, kRegEdx, {0x10}) & 0xFF)) {
-        const float half = width * g(0x0083EB24);
-        at<float>(x, 0) = at<float>(x, 0) - half;
-    }
-    if (Virtual(text, 0xD8, kRegEax, {0x80}) & 0xFF) {
-        at<float>(y, 0) = at<float>(y, 0) - height;
-    } else if (!(Virtual(text, 0xD8, kRegEdx, {0x40}) & 0xFF)) {
-        const float half = height * g(0x0083EB24);
-        at<float>(y, 0) = at<float>(y, 0) - half;
-    }
-    return CallRegs(kStringRelease, {{kRegEcx, string_slot}}, {});
-}
-
-// UIPicture_SetVertexScaledAlpha: every vertex of every quad given the alpha scale times its own alpha (the quad's
-// +0x30, one float per vertex) times 255 (0x83eb8c) at the x87's precision, truncated by _ftol, over its colour.
-// The game's frame at its depth for the call (entry the esp at entry). eax the quad count reached, or 0
-uint32_t UIPicture_SetVertexScaledAlpha(uint32_t picture, float scale, uint32_t entry) {
-    X86Context& ctx = *t_ctx;
-    uint32_t i = 0;
-    if (!at<uint32_t>(picture, 0x28)) return 0;
-    do {
-        for (uint32_t v = 0; v < 4; v++) {
-            const uint32_t quad = at<uint32_t>(at<uint32_t>(picture, 0x20), i * 4);
-            const uint32_t color = at<uint32_t>(quad, 0x50 + v * 0x14);
-            double a = X87(double(scale) * double(at<float>(quad, 0x30 + v * 4)));
-            a = X87(a * double(g(0x0083EB8C)));
-            x87_push(ctx, a);
-            ctx.esp = entry - 0x20;
-            const uint32_t alpha = Call(kFtol, {}) & 0xFF;
-            ctx.esp = entry;
-            Call(kSetQuadVertexColor, {quad + 0x40, v, (alpha << 24) | (color & 0xFFFFFF)});
-        }
-        i++;
-    } while (i < at<uint32_t>(picture, 0x28));
-    return i;
-}
-
-// UIPicture_ResetTransform: every quad's four vertices put back at their own positions (the quad's first 12 bytes per
-// vertex: x, y), the centre (+0x14) set to the middle of the picture's bounds (UIPicture_GetBoundsMin and Max: min +
-// (max - min) * 0.5, 0x83eb24), the scale (+0x34, +0x38) to 1 (0x83eb20) and the rotation (+0x30) to 0. eax the
-// centre's address
-uint32_t UIPicture_ResetTransform(uint32_t picture) {
-    for (uint32_t i = 0; i < at<uint32_t>(picture, 0x28); i++) {
-        const uint32_t quad = at<uint32_t>(at<uint32_t>(picture, 0x20), i * 4);
-        for (uint32_t v = 0; v < 4; v++)
-            Call(kSetQuadVertexPos, {quad + 0x40, v, at<uint32_t>(quad, v * 0xC), at<uint32_t>(quad, v * 0xC + 4)});
-    }
-    GuestArray<float, 8> buf({});
-    const uint32_t lo = buf.addr(), hi = buf.addr() + 0x10;
-    CallReg(kRegEax, picture, 0x0032C200, {lo});
-    CallReg(kRegEax, picture, 0x0032C430, {hi});
-    const float half = g(0x0083EB24);
-    float c[3];
-    for (uint32_t k = 0; k < 3; k++) {
-        const float a = at<float>(lo, k * 4);
-        float d = at<float>(hi, k * 4) - a;
-        d = d * half;
-        c[k] = d + a;
-    }
-    at<float>(picture, 0x14) = c[0];
-    at<float>(picture, 0x34) = g(0x0083EB20);
-    at<float>(picture, 0x38) = g(0x0083EB20);
-    at<float>(picture, 0x18) = c[1];
-    at<float>(picture, 0x30) = 0.0f;
-    at<float>(picture, 0x1C) = c[2];
-    return picture + 0x14;
 }
 
 
@@ -1650,24 +1187,6 @@ uint32_t UIText_SetTransform(uint32_t text, uint32_t m, float alpha) {
 }  // namespace
 }  // namespace
 
-// thiscall: the text in ecx; x, y and the string (by value) on the stack (ret 0xc)
-DECOMP_FUNC(0030FA60) {
-    ctx.eax = decomp::UITextBase_ApplyAlignOffset(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp + 12);
-    ctx.esp += 4 + 12;
-}
-
-// thiscall: the picture in ecx, the scale on the stack (ret 4)
-DECOMP_FUNC(0032CAD0) {
-    ctx.eax = decomp::UIPicture_SetVertexScaledAlpha(ctx.ecx, decomp::ArgF(ctx, 0), ctx.esp);
-    ctx.esp += 4 + 4;
-}
-
-// thiscall: the picture in ecx
-DECOMP_FUNC(0032C660) {
-    ctx.eax = decomp::UIPicture_ResetTransform(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
 // thiscall: the text in ecx; the matrix and the alpha on the stack (ret 8)
 DECOMP_FUNC(0032BC00) {
     ctx.eax = decomp::UITextBase_SetTransform(ctx.ecx, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1));
@@ -1688,98 +1207,8 @@ DECOMP_FUNC(0032AF10) {
 namespace decomp {
 namespace {
 
-// UIText_DrawLines (thiscall: the text; the first line and the end, ret 8): when the text is shown (its +0x30 method)
-// the lines from first (at least 0) to end (at most the count +0x78) drawn, each but a hidden one (+0 type 8) or an
-// empty one (its text +0x14 against "", 0x11d7c0) by UITextLine_Draw (0x320ce0, esi the line): the depth (the
-// element's +0x28 method, on the x87 stack), the colour (+0x50, through 0x315cd0 when flag 8 of +0x5c is set; its
-// alpha times the fade +4), the button colour +0x60, the scale +0x38, +0x3c, the button scale +0x64 and drop +0x70.
-// The game keeps the line's offset (32 per line) and the lines left in its two argument slots, and the colours in its
-// frame
-uint32_t UIText_DrawLines(uint32_t text) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp;
-    const uint32_t first_slot = entry + 4, end_slot = entry + 8;
-    const uint32_t colour_local = entry - 0x0C, alpha_local = entry - 8;
-    ctx.esp = entry - 0x10;  // sub esp 0xc, push edi
-    auto done = [&](uint32_t eax) {
-        ctx.esp = entry;
-        return eax;
-    };
-    uint32_t vtable = at<uint32_t>(text, 0);
-    uint32_t eax = CallRegs(at<uint32_t>(vtable, 0x30), {{&X86Context::ecx, text}, {&X86Context::eax, vtable}, {&X86Context::edi, text}}, {});
-    if ((eax & 0xFF) == 0) return done(eax);
-    if (int32_t(kernel::R32(first_slot)) < 0) kernel::W32(first_slot, 0);
-    eax = at<uint32_t>(text, 0x78);
-    if (int32_t(kernel::R32(end_slot)) > int32_t(eax)) kernel::W32(end_slot, eax);
-    const uint32_t base_colour = at<uint32_t>(text, 0x50);
-    ctx.esp = entry - 0x14;  // push esi
-    kernel::W32(colour_local, base_colour);
-    if (at<uint8_t>(text, 0x5C) & 8) {
-        const uint32_t p = CallRegs(0x00315CD0, {{&X86Context::eax, at<uint32_t>(text, 0x14)}, {&X86Context::ecx, base_colour},
-                                                 {&X86Context::edx, base_colour}, {&X86Context::esi, alpha_local},
-                                                 {&X86Context::edi, text}}, {base_colour});
-        kernel::W32(colour_local, kernel::R32(p));
-    }
-    const uint32_t alpha = kernel::R32(colour_local) >> 24;
-    kernel::W32(alpha_local, alpha);
-    ctx.esp = entry - 0x1C;  // push ebx, ebp
-    x87_push(ctx, X87(double(int32_t(alpha)) * double(at<float>(text, 4))));
-    const uint32_t faded = CallRegs(kFtol, {{&X86Context::ecx, alpha}, {&X86Context::edi, text}}, {});
-    const uint32_t colour = ((faded & 0xFF) << 24) | (kernel::R32(colour_local) & 0x00FFFFFFu);
-    const uint32_t button = at<uint32_t>(text, 0x60);
-    kernel::W32(alpha_local, button);
-    const uint32_t first = kernel::R32(first_slot);
-    eax = kernel::R32(end_slot);
-    if (int32_t(first) >= int32_t(eax)) return done(eax);
-    uint32_t offset = first << 5;
-    uint32_t left = eax - first;
-    kernel::W32(first_slot, offset);
-    kernel::W32(end_slot, left);
-    do {
-        const uint32_t line = at<uint32_t>(text, 0x80) + offset;
-        if (at<uint32_t>(line, 0) != 8) {
-            const uint32_t same = CallRegs(0x0011D7C0, {{&X86Context::eax, line + 0x14}, {&X86Context::ecx, at<uint32_t>(line, 0)},
-                                                        {&X86Context::ebx, colour}, {&X86Context::esi, offset},
-                                                        {&X86Context::edi, text}, {&X86Context::ebp, button}},
-                                           {line + 0x14, 0x0082DFEB});
-            if ((same & 0xFF) == 0) {
-                const uint32_t drop = at<uint32_t>(text, 0x70), scale = at<uint32_t>(text, 0x64);
-                const uint32_t sy = at<uint32_t>(text, 0x3C), sx = at<uint32_t>(text, 0x38);
-                ctx.esp = entry - 0x34;  // the six arguments of UITextLine_Draw pushed before the depth is read
-                kernel::W32(entry - 0x20, drop);
-                kernel::W32(entry - 0x24, scale);
-                kernel::W32(entry - 0x28, sy);
-                kernel::W32(entry - 0x2C, sx);
-                kernel::W32(entry - 0x30, button);
-                kernel::W32(entry - 0x34, colour);
-                vtable = at<uint32_t>(text, 0);
-                CallRegs(at<uint32_t>(vtable, 0x28), {{&X86Context::ecx, text}, {&X86Context::edx, vtable}, {&X86Context::eax, sy},
-                                                       {&X86Context::ebx, colour}, {&X86Context::esi, offset},
-                                                       {&X86Context::edi, text}, {&X86Context::ebp, button}}, {});
-                const float depth = float(PopSt0());
-                ctx.esp = entry - 0x1C;
-                CallRegs(0x00320CE0, {{&X86Context::eax, kernel::R32(first_slot)}, {&X86Context::ebx, colour},
-                                      {&X86Context::esi, at<uint32_t>(text, 0x80) + kernel::R32(first_slot)},
-                                      {&X86Context::edi, text}, {&X86Context::ebp, button}},
-                         {std::bit_cast<uint32_t>(depth), colour, button, sx, sy, scale, drop});
-                offset = kernel::R32(first_slot);
-            }
-        }
-        left = kernel::R32(end_slot) - 1;
-        offset += 0x20;
-        kernel::W32(first_slot, offset);
-        kernel::W32(end_slot, left);
-    } while (left != 0);
-    return done(left);
-}
 }  // namespace
 }  // namespace
-
-// thiscall: the text in ecx; the first line and the end (ret 8)
-DECOMP_FUNC(0032BAB0) {
-    ctx.eax = decomp::UIText_DrawLines(ctx.ecx);
-    ctx.esp += 4 + 8;
-}
 
 // ---- from fe_hud_r22.cpp ----
 // Front end and HUD screen functions (agent 1, round 22): the HUD components' setups (use hint, tank icon, health),
@@ -2874,29 +2303,8 @@ uint32_t FE_BonusCEReleaseImage(uint32_t menu) {
 uint32_t FE_BonusMainReleaseImage(uint32_t menu) { return ReleaseImage(menu, 0x90, 0x88, 0x8C, false); }
 }  // namespace
 
-// the release helpers: the menu in esi
-DECOMP_FUNC(0030DB00) {
-    ctx.eax = decomp::FE_BonusVehicleReleaseImage(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(0030DAA0) {
-    ctx.eax = decomp::FE_BonusConceptReleaseImage(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(0030DB60) {
-    ctx.eax = decomp::FE_BonusWeaponReleaseImage(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(0030C010) {
     ctx.eax = decomp::FE_BonusCEReleaseImage(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(0030DCC0) {
-    ctx.eax = decomp::FE_BonusMainReleaseImage(ctx.esi);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -3029,43 +2437,6 @@ constexpr uint32_t X86Context::*kEcx = &X86Context::ecx;
 constexpr uint32_t X86Context::*kEdx = &X86Context::edx;
 constexpr uint32_t X86Context::*kEbx = &X86Context::ebx;
 constexpr uint32_t X86Context::*kEsi = &X86Context::esi;
-
-// FE_CheckStartupStorage (the screen, ret 4): at start up the save device checked: the profile's devices read
-// (0x31acf0), the device 8 selected (0xd0c90) and its free space read into the game's frame (0xd1b40, 8 words, the
-// device flag the seventh); without a device (MemDlg_CheckSaveDevice) the dialog's screen manager refreshed
-// (0x31f6e0) and the screens (0x95f8f8) told (+0xc with 0); then with room (MemDlg_CheckFreeSpace, the screen, al the
-// flag) the profile's +0x11e4 cleared and the same refresh
-uint32_t FE_CheckStartupStorage(uint32_t screen) {
-    X86Context& c = *t_ctx;
-    const uint32_t entry = c.esp;
-    const uint32_t local = entry - 0x40;
-    c.esp = entry - 0x48;  // sub esp 0x40, push esi, edi
-    title_global<uint8_t>(0x008D50DD) = 0;
-    CallRegs(0x0031ACF0, {{kEax, title_global<uint32_t>(0x0095F480)}}, {});
-    for (uint32_t i = 0; i < 8; i++) kernel::W32(local + i * 4, 0);
-    for (uint32_t i = 0; i < 8; i++) kernel::W32(local + 0x20 + i * 4, 0);
-    Call(0x000D0C90, {8});
-    c.esp = entry - 0x4C;  // the 8 stays on the stack
-    const uint32_t status = Call(0x000D1B40, {local + 0x20});
-    c.esp = entry - 0x48;
-    uint32_t eax = CallRegs(0x003345D0, {{kEax, status}}, {kernel::R32(local + 0x38) != 0 ? 1u : 0u});
-    c.esp = entry - 0x40;
-    if ((eax & 0xFF) == 0) {
-        CallRegs(0x0031F6E0, {{kEax, title_global<uint32_t>(0x0095F900)}}, {});
-        const uint32_t screens = title_global<uint32_t>(0x0095F8F8);
-        eax = CallRegs(at<uint32_t>(at<uint32_t>(screens, 0), 0x0C), {{kEcx, screens}, {kEax, at<uint32_t>(screens, 0)}}, {0});
-    }
-    eax = (eax & ~0xFFu) | (kernel::R32(local + 0x38) != 0 ? 1u : 0u);
-    eax = CallRegs(0x003344E0, {{kEcx, screen}, {kEax, eax}}, {});
-    if (eax & 0xFF) {
-        at<uint8_t>(title_global<uint32_t>(0x0095F480), 0x11E4) = 0;
-        CallRegs(0x0031F6E0, {{kEax, title_global<uint32_t>(0x0095F900)}}, {});
-        const uint32_t screens = title_global<uint32_t>(0x0095F8F8);
-        eax = CallRegs(at<uint32_t>(at<uint32_t>(screens, 0), 0x0C), {{kEcx, screens}, {kEdx, at<uint32_t>(screens, 0)}}, {0});
-    }
-    c.esp = entry;
-    return eax;
-}
 
 // FE_ProfileSelect (eax the save slot; the profile menu, ret 4): the menu's +0x34 cleared; with room
 // (MemDlg_CheckFreeSpace2) the slot made current (g_saves +0x11ec); a used slot (the menu's +0x6c + 12 slot) asks
@@ -3252,12 +2623,6 @@ uint32_t FE_SaveSlotsUpdateText(uint32_t menu, uint32_t eax) {
 }  // namespace
 }  // namespace
 
-// the screen (ret 4)
-DECOMP_FUNC(003346E0) {
-    ctx.eax = decomp::FE_CheckStartupStorage(decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
-
 // the slot in eax; the profile menu (ret 4)
 DECOMP_FUNC(00338710) {
     ctx.eax = decomp::FE_ProfileSelect(ctx.eax, decomp::Arg(ctx, 0));
@@ -3354,65 +2719,6 @@ uint32_t UIText_Construct(uint32_t ecx, uint32_t edx) {
 }
 namespace {
 
-// FE_BonusCharacterSetText (esi the menu): the character's three texts, each the item number printed into the game's
-// 0x20-byte frame: its name (0x82b7b4) into the text +0x68, its two descriptions (0x82b7a0, 0x82b78c) into the texts
-// +0x6c and +0x70 by their +0x140 method (width 300, no limit)
-uint32_t FE_BonusCharacterSetText(uint32_t menu) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp;
-    const uint32_t buffer = entry - 0x20;
-    ctx.esp = buffer;
-    uint32_t n = uint32_t(int32_t(at<int16_t>(menu, 0x22))) + 1;
-    Call(kSprintf, {buffer, 0x0082B7B4, n});
-    uint32_t object = at<uint32_t>(menu, 0x68), vtable = at<uint32_t>(object, 0);
-    CallRegs(at<uint32_t>(vtable, 0x6C), {{kEax, buffer}, {kEcx, object}, {kEdx, vtable}, {kEsi, menu}}, {buffer});
-    n = uint32_t(int32_t(at<int16_t>(menu, 0x22))) + 1;
-    Call(kSprintf, {buffer, 0x0082B7A0, n});
-    object = at<uint32_t>(menu, 0x6C), vtable = at<uint32_t>(object, 0);
-    CallRegs(at<uint32_t>(vtable, 0x140), {{kEax, vtable}, {kEcx, object}, {kEdx, buffer}, {kEsi, menu}}, {buffer, 0x12C, 0xBF800000});
-    n = uint32_t(int32_t(at<int16_t>(menu, 0x22))) + 1;
-    Call(kSprintf, {buffer, 0x0082B78C, n});
-    object = at<uint32_t>(menu, 0x70), vtable = at<uint32_t>(object, 0);
-    const uint32_t eax = CallRegs(at<uint32_t>(vtable, 0x140), {{kEax, buffer}, {kEcx, object}, {kEdx, vtable}, {kEsi, menu}},
-                                  {buffer, 0x12C, 0xBF800000});
-    ctx.esp = entry;
-    return eax;
-}
-
-// UITextBase_CopyFrom (thiscall: the text; the source, ret 4): the element's fields (+4..+0x10) copied, the text's
-// own block (+0x14, 16 bytes) freed and copied anew, the type (+0x18), the text (+0x1c, a script string assigned by
-// 0x11d600), the position, scale and the vectors at +0x2c..+0x4c, +0x50, the name (+0x54), +0x58 and +0x5c copied
-uint32_t UITextBase_CopyFrom(uint32_t text, uint32_t source) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp;
-    ctx.esp = entry - 0x0C;  // push ebx, esi, edi
-    for (const uint32_t o : {4u, 8u, 0x0Cu}) at<uint32_t>(text, o) = at<uint32_t>(source, o);
-    at<uint8_t>(text, 0x10) = at<uint8_t>(source, 0x10);
-    if (const uint32_t block = at<uint32_t>(text, 0x14)) {
-        CallRegs(0x000428D0, {{kEbx, 0}, {kEsi, text}, {kEdi, source}}, {block});
-        at<uint32_t>(text, 0x14) = 0;
-    }
-    if (at<uint32_t>(source, 0x14) != 0) {
-        const uint32_t copy = CallRegs(kAlloc, {{kEbx, 0}, {kEsi, text}, {kEdi, source}}, {0x10});
-        if (copy != 0) {
-            const uint32_t from = at<uint32_t>(source, 0x14);
-            for (uint32_t k = 0; k < 0x10; k += 4) at<uint32_t>(copy, k) = at<uint32_t>(from, k);
-        }
-        at<uint32_t>(text, 0x14) = copy;
-    } else {
-        at<uint32_t>(text, 0x14) = 0;
-    }
-    at<uint32_t>(text, 0x18) = at<uint32_t>(source, 0x18);
-    CallRegs(0x0011D600, {{kEax, source + 0x1C}, {kEcx, text + 0x1C}, {kEsi, text}, {kEdi, source}}, {source + 0x1C});
-    for (uint32_t k = 0x20; k < 0x50; k += 4) at<uint32_t>(text, k) = at<uint32_t>(source, k);
-    at<uint32_t>(text, 0x50) = at<uint32_t>(source, 0x50);
-    const uint32_t eax = CallRegs(0x0011D600, {{kEax, source + 0x54}, {kEcx, text + 0x54}, {kEsi, text}, {kEdi, source}}, {source + 0x54});
-    at<uint8_t>(text, 0x5C) = at<uint8_t>(source, 0x5C);
-    at<uint32_t>(text, 0x58) = at<uint32_t>(source, 0x58);
-    ctx.esp = entry;
-    return eax;
-}
-
 // UIPicture_CopyFrom (thiscall: the picture; the source, ret 4): the element's fields (+4..+0x10) copied, the name
 // (+0x3c, assigned by 0x11d600), +0x30..+0x38, the block +0x2c (0x34 bytes) copied anew, each quad (0xa8 bytes) copied
 // anew and added to the quads (+0x20, 0x138c0; the game keeps each copy in its argument's slot), the scale (+0x14,
@@ -3455,63 +2761,6 @@ uint32_t UIPicture_CopyFrom(uint32_t picture, uint32_t source) {
     return 0;
 }
 
-// UIText_AllocLines (thiscall: the text; the line count, ret 4): the count kept (+0x7c), no lines used (+0x78); the
-// old lines (+0x80, their count in the word before them) released from the last (each line's block +0x18 freed,
-// its text +0x14 released) and freed; room for count lines allocated (16-aligned, the count first), each line made
-// empty: type 8, its text "" (made by 0x11d5d0, set by 0x11dd20), its position 0 (after 0x922eb8 briefly), no block.
-// The game keeps the new lines in its argument's slot
-uint32_t UIText_AllocLines(uint32_t text, uint32_t count) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp;
-    ctx.esp = entry - 0x20;  // sub esp 0x10, push ebx, ebp, esi, edi
-    at<uint32_t>(text, 0x7C) = count;
-    at<uint32_t>(text, 0x78) = 0;
-    if (const uint32_t lines = at<uint32_t>(text, 0x80)) {
-        const uint32_t n = at<uint32_t>(lines - 4, 0);
-        if (int32_t(n - 1) >= 0) {
-            for (uint32_t i = n; i != 0; i--) {
-                const uint32_t line = lines + (i - 1) * 0x20;
-                if (const uint32_t block = at<uint32_t>(line, 0x18)) {
-                    Call(0x000428D0, {block});
-                    at<uint32_t>(line, 0x18) = 0;
-                }
-                CallRegs(0x0011D640, {{kEcx, line + 0x14}, {kEbx, text}, {kEsi, line + 0x18}, {kEdi, i}, {&X86Context::ebp, lines - 4}}, {});
-            }
-        }
-        Call(0x000428D0, {lines - 4});
-    }
-    count = at<uint32_t>(text, 0x7C);
-    const uint32_t block = Call(0x00042C30, {count * 32 + 4});
-    if (block == 0) {
-        at<uint32_t>(text, 0x80) = 0;
-        ctx.esp = entry;
-        return 0;
-    }
-    at<uint32_t>(block, 0) = count;
-    const uint32_t lines = block + 4;
-    kernel::W32(entry + 4, lines);
-    uint32_t eax = count - 1;
-    if (int32_t(eax) >= 0) {
-        kernel::W32(entry - 0x0C, 0);
-        kernel::W32(entry - 4, 0);
-        for (uint32_t i = 0; i < count; i++) {
-            const uint32_t line = lines + i * 0x20;
-            for (int k = 0; k < 4; k++) ctx.xmm[0].u[k] = 0;
-            ctx.xmm[0].f[0] = g(0x00922EB8);
-            for (uint32_t k = 4; k <= 0x0C; k += 4) at<float>(line, k) = ctx.xmm[0].f[0];
-            CallRegs(0x0011D5D0, {{kEcx, line + 0x14}, {kEbx, count - i}, {kEsi, line + 0x14}, {kEdi, line}, {&X86Context::ebp, 0}}, {0});
-            CallRegs(0x0011DD20, {{kEcx, line + 0x14}, {kEbx, count - i}, {kEsi, line + 0x14}, {kEdi, line}, {&X86Context::ebp, 0}},
-                     {0x0082DFEB});
-            for (uint32_t k = 4; k <= 0x0C; k += 4) at<uint32_t>(line, k) = 0;
-            at<uint32_t>(line, 0) = 8;
-            at<uint32_t>(line, 0x18) = 0;
-        }
-        eax = 0;
-    }
-    at<uint32_t>(text, 0x80) = kernel::R32(entry + 4);
-    ctx.esp = entry;
-    return eax;
-}
 }  // namespace
 }  // namespace
 
@@ -3527,27 +2776,9 @@ DECOMP_FUNC(00320690) {
     ctx.esp += 4 + 0x20;
 }
 
-// the menu in esi
-DECOMP_FUNC(0030DBC0) {
-    ctx.eax = decomp::FE_BonusCharacterSetText(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
-// thiscall: the text in ecx; the source (ret 4)
-DECOMP_FUNC(003159C0) {
-    ctx.eax = decomp::UITextBase_CopyFrom(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
-
 // thiscall: the picture in ecx; the source (ret 4)
 DECOMP_FUNC(00316F40) {
     ctx.eax = decomp::UIPicture_CopyFrom(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
-
-// thiscall: the text in ecx; the line count (ret 4)
-DECOMP_FUNC(0032B940) {
-    ctx.eax = decomp::UIText_AllocLines(ctx.ecx, decomp::Arg(ctx, 0));
     ctx.esp += 4 + 4;
 }
 
@@ -4030,9 +3261,6 @@ void LoadSS_fe_small(X86Context& c, int x, uint32_t a) {
     c.xmm[x].u[1] = c.xmm[x].u[2] = c.xmm[x].u[3] = 0;
 }
 
-// comiss a, b: true when a > b (ordered), as jbe falls through
-bool Above(float a, float b) { return !(a != a || b != b) && a > b; }
-
 // a script string (ecx) made empty (ScriptString_Init with 0)
 void ScriptString_InitEmpty(X86Context& c) {
     Push_fe_small(c, 0);
@@ -4179,28 +3407,6 @@ void UIPicture_GetColor(X86Context& c) {
     c.esp += 8;
 }
 
-// UITextBase_SetFadeTime (t, n): t clamped to [0, 0x83eb9c], then (n * 1000 + t) * 0x83ec68 to vtable +0x24 (ret 8)
-void UITextBase_SetFadeTime(X86Context& c) {
-    c.xmm[1].u[0] = c.xmm[1].u[1] = c.xmm[1].u[2] = c.xmm[1].u[3] = 0;
-    LoadSS_fe_small(c, 0, c.esp + 4);
-    bool take = Above(c.xmm[1].f[0], c.xmm[0].f[0]);
-    if (!take) {
-        LoadSS_fe_small(c, 1, 0x0083EB9C);
-        take = Above(c.xmm[0].f[0], c.xmm[1].f[0]);
-    }
-    if (take) c.xmm[0] = c.xmm[1];
-    c.edx = R32_fe_small(c.esp + 8);
-    c.eax = R32_fe_small(c.ecx);
-    c.edx = c.edx * 0x3E8u;
-    c.xmm[1].f[0] = float(int32_t(c.edx));
-    c.xmm[1].f[0] = c.xmm[1].f[0] + c.xmm[0].f[0];
-    c.xmm[1].f[0] = c.xmm[1].f[0] * RF(0x0083EC68);
-    Push_fe_small(c, c.ecx);
-    W32_fe_small(c.esp, c.xmm[1].u[0]);
-    CallAt_fe_small(c, R32_fe_small(c.eax + 0x24), 0x0030FC13);
-    c.esp += 0xC;
-}
-
 // UITextLine_SetColor (color): +0x50 set, bit 3 of the flags (+0x5c) cleared and bit 0 set (ret 4)
 void UITextLine_SetColor(X86Context& c) {
     c.eax = R32_fe_small(c.esp + 4);
@@ -4237,7 +3443,6 @@ DECOMP_FUNC(00011A20) { GetFloatField(ctx, 0x14); }
 DECOMP_FUNC(00011A30) { GetFloatField(ctx, 0x18); }
 DECOMP_FUNC(00011A50) { GetFloatField(ctx, 0x30); }
 DECOMP_FUNC(00011A60) { UIPicture_GetColor(ctx); }
-DECOMP_FUNC(0030FBD0) { UITextBase_SetFadeTime(ctx); }
 DECOMP_FUNC(003159A0) { UITextLine_SetColor(ctx); }
 
 // ---- from game_mid.cpp ----
@@ -6224,12 +5429,6 @@ uint32_t LiveChannel(uint32_t handle) {
 }  // namespace
 uint32_t UIMenu_FreeItems(uint32_t menu);
 }  // namespace
-
-// the menu in esi
-DECOMP_FUNC(0032EA00) {
-    ctx.eax = decomp::UIMenu_FreeItems(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from ui_panel.cpp ----
 // The front end's panels (the pictures and texts loaded from a panel file): lookups by name, decompiled.
@@ -9124,26 +8323,8 @@ namespace {
 
 using namespace decomp::regs;
 
-// UI_EmptyUnused_2AB950 (002AB950)
-void UI_EmptyUnused_2AB950(X86Context& c) {
-    return Ret(c);
-}
-
-// UI_EmptyUnused_2AC400 (002AC400)
-void UI_EmptyUnused_2AC400(X86Context& c) {
-    return Ret(c);
-}
-
-// UI_EmptyUnused_2AC410 (002AC410)
-void UI_EmptyUnused_2AC410(X86Context& c) {
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002AB950) { decomp::UI_EmptyUnused_2AB950(ctx); }
-DECOMP_FUNC(002AC400) { decomp::UI_EmptyUnused_2AC400(ctx); }
-DECOMP_FUNC(002AC410) { decomp::UI_EmptyUnused_2AC410(ctx); }
-
 // ---- from eng_small6.cpp ----
 // Small engine helpers (messages, parsing, keys, client, script, animation and text) in 0x2A0000-0x2F3FFF,
 // decompiled from drafts of tools/decomp/draft.py.
@@ -9160,94 +8341,8 @@ namespace {
 
 using namespace decomp::regs;
 
-// UI_VMGetString (002AB920): the UI VM (0x93F7F8) asked (VM_Call 0x0C) with eax, ecx and the argument; without it
-// ecx and eax get the strings 0x8344D0 and empty, and 0
-void UI_VMGetString(X86Context& c) {
-    c.edx = R32(0x93F7F8u);
-    if (c.edx != 0) {
-        Push(c, c.eax);
-        c.eax = R32(c.esp + 0x8u);
-        Push(c, c.ecx);
-        Push(c, c.eax);
-        Push(c, 0xCu);
-        CallAt(c, 0x002A84E0, 0x002AB938);
-        c.esp = c.esp + 0x10u;
-        return Ret(c);
-    }
-    W32(c.ecx, 0x8344D0u);
-    W32(c.eax, 0x82DFEBu);
-    c.eax = 0u;
-    return Ret(c);
-}
-
-// UI_VMCall13 (002AC120): the UI VM (0x93F7F8) called (VM_Call 0x13) with eax
-void UI_VMCall13(X86Context& c) {
-    c.edx = R32(0x93F7F8u);
-    Push(c, c.eax);
-    Push(c, 0x13u);
-    CallAt(c, 0x002A84E0, 0x002AC12E);
-    c.esp = c.esp + 0x8u;
-    return Ret(c);
-}
-
-// UI_VMCall10 (002AC140): the UI VM (0x93F7F8) called (VM_Call 0x10)
-void UI_VMCall10(X86Context& c) {
-    c.edx = R32(0x93F7F8u);
-    Push(c, 0x10u);
-    CallAt(c, 0x002A84E0, 0x002AC14D);
-    c.ecx = Pop(c);
-    return Ret(c);
-}
-
-// UI_VMCall0F (002AC150): the UI VM (0x93F7F8) called (VM_Call 0x0F)
-void UI_VMCall0F(X86Context& c) {
-    c.edx = R32(0x93F7F8u);
-    Push(c, 0xFu);
-    CallAt(c, 0x002A84E0, 0x002AC15D);
-    c.ecx = Pop(c);
-    return Ret(c);
-}
-
-// UI_VMCall0E (002AC160): the UI VM (0x93F7F8) called (VM_Call 0x0E)
-void UI_VMCall0E(X86Context& c) {
-    c.edx = R32(0x93F7F8u);
-    Push(c, 0xEu);
-    CallAt(c, 0x002A84E0, 0x002AC16D);
-    c.ecx = Pop(c);
-    return Ret(c);
-}
-
-// UI_VMCall0D (002AC170): the UI VM (0x93F7F8) called (VM_Call 0x0D)
-void UI_VMCall0D(X86Context& c) {
-    c.edx = R32(0x93F7F8u);
-    Push(c, 0xDu);
-    CallAt(c, 0x002A84E0, 0x002AC17D);
-    c.ecx = Pop(c);
-    return Ret(c);
-}
-
-// UI_VMCall02IfLoaded (002AC1E0): when the UI VM (0x93F7F8) is loaded it is called (VM_Call 2); else 0
-void UI_VMCall02IfLoaded(X86Context& c) {
-    c.edx = R32(0x93F7F8u);
-    if (c.edx == 0) {
-        c.eax = 0u;
-        return Ret(c);
-    }
-    Push(c, 0x2u);
-    CallAt(c, 0x002A84E0, 0x002AC1F4);
-    c.esp = c.esp + 0x4u;
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002AB920) { decomp::UI_VMGetString(ctx); }
-DECOMP_FUNC(002AC120) { decomp::UI_VMCall13(ctx); }
-DECOMP_FUNC(002AC140) { decomp::UI_VMCall10(ctx); }
-DECOMP_FUNC(002AC150) { decomp::UI_VMCall0F(ctx); }
-DECOMP_FUNC(002AC160) { decomp::UI_VMCall0E(ctx); }
-DECOMP_FUNC(002AC170) { decomp::UI_VMCall0D(ctx); }
-DECOMP_FUNC(002AC1E0) { decomp::UI_VMCall02IfLoaded(ctx); }
-
 // ---- a3 round 2 ----
 // Agent 3, round 2: small functions of 0x1E0000 and above: a panel picture shown by name.
 // Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).

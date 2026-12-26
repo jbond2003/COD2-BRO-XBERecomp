@@ -34,52 +34,6 @@ void FxInstance_Init(uint32_t instance, uint32_t owner) {
     if (at<uint32_t>(instance, 0x4C) == 0) at<uint32_t>(instance, 0x4C) = 1;
 }
 
-// a command's placement (eax) set to the identity quaternion (0x82e290) twice and no owner (-1)
-void FXCmd_InitPlacement(uint32_t placement) {
-    for (uint32_t i = 0; i < 16; i += 4) {
-        at<uint32_t>(placement, i) = title_global<uint32_t>(0x0082E290 + i);
-        at<uint32_t>(placement, 0x10 + i) = title_global<uint32_t>(0x0082E290 + i);
-    }
-    at<uint32_t>(placement, 0x20) = 0xFFFFFFFF;
-    t_ctx->ecx = placement + 0x10;
-    t_ctx->edx = title_global<uint32_t>(0x0082E29C);
-}
-
-// an effect command record (ecx) constructed: counts and flags cleared, its placement (+0x1c0) set up, its name
-// (+0x1fc, 0x11d5d0) emptied, its ids (+0x204, +0x208, +0x20e) none
-uint32_t FXCmd_RecordCtor(uint32_t record) {
-    StackDepth pushes(8);  // ebx, esi
-    at<uint32_t>(record, 8) = 0;
-    at<uint32_t>(record, 4) = 0;
-    at<uint32_t>(record, 0) = 0;
-    at<uint32_t>(record, 0x14) = 0;
-    at<uint32_t>(record, 0x10) = 0;
-    at<uint32_t>(record, 0xC) = 0;
-    at<uint8_t>(record, 0x18) = 0;
-    at<uint8_t>(record, 0xA8) = 0;
-    at<uint8_t>(record, 0x134) = 0;
-    FXCmd_InitPlacement(record + 0x1C0);
-    at<uint32_t>(record, 0x1F0) = 0;
-    CallRegs(0x0011D5D0, {{&X86Context::eax, record + 0x1C0}, {&X86Context::ecx, record + 0x1FC},
-                          {&X86Context::ebx, 0}, {&X86Context::esi, record}},
-             {0});
-    at<uint16_t>(record, 0x20C) = 0;
-    at<uint32_t>(record, 8) = 0;
-    at<uint32_t>(record, 4) = 0;
-    at<uint32_t>(record, 0) = 0;
-    at<uint32_t>(record, 0x14) = 0;
-    at<uint32_t>(record, 0x10) = 0;
-    at<uint32_t>(record, 0xC) = 0;
-    at<uint32_t>(record, 0x1F0) = 0;
-    at<uint32_t>(record, 0x204) = 0xFFFFFFFF;
-    at<uint16_t>(record, 0x20E) = 0xFFFF;
-    at<uint32_t>(record, 0x208) = 0xFFFFFFFF;
-    at<uint32_t>(record, 0x1F8) = 0;
-    at<uint16_t>(record, 0x20C) = 0;
-    at<uint32_t>(record, 0x200) = 0;
-    return record;
-}
-
 // an effect command queue (esi) constructed: its counts cleared, its 64 records (from +0x920, 0x210 bytes each)
 // constructed (0x23cf0) and its 32 pairs (from +0x8d2c) cleared
 uint32_t FXCmdQueue_Ctor(uint32_t queue) {
@@ -141,13 +95,6 @@ DECOMP_FUNC(00296D80) {
 
 // the placement in eax
 DECOMP_FUNC(00023A70) {
-    decomp::FXCmd_InitPlacement(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the record in ecx; the record in eax
-DECOMP_FUNC(00023CF0) {
-    ctx.eax = decomp::FXCmd_RecordCtor(ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
 

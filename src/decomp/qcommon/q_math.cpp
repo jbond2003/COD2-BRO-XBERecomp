@@ -163,15 +163,6 @@ namespace {
 
 using namespace decomp::regs;
 
-// AnglesToAxisArgs (002A4600): AnglesToAxis of ecx into eax
-void AnglesToAxisArgs(X86Context& c) {
-    Push(c, c.eax);
-    Push(c, c.ecx);
-    CallAt(c, 0x002A2AF0, 0x002A4607);
-    c.esp = c.esp + 0x8u;
-    return Ret(c);
-}
-
 // ClampFloat (002A9970): xmm1 clamped to xmm0..the argument (returned in xmm0) (in: XMM0, XMM1)
 void ClampFloat(X86Context& c) {
     if (c.xmm[0].f[0] > c.xmm[1].f[0]) goto loc_002A9983;
@@ -205,7 +196,6 @@ void Clear16BytesB(X86Context& c) {
 }  // namespace
 }  // namespace
 
-DECOMP_FUNC(002A4600) { decomp::AnglesToAxisArgs(ctx); }
 DECOMP_FUNC(002A9970) { decomp::ClampFloat(ctx); }
 DECOMP_FUNC(002AF300) { decomp::Clear8CAndFlag(ctx); }
 DECOMP_FUNC(002B8440) { decomp::Clear16BytesB(ctx); }
@@ -225,96 +215,8 @@ namespace {
 
 using namespace decomp::regs;
 
-// MatrixMultiply (002956B0): two 3x3 matrices multiplied (in: EAX, EDX)
-void MatrixMultiply(X86Context& c) {
-    c.ecx = R32(c.esp + 0x4u);
-    LoadSS(c, 0, R32(c.ecx));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.eax);
-    LoadSS(c, 1, R32(c.ecx + 0x4u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0xCu);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    LoadSS(c, 1, R32(c.eax + 0x18u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ecx + 0x8u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    W32(c.edx, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.ecx + 0x4u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.eax + 0x10u);
-    LoadSS(c, 1, R32(c.eax + 0x1Cu));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ecx + 0x8u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    LoadSS(c, 1, R32(c.eax + 0x4u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ecx);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    W32(c.edx + 0x4u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.ecx + 0x4u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.eax + 0x14u);
-    LoadSS(c, 1, R32(c.eax + 0x20u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ecx + 0x8u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    LoadSS(c, 1, R32(c.eax + 0x8u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ecx);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    W32(c.edx + 0x8u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.ecx + 0x10u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.eax + 0xCu);
-    LoadSS(c, 1, R32(c.ecx + 0xCu));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    LoadSS(c, 1, R32(c.ecx + 0x14u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0x18u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    W32(c.edx + 0xCu, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.ecx + 0x14u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.eax + 0x1Cu);
-    LoadSS(c, 1, R32(c.ecx + 0x10u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0x10u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    LoadSS(c, 1, R32(c.ecx + 0xCu));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0x4u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    W32(c.edx + 0x10u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.ecx + 0x14u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.eax + 0x20u);
-    LoadSS(c, 1, R32(c.ecx + 0x10u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0x14u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    LoadSS(c, 1, R32(c.ecx + 0xCu));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0x8u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    W32(c.edx + 0x14u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.ecx + 0x18u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.eax);
-    LoadSS(c, 1, R32(c.eax + 0x18u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ecx + 0x20u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    LoadSS(c, 1, R32(c.ecx + 0x1Cu));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0xCu);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    W32(c.edx + 0x18u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.eax + 0x1Cu));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.ecx + 0x20u);
-    LoadSS(c, 1, R32(c.eax + 0x10u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ecx + 0x1Cu);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    LoadSS(c, 1, R32(c.eax + 0x4u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ecx + 0x18u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    W32(c.edx + 0x1Cu, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.eax + 0x20u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.ecx + 0x20u);
-    LoadSS(c, 1, R32(c.eax + 0x14u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ecx + 0x1Cu);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    LoadSS(c, 1, R32(c.eax + 0x8u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ecx + 0x18u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    W32(c.edx + 0x20u, c.xmm[0].u[0]);
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002956B0) { decomp::MatrixMultiply(ctx); }
-
 // ---- from g_small5.cpp ----
 // Small actor, physics, vehicle, renderer, effects and game entity helpers in 0x200000-0x26FFFF,
 // decompiled from drafts of tools/decomp/draft.py.
@@ -350,44 +252,6 @@ void Quat_SetIdentity(X86Context& c) {
     W32(c.ecx + 0x8u, c.edx);
     c.edx = R32(0x82E29Cu);
     W32(c.ecx + 0xCu, c.edx);
-    return Ret(c);
-}
-
-// Vec3_ClearTwo (00234D50): the vectors at ecx and eax set to zero (in: ECX, EAX)
-void Vec3_ClearTwo(X86Context& c) {
-    c.xmm[0] = X86Xmm{};
-    W32(c.ecx + 0x8u, c.xmm[0].u[0]);
-    W32(c.ecx + 0x4u, c.xmm[0].u[0]);
-    W32(c.ecx, c.xmm[0].u[0]);
-    W32(c.eax + 0x8u, c.xmm[0].u[0]);
-    W32(c.eax + 0x4u, c.xmm[0].u[0]);
-    W32(c.eax, c.xmm[0].u[0]);
-    return Ret(c);
-}
-
-// MoveTowards (002359E0): xmm0 moved from xmm1 toward it by eax over edx (rising) or ecx (falling), never past it
-// (in: XMM0, XMM1, EDX, EAX, ECX)
-void MoveTowards(X86Context& c) {
-    if (c.xmm[0].f[0] > c.xmm[1].f[0]) {
-        if (int32_t(c.edx) <= 0) goto loc_00235A23;
-        c.xmm[2].f[0] = float(int32_t(c.eax));
-        c.xmm[3].f[0] = float(int32_t(c.edx));
-        c.xmm[2].f[0] = c.xmm[2].f[0] / c.xmm[3].f[0];
-        c.xmm[2].f[0] = c.xmm[2].f[0] + c.xmm[1].f[0];
-        c.xmm[1] = c.xmm[2];
-        if (!(c.xmm[1].f[0] > c.xmm[0].f[0])) goto loc_00235A20;
-        return Ret(c);
-    }
-    if (!(c.xmm[1].f[0] > c.xmm[0].f[0])) goto loc_00235A20;
-    if (int32_t(c.ecx) <= 0) goto loc_00235A23;
-    c.xmm[2].f[0] = float(int32_t(c.eax));
-    c.xmm[3].f[0] = float(int32_t(c.ecx));
-    c.xmm[2].f[0] = c.xmm[2].f[0] / c.xmm[3].f[0];
-    c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[2].f[0];
-    if (c.xmm[0].f[0] > c.xmm[1].f[0]) goto loc_00235A23;
-loc_00235A20:
-    c.xmm[0] = c.xmm[1];
-loc_00235A23:
     return Ret(c);
 }
 
@@ -454,43 +318,14 @@ void Mat3_RotateInPlace(X86Context& c) {
     return Ret(c);
 }
 
-// AnglesToAxisNegRight (002549D0): AnglesToAxis of the argument into eax, then the second (right) vector negated
-// (in: EAX)
-void AnglesToAxisNegRight(X86Context& c) {
-    Push(c, c.esi);
-    Push(c, c.edi);
-    Push(c, c.eax);
-    c.edi = c.eax + 0xCu;
-    c.esi = c.eax + 0x18u;
-    c.eax = R32(c.esp + 0x10u);
-    Push(c, c.eax);
-    CallAt(c, 0x002A2AF0, 0x002549E3);
-    c.xmm[0] = X86Xmm{};
-    c.xmm[1] = c.xmm[0];
-    c.xmm[1].f[0] = c.xmm[1].f[0] - F(c.edi);
-    W32(c.edi, c.xmm[1].u[0]);
-    c.xmm[1] = c.xmm[0];
-    c.xmm[1].f[0] = c.xmm[1].f[0] - F(c.edi + 0x4u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.edi + 0x8u);
-    c.esp = c.esp + 0x8u;
-    W32(c.edi + 0x4u, c.xmm[1].u[0]);
-    W32(c.edi + 0x8u, c.xmm[0].u[0]);
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(00221190) { decomp::ReturnEcx(ctx); }
 DECOMP_FUNC(00225C50) { decomp::Quat_SetIdentity(ctx); }
-DECOMP_FUNC(00234D50) { decomp::Vec3_ClearTwo(ctx); }
-DECOMP_FUNC(002359E0) { decomp::MoveTowards(ctx); }
 DECOMP_FUNC(00236690) { decomp::ClearWordReturn0(ctx); }
 DECOMP_FUNC(00236800) { decomp::Clear20Bytes(ctx); }
 DECOMP_FUNC(0023AFE0) { decomp::Clear16Bytes(ctx); }
 DECOMP_FUNC(0024C770) { decomp::Mat3_RotateInPlace(ctx); }
-DECOMP_FUNC(002549D0) { decomp::AnglesToAxisNegRight(ctx); }
-
 // ---- from qcom_small5.cpp ----
 // Small memory context, stream, common, math and cvar helpers in 0x28C000-0x29FFFF,
 // decompiled from drafts of tools/decomp/draft.py.
@@ -535,272 +370,6 @@ void AngleNormalizeShort(X86Context& c) {
     c.eax = c.eax & 0xFFFFu;
     c.xmm[0].f[0] = float(int32_t(c.eax));
     c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EBD4u);
-    return Ret(c);
-}
-
-// LerpAngle (00294270): from xmm1 to xmm0 by the argument fraction, the shorter way round (in: XMM0, XMM1)
-void LerpAngle(X86Context& c) {
-    float fa = 0, fb = 0;
-    c.xmm[2] = c.xmm[0];
-    c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[1].f[0];
-    fa = c.xmm[2].f[0]; fb = F(0x83EB60u);
-    LoadSS(c, 2, R32(0x83EBCCu));
-    if (fa > fb) {
-        c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[2].f[0];
-    }
-    LoadSS(c, 4, R32(0x83EBD0u));
-    c.xmm[3] = c.xmm[0];
-    c.xmm[3].f[0] = c.xmm[3].f[0] - c.xmm[1].f[0];
-    if (c.xmm[4].f[0] > c.xmm[3].f[0]) {
-        c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[2].f[0];
-    }
-    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[1].f[0];
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x4u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    return Ret(c);
-}
-
-// MatrixMultiplyVec (00294500): the vector at ecx through the 3x3 matrix at eax (rows), into edx (in: EAX, ECX, EDX)
-void MatrixMultiplyVec(X86Context& c) {
-    LoadSS(c, 0, R32(c.eax + 0x4u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.ecx + 0x4u);
-    LoadSS(c, 1, R32(c.eax + 0x8u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ecx + 0x8u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    LoadSS(c, 1, R32(c.ecx));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    W32(c.edx, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.eax + 0xCu));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.ecx);
-    LoadSS(c, 1, R32(c.eax + 0x10u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ecx + 0x4u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    LoadSS(c, 1, R32(c.eax + 0x14u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ecx + 0x8u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    W32(c.edx + 0x4u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.eax + 0x18u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.ecx);
-    LoadSS(c, 1, R32(c.eax + 0x1Cu));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ecx + 0x4u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    LoadSS(c, 1, R32(c.eax + 0x20u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ecx + 0x8u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    W32(c.edx + 0x8u, c.xmm[0].u[0]);
-    return Ret(c);
-}
-
-// MatrixTransposeMultiplyVec (00294580): the vector (argument) through the transposed 3x3 matrix at eax, into edx
-// (in: EAX, EDX)
-void MatrixTransposeMultiplyVec(X86Context& c) {
-    c.ecx = R32(c.esp + 0x4u);
-    LoadSS(c, 0, R32(c.eax + 0xCu));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.ecx + 0x4u);
-    LoadSS(c, 1, R32(c.eax + 0x18u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ecx + 0x8u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    LoadSS(c, 1, R32(c.ecx));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    W32(c.edx, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.eax + 0x4u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.ecx);
-    LoadSS(c, 1, R32(c.eax + 0x10u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ecx + 0x4u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    LoadSS(c, 1, R32(c.eax + 0x1Cu));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ecx + 0x8u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    W32(c.edx + 0x4u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.eax + 0x8u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.ecx);
-    LoadSS(c, 1, R32(c.eax + 0x14u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ecx + 0x4u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    LoadSS(c, 1, R32(c.eax + 0x20u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ecx + 0x8u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    W32(c.edx + 0x8u, c.xmm[0].u[0]);
-    return Ret(c);
-}
-
-// MatrixMultiplyVec2 (00295840): the vector at ecx through the 3x3 matrix at eax (rows), into edx (a second copy)
-// (in: EAX, ECX, EDX)
-void MatrixMultiplyVec2(X86Context& c) {
-    LoadSS(c, 0, R32(c.eax + 0x4u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.ecx + 0x4u);
-    LoadSS(c, 1, R32(c.eax + 0x8u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ecx + 0x8u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    LoadSS(c, 1, R32(c.ecx));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    W32(c.edx, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.eax + 0xCu));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.ecx);
-    LoadSS(c, 1, R32(c.eax + 0x10u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ecx + 0x4u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    LoadSS(c, 1, R32(c.eax + 0x14u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ecx + 0x8u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    W32(c.edx + 0x4u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.eax + 0x18u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.ecx);
-    LoadSS(c, 1, R32(c.eax + 0x1Cu));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ecx + 0x4u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    LoadSS(c, 1, R32(c.eax + 0x20u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ecx + 0x8u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    W32(c.edx + 0x8u, c.xmm[0].u[0]);
-    return Ret(c);
-}
-
-// VectorInverse (002958C0): the vector at eax negated (in: EAX)
-void VectorInverse(X86Context& c) {
-    c.xmm[0] = X86Xmm{};
-    c.xmm[1] = c.xmm[0];
-    c.xmm[1].f[0] = c.xmm[1].f[0] - F(c.eax);
-    W32(c.eax, c.xmm[1].u[0]);
-    c.xmm[1] = c.xmm[0];
-    c.xmm[1].f[0] = c.xmm[1].f[0] - F(c.eax + 0x4u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.eax + 0x8u);
-    W32(c.eax + 0x4u, c.xmm[1].u[0]);
-    W32(c.eax + 0x8u, c.xmm[0].u[0]);
-    return Ret(c);
-}
-
-// Vec2_Perpendicular (002958F0): (y, -x, 0) of the vector at ecx into eax (in: ECX, EAX)
-void Vec2_Perpendicular(X86Context& c) {
-    c.edx = R32(c.ecx + 0x4u);
-    c.xmm[0] = X86Xmm{};
-    W32(c.eax, c.edx);
-    c.xmm[1] = c.xmm[0];
-    c.xmm[1].f[0] = c.xmm[1].f[0] - F(c.ecx);
-    W32(c.eax + 0x4u, c.xmm[1].u[0]);
-    W32(c.eax + 0x8u, c.xmm[0].u[0]);
-    return Ret(c);
-}
-
-// CrossProduct (00295910): the cross product of eax and the argument into edx (in: EAX, EDX)
-void CrossProduct(X86Context& c) {
-    c.ecx = R32(c.esp + 0x4u);
-    LoadSS(c, 0, R32(c.eax + 0x8u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.ecx + 0x4u);
-    LoadSS(c, 1, R32(c.ecx + 0x8u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0x4u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[1].f[0];
-    W32(c.edx, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.ecx + 0x8u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.eax);
-    LoadSS(c, 1, R32(c.ecx));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0x8u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[1].f[0];
-    W32(c.edx + 0x4u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.ecx));
-    LoadSS(c, 1, R32(c.eax));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.eax + 0x4u);
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ecx + 0x4u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[1].f[0];
-    W32(c.edx + 0x8u, c.xmm[0].u[0]);
-    return Ret(c);
-}
-
-// VectorMA (00295A20): edx plus ecx times xmm0 into eax (in: ECX, XMM0, EDX, EAX)
-void VectorMA(X86Context& c) {
-    LoadSS(c, 1, R32(c.ecx));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.edx);
-    W32(c.eax, c.xmm[1].u[0]);
-    LoadSS(c, 1, R32(c.ecx + 0x4u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.edx + 0x4u);
-    W32(c.eax + 0x4u, c.xmm[1].u[0]);
-    LoadSS(c, 1, R32(c.ecx + 0x8u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.edx + 0x8u);
-    W32(c.eax + 0x8u, c.xmm[1].u[0]);
-    return Ret(c);
-}
-
-// VectorScale (00295A60): ecx times xmm0 into eax (in: ECX, XMM0, EAX)
-void VectorScale(X86Context& c) {
-    LoadSS(c, 1, R32(c.ecx));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];
-    W32(c.eax, c.xmm[1].u[0]);
-    LoadSS(c, 1, R32(c.ecx + 0x4u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];
-    W32(c.eax + 0x4u, c.xmm[1].u[0]);
-    LoadSS(c, 1, R32(c.ecx + 0x8u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];
-    W32(c.eax + 0x8u, c.xmm[1].u[0]);
-    return Ret(c);
-}
-
-// VectorCopy (00295A90): the vector at ecx copied to eax (in: ECX, EAX)
-void VectorCopy(X86Context& c) {
-    c.edx = R32(c.ecx);
-    W32(c.eax, c.edx);
-    c.edx = R32(c.ecx + 0x4u);
-    W32(c.eax + 0x4u, c.edx);
-    c.ecx = R32(c.ecx + 0x8u);
-    W32(c.eax + 0x8u, c.ecx);
-    return Ret(c);
-}
-
-// VectorAdd (00295AB0): edx plus ecx into eax (in: EDX, ECX, EAX)
-void VectorAdd(X86Context& c) {
-    LoadSS(c, 0, R32(c.edx));
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.ecx);
-    W32(c.eax, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.edx + 0x4u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.ecx + 0x4u);
-    W32(c.eax + 0x4u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.edx + 0x8u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.ecx + 0x8u);
-    W32(c.eax + 0x8u, c.xmm[0].u[0]);
-    return Ret(c);
-}
-
-// VectorSubtract (00295AE0): edx less ecx into eax (in: EDX, ECX, EAX)
-void VectorSubtract(X86Context& c) {
-    LoadSS(c, 0, R32(c.edx));
-    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.ecx);
-    W32(c.eax, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.edx + 0x4u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.ecx + 0x4u);
-    W32(c.eax + 0x4u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.edx + 0x8u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.ecx + 0x8u);
-    W32(c.eax + 0x8u, c.xmm[0].u[0]);
-    return Ret(c);
-}
-
-// DotProduct (00295B10): the dot product of eax and ecx in xmm0 (in: ECX, EAX)
-void DotProduct(X86Context& c) {
-    LoadSS(c, 0, R32(c.ecx + 0x8u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.eax + 0x8u);
-    LoadSS(c, 1, R32(c.ecx + 0x4u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0x4u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    LoadSS(c, 1, R32(c.ecx));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    return Ret(c);
-}
-
-// ClampChar (00295BD0): eax clamped to -128..127 in al (in: EAX)
-void ClampChar(X86Context& c) {
-    if (int32_t(c.eax) < int32_t(0xFFFFFF80u)) {
-        SetLow8(c.eax, 0x80u);
-        return Ret(c);
-    }
-    if (int32_t(c.eax) > int32_t(0x7Fu)) {
-        SetLow8(c.eax, 0x7Fu);
-    }
     return Ret(c);
 }
 
@@ -849,20 +418,6 @@ void VectorNormalizeFast(X86Context& c) {
 DECOMP_FUNC(00293170) { decomp::Clamp01(ctx); }
 DECOMP_FUNC(00293230) { decomp::Lerp(ctx); }
 DECOMP_FUNC(00294250) { decomp::AngleNormalizeShort(ctx); }
-DECOMP_FUNC(00294270) { decomp::LerpAngle(ctx); }
-DECOMP_FUNC(00294500) { decomp::MatrixMultiplyVec(ctx); }
-DECOMP_FUNC(00294580) { decomp::MatrixTransposeMultiplyVec(ctx); }
-DECOMP_FUNC(00295840) { decomp::MatrixMultiplyVec2(ctx); }
-DECOMP_FUNC(002958C0) { decomp::VectorInverse(ctx); }
-DECOMP_FUNC(002958F0) { decomp::Vec2_Perpendicular(ctx); }
-DECOMP_FUNC(00295910) { decomp::CrossProduct(ctx); }
-DECOMP_FUNC(00295A20) { decomp::VectorMA(ctx); }
-DECOMP_FUNC(00295A60) { decomp::VectorScale(ctx); }
-DECOMP_FUNC(00295A90) { decomp::VectorCopy(ctx); }
-DECOMP_FUNC(00295AB0) { decomp::VectorAdd(ctx); }
-DECOMP_FUNC(00295AE0) { decomp::VectorSubtract(ctx); }
-DECOMP_FUNC(00295B10) { decomp::DotProduct(ctx); }
-DECOMP_FUNC(00295BD0) { decomp::ClampChar(ctx); }
 DECOMP_FUNC(00297670) { decomp::VectorNormalizeFast(ctx); }
 
 // ---- from a1_r26.cpp ----
@@ -1117,197 +672,8 @@ namespace {
 
 using namespace decomp::regs;
 
-// st(i) of the x87 stack
-inline double& ST(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
-// fstp dword [a]: st0 stored as a float and popped
-inline void FstpF(X86Context& c, uint32_t a) {
-    kernel::G<float>(a) = float(ST(c, 0));
-    x87_pop(c);
-}
-
-// Matrix33_Inverse (00294E80): the inverse of a 3x3 matrix (eax) into ecx: the cofactors divided by the determinant
-// (in: EAX, ECX)
-void Matrix33_Inverse(X86Context& c) {
-    LoadSS(c, 1, R32(c.eax + 0x10u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0x20u);
-    LoadSS(c, 0, R32(c.eax + 0x1Cu));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.eax + 0x14u);
-    LoadSS(c, 3, R32(c.eax + 0x1Cu));
-    c.xmm[3].f[0] = c.xmm[3].f[0] * F(c.eax + 0x8u);
-    c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[0].f[0];
-    LoadSS(c, 0, R32(c.eax + 0x4u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.eax + 0x20u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[3].f[0];
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.eax + 0xCu);
-    LoadSS(c, 3, R32(c.eax + 0x8u));
-    c.xmm[3].f[0] = c.xmm[3].f[0] * F(c.eax + 0x10u);
-    c.xmm[2] = c.xmm[1];
-    c.xmm[2].f[0] = c.xmm[2].f[0] * F(c.eax);
-    c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[0].f[0];
-    LoadSS(c, 0, R32(c.eax + 0x4u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.eax + 0x14u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[3].f[0];
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.eax + 0x18u);
-    c.xmm[2].f[0] = c.xmm[2].f[0] + c.xmm[0].f[0];
-    LoadSS(c, 0, R32(0x83EB20u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] / c.xmm[2].f[0];
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];
-    W32(c.ecx, c.xmm[1].u[0]);
-    LoadSS(c, 2, R32(c.eax + 0x4u));
-    c.xmm[2].f[0] = c.xmm[2].f[0] * F(c.eax + 0x20u);
-    LoadSS(c, 1, R32(c.eax + 0x1Cu));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0x8u);
-    c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[1].f[0];
-    c.xmm[1] = X86Xmm{};
-    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[0].f[0];
-    c.xmm[3] = c.xmm[1];
-    c.xmm[3].f[0] = c.xmm[3].f[0] - c.xmm[2].f[0];
-    W32(c.ecx + 0x4u, c.xmm[3].u[0]);
-    LoadSS(c, 2, R32(c.eax + 0x4u));
-    c.xmm[2].f[0] = c.xmm[2].f[0] * F(c.eax + 0x14u);
-    LoadSS(c, 3, R32(c.eax + 0x8u));
-    c.xmm[3].f[0] = c.xmm[3].f[0] * F(c.eax + 0x10u);
-    c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[3].f[0];
-    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[0].f[0];
-    W32(c.ecx + 0x8u, c.xmm[2].u[0]);
-    LoadSS(c, 2, R32(c.eax + 0xCu));
-    c.xmm[2].f[0] = c.xmm[2].f[0] * F(c.eax + 0x20u);
-    LoadSS(c, 3, R32(c.eax + 0x18u));
-    c.xmm[3].f[0] = c.xmm[3].f[0] * F(c.eax + 0x14u);
-    c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[3].f[0];
-    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[0].f[0];
-    c.xmm[3] = c.xmm[1];
-    c.xmm[3].f[0] = c.xmm[3].f[0] - c.xmm[2].f[0];
-    W32(c.ecx + 0xCu, c.xmm[3].u[0]);
-    LoadSS(c, 2, R32(c.eax));
-    c.xmm[2].f[0] = c.xmm[2].f[0] * F(c.eax + 0x20u);
-    LoadSS(c, 3, R32(c.eax + 0x8u));
-    c.xmm[3].f[0] = c.xmm[3].f[0] * F(c.eax + 0x18u);
-    c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[3].f[0];
-    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[0].f[0];
-    W32(c.ecx + 0x10u, c.xmm[2].u[0]);
-    LoadSS(c, 2, R32(c.eax));
-    c.xmm[2].f[0] = c.xmm[2].f[0] * F(c.eax + 0x14u);
-    LoadSS(c, 3, R32(c.eax + 0x8u));
-    c.xmm[3].f[0] = c.xmm[3].f[0] * F(c.eax + 0xCu);
-    c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[3].f[0];
-    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[0].f[0];
-    c.xmm[3] = c.xmm[1];
-    c.xmm[3].f[0] = c.xmm[3].f[0] - c.xmm[2].f[0];
-    W32(c.ecx + 0x14u, c.xmm[3].u[0]);
-    LoadSS(c, 2, R32(c.eax + 0x1Cu));
-    c.xmm[2].f[0] = c.xmm[2].f[0] * F(c.eax + 0xCu);
-    LoadSS(c, 3, R32(c.eax + 0x18u));
-    c.xmm[3].f[0] = c.xmm[3].f[0] * F(c.eax + 0x10u);
-    c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[3].f[0];
-    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[0].f[0];
-    W32(c.ecx + 0x18u, c.xmm[2].u[0]);
-    LoadSS(c, 2, R32(c.eax + 0x1Cu));
-    c.xmm[2].f[0] = c.xmm[2].f[0] * F(c.eax);
-    LoadSS(c, 3, R32(c.eax + 0x4u));
-    c.xmm[3].f[0] = c.xmm[3].f[0] * F(c.eax + 0x18u);
-    c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[3].f[0];
-    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[0].f[0];
-    c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[2].f[0];
-    W32(c.ecx + 0x1Cu, c.xmm[1].u[0]);
-    LoadSS(c, 1, R32(c.eax + 0x10u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax);
-    LoadSS(c, 2, R32(c.eax + 0x4u));
-    c.xmm[2].f[0] = c.xmm[2].f[0] * F(c.eax + 0xCu);
-    c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[2].f[0];
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];
-    W32(c.ecx + 0x20u, c.xmm[1].u[0]);
-    return Ret(c);
-}
-
-// AngleVectors (002A29A0): Q3's AngleVectors: the forward (ebx), right and up vectors of the angles (degrees)
-// through FastSinCos, each out pointer optional (in: EBX, EDI, ESI)
-void AngleVectors(X86Context& c) {
-    c.esp = c.esp - 0x14u;
-    Push(c, c.ebp);
-    c.ebp = R32(c.esp + 0x1Cu);
-    x87_push(c, double(F(c.ebp + 0x4u)));
-    c.ecx = c.esp + 0xCu;
-    { uint32_t ea = (uint32_t)(0x83EDD8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }
-    FstpF(c, c.esp + 0x1Cu);
-    c.eax = R32(c.esp + 0x1Cu);
-    Push(c, c.eax);
-    c.eax = c.esp + 0xCu;
-    CallAt(c, 0x000110F0, 0x002A29C7);
-    x87_push(c, double(F(c.ebp)));
-    { uint32_t ea = (uint32_t)(0x83EDD8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }
-    c.eax = c.esp + 0x8u;
-    FstpF(c, c.esp + 0x20u);
-    c.ecx = R32(c.esp + 0x20u);
-    Push(c, c.ecx);
-    c.ecx = c.esp + 0x18u;
-    CallAt(c, 0x000110F0, 0x002A29E6);
-    LoadSS(c, 0, R32(c.esp + 0x18u));
-    c.xmm[1] = c.xmm[0];
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x10u);
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.esp + 0x14u);
-    W32(c.ebx, c.xmm[1].u[0]);
-    W32(c.ebx + 0x4u, c.xmm[0].u[0]);
-    c.xmm[0] = X86Xmm{};
-    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esp + 0xCu);
-    W32(c.ebx + 0x8u, c.xmm[0].u[0]);
-    x87_push(c, double(F(c.ebp + 0x8u)));
-    { uint32_t ea = (uint32_t)(0x83EDD8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }
-    c.ecx = c.esp + 0x1Cu;
-    c.eax = c.esp + 0x24u;
-    FstpF(c, c.esp + 0x24u);
-    c.edx = R32(c.esp + 0x24u);
-    Push(c, c.edx);
-    CallAt(c, 0x000110F0, 0x002A2A31);
-    LoadSS(c, 1, R32(c.esp + 0x28u));
-    LoadSS(c, 6, R32(c.esp + 0x10u));
-    LoadSS(c, 2, R32(c.esp + 0x20u));
-    LoadSS(c, 4, R32(c.esp + 0x14u));
-    LoadSS(c, 3, R32(c.esp + 0x18u));
-    c.xmm[0] = c.xmm[1];
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[6].f[0];
-    c.xmm[7] = c.xmm[0];
-    c.xmm[7].f[0] = c.xmm[7].f[0] * c.xmm[3].f[0];
-    c.xmm[5] = c.xmm[2];
-    c.xmm[5].f[0] = c.xmm[5].f[0] * c.xmm[4].f[0];
-    c.xmm[5].f[0] = c.xmm[5].f[0] - c.xmm[7].f[0];
-    LoadSS(c, 7, R32(0x83EB34u));
-    W32(c.edi, c.xmm[5].u[0]);
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[4].f[0];
-    c.xmm[5] = c.xmm[2];
-    c.xmm[5].f[0] = c.xmm[5].f[0] * c.xmm[3].f[0];
-    c.xmm[5].f[0] = c.xmm[5].f[0] * c.xmm[7].f[0];
-    c.xmm[5].f[0] = c.xmm[5].f[0] - c.xmm[0].f[0];
-    W32(c.edi + 0x4u, c.xmm[5].u[0]);
-    LoadSS(c, 5, R32(c.esp + 0x1Cu));
-    c.xmm[0] = c.xmm[1];
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[5].f[0];
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[7].f[0];
-    W32(c.edi + 0x8u, c.xmm[0].u[0]);
-    c.xmm[0] = c.xmm[2];
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[6].f[0];
-    c.xmm[6] = c.xmm[0];
-    c.xmm[7] = c.xmm[1];
-    c.xmm[6].f[0] = c.xmm[6].f[0] * c.xmm[3].f[0];
-    c.xmm[7].f[0] = c.xmm[7].f[0] * c.xmm[4].f[0];
-    c.xmm[6].f[0] = c.xmm[6].f[0] + c.xmm[7].f[0];
-    W32(c.esi, c.xmm[6].u[0]);
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[4].f[0];
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[3].f[0];
-    c.esp = c.esp + 0xCu;
-    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[1].f[0];
-    W32(c.esi + 0x4u, c.xmm[0].u[0]);
-    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[5].f[0];
-    W32(c.esi + 0x8u, c.xmm[2].u[0]);
-    c.ebp = Pop(c);
-    c.esp = c.esp + 0x14u;
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(00294E80) { decomp::Matrix33_Inverse(ctx); }
-DECOMP_FUNC(002A29A0) { decomp::AngleVectors(ctx); }
-
 // ---- from eng_small6.cpp ----
 // Small engine helpers (messages, parsing, keys, client, script, animation and text) in 0x2A0000-0x2F3FFF,
 // decompiled from drafts of tools/decomp/draft.py.
@@ -1326,43 +692,6 @@ using namespace decomp::regs;
 
 // st(i) of the x87 stack
 inline double& ST_eng_small6(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
-// fstp dword [a]: st0 stored as a float and popped
-inline void FstpF_eng_small6(X86Context& c, uint32_t a) {
-    kernel::G<float>(a) = float(ST_eng_small6(c, 0));
-    x87_pop(c);
-}
-
-// AngleVectors2D (002A2940): the sine and cosine of the angle argument (scaled by 0x83EDD8, FastSinCos) stored as
-// forward (esi) and right (edi) vectors in the plane when each is set (in: ESI, EDI)
-void AngleVectors2D(X86Context& c) {
-    Push(c, c.ecx);
-    x87_push(c, double(F(c.esp + 0x8u)));
-    c.ecx = c.esp + 0x8u;
-    { uint32_t ea = (uint32_t)(0x83EDD8u); double s = (double)kernel::G<float>(ea); double d = ST_eng_small6(c, 0); ST_eng_small6(c, 0) = x87_prec(c, (d * s)); }
-    FstpF_eng_small6(c, c.esp + 0x8u);
-    c.eax = R32(c.esp + 0x8u);
-    Push(c, c.eax);
-    c.eax = c.esp + 0x4u;
-    CallAt(c, 0x000110F0, 0x002A2961);
-    LoadSS(c, 1, R32(c.esp + 0xCu));
-    LoadSS(c, 2, R32(c.esp + 0x4u));
-    c.xmm[0] = X86Xmm{};
-    c.esp = c.esp + 0x4u;
-    if (c.esi != 0) {
-        W32(c.esi, c.xmm[1].u[0]);
-        W32(c.esi + 0x4u, c.xmm[2].u[0]);
-        W32(c.esi + 0x8u, c.xmm[0].u[0]);
-    }
-    if (c.edi != 0) {
-        W32(c.edi, c.xmm[2].u[0]);
-        c.xmm[2] = c.xmm[0];
-        c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[1].f[0];
-        W32(c.edi + 0x4u, c.xmm[2].u[0]);
-        W32(c.edi + 0x8u, c.xmm[0].u[0]);
-    }
-    c.ecx = Pop(c);
-    return Ret(c);
-}
 
 // Vec3_NormalizeX87 (002AE1E0): the vector at eax divided by its length (x87 sqrt, 1.0 over it in SSE) (in: EAX)
 void Vec3_NormalizeX87(X86Context& c) {
@@ -1384,7 +713,6 @@ void Vec3_NormalizeX87(X86Context& c) {
     { ST_eng_small6(c, 3) = ST_eng_small6(c, 0); x87_pop(c); }
     { ST_eng_small6(c, 0) = ST_eng_small6(c, 0); x87_pop(c); }
     { ST_eng_small6(c, 0) = ST_eng_small6(c, 0); x87_pop(c); }
-    FstpF_eng_small6(c, c.esp);
     c.xmm[0].f[0] = c.xmm[0].f[0] / F(c.esp);
     c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];
     W32(c.eax, c.xmm[1].u[0]);
@@ -1412,7 +740,6 @@ void Vec2_NormalizeX87(X86Context& c) {
     { ST_eng_small6(c, 0) = x87_prec(c, std::sqrt(ST_eng_small6(c, 0))); }
     { ST_eng_small6(c, 2) = ST_eng_small6(c, 0); x87_pop(c); }
     { ST_eng_small6(c, 0) = ST_eng_small6(c, 0); x87_pop(c); }
-    FstpF_eng_small6(c, c.esp);
     c.xmm[0].f[0] = c.xmm[0].f[0] / F(c.esp);
     c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];
     c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.eax + 0x4u);
@@ -1570,7 +897,6 @@ void Vec3_PlaneFromPoints(X86Context& c) {
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002A2940) { decomp::AngleVectors2D(ctx); }
 DECOMP_FUNC(002AE1E0) { decomp::Vec3_NormalizeX87(ctx); }
 DECOMP_FUNC(002AE240) { decomp::Vec2_NormalizeX87(ctx); }
 DECOMP_FUNC(002AE320) { decomp::Vec4_LengthX87(ctx); }

@@ -33,54 +33,6 @@ uint32_t NAL_AsGenericClip(uint32_t clip) {
     return 0;
 }
 
-// AnimWeightRef_GetA/B: the weight slot a reference points at in the weights: for an empty reference the shared
-// default (0x0098ad20 or 0x0098ad1c), else weights +8 indexed by the tree's base (+0x24) plus the reference's +8
-uint32_t AnimWeightRef_Get(uint32_t ref, uint32_t weights, uint32_t fallback) {
-    if (at<uint32_t>(ref, 0) == 0) return fallback;
-    const uint32_t index = at<uint32_t>(at<uint32_t>(ref, 4), 0x24) + at<uint32_t>(ref, 8);
-    return at<uint32_t>(weights, 8) + index * 4;
-}
-
-// NAL_Clip_FindPosOriChannel / NAL_Clip_FindFloat3Channel: the channel of the clip (esi) whose names match (the
-// bone name, 8 dwords, against the channel's +0; the parent name against the clip's name table +0x74 by the
-// channel's +0x20) and whose group's object is of the type (0x00909824 or 0x00909820). out gets {clip, group, index
-// in the group, ...}; the last three words start as what lies on the stack below the call, as in the game, and the
-// game returns the last of them when found; else eax ends at the group count
-uint32_t NAL_Clip_FindChannel(uint32_t clip, uint32_t out, uint32_t parent, uint32_t bone, uint32_t type) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t e = ctx.esp;
-    const uint32_t stale0 = title_global<uint32_t>(e - 0xC), stale1 = title_global<uint32_t>(e - 8),
-                   stale2 = title_global<uint32_t>(e - 4);
-    at<uint32_t>(out, 0) = 0;
-    at<uint32_t>(out, 4) = stale0;
-    at<uint32_t>(out, 8) = stale1;
-    at<uint32_t>(out, 0xC) = stale2;
-    const int32_t groups = at<int32_t>(clip, 0x84);
-    if (groups <= 0) return 0;
-    uint32_t channel = 0;
-    int32_t i = 0;
-    for (; i < groups; i++) {
-        const uint32_t group = at<uint32_t>(clip, 0x88) + uint32_t(i) * 0x30;
-        for (int32_t k = 0; k < at<int32_t>(group, 0x28); k++, channel++) {
-            const uint32_t ch = at<uint32_t>(clip, 0x80) + channel * 0x28;
-            bool same = true;
-            for (uint32_t w = 0; w < 8 && same; w++) same = at<uint32_t>(bone, w * 4) == at<uint32_t>(ch, w * 4);
-            if (!same) continue;
-            const uint32_t name = at<uint32_t>(clip, 0x74) + at<uint32_t>(ch, 0x20) * 0x30;
-            for (uint32_t w = 0; w < 8 && same; w++) same = at<uint32_t>(parent, w * 4) == at<uint32_t>(name, w * 4);
-            if (!same) continue;
-            const uint32_t object = at<uint32_t>(group, 0x20);
-            if (CallRegs(at<uint32_t>(at<uint32_t>(object, 0), 0), {{&X86Context::ecx, object}, {&X86Context::esi, clip}}, {}) != type)
-                continue;
-            at<uint32_t>(out, 0) = clip;
-            at<uint32_t>(out, 4) = at<uint32_t>(clip, 0x88) + uint32_t(i) * 0x30;
-            at<uint32_t>(out, 8) = uint32_t(k);
-            at<uint32_t>(out, 0xC) = stale2;
-            return stale2;
-        }
-    }
-    return uint32_t(i);
-}
 namespace {
 }  // namespace
 
@@ -281,30 +233,6 @@ DECOMP_FUNC(000229D0) {
     if (clip != 0) ctx.ecx = decomp::at<uint32_t>(clip, 0);
     ctx.eax = decomp::NAL_AsGenericClip(clip);
     decomp::ReturnCdecl(ctx);
-}
-
-// the reference in eax, the weights popped by the callee
-DECOMP_FUNC(00023150) {
-    ctx.eax = decomp::AnimWeightRef_Get(ctx.eax, decomp::Arg(ctx, 0), 0x0098AD20);
-    ctx.esp += 8;
-}
-
-// the reference in eax, the weights popped by the callee
-DECOMP_FUNC(00023180) {
-    ctx.eax = decomp::AnimWeightRef_Get(ctx.eax, decomp::Arg(ctx, 0), 0x0098AD1C);
-    ctx.esp += 8;
-}
-
-// the clip in esi; out, the parent and bone names popped by the callee
-DECOMP_FUNC(00022EB0) {
-    ctx.eax = decomp::NAL_Clip_FindChannel(ctx.esi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), 0x00909824);
-    ctx.esp += 16;
-}
-
-// the clip in esi; out, the parent and bone names popped by the callee
-DECOMP_FUNC(00023000) {
-    ctx.eax = decomp::NAL_Clip_FindChannel(ctx.esi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), 0x00909820);
-    ctx.esp += 16;
 }
 
 // the event on the stack (ret 4)

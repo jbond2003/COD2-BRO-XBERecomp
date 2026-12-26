@@ -31,7 +31,6 @@ void Zero8(uint32_t self, std::initializer_list<uint32_t> offsets) {
 }  // namespace
 uint32_t UIMenu_Init(uint32_t self, int32_t count, uint32_t owner, uint32_t width, uint32_t height, uint16_t word,
                      uint32_t flags);
-uint32_t UIGridMenu_Init(uint32_t self, int32_t count, uint32_t owner, uint32_t flags);
 namespace {
 
 // the usual front-end menu: count items, 320 by 240, word 8, no flags
@@ -55,7 +54,6 @@ uint32_t SpecialMaterialsMenu_Construct(uint32_t self, uint32_t owner) {
 // ChapterMenu_Construct (a grid of 14, vtable 0x008299f0; flag 0x80; three floats from 0x0083066c, 0x0083ec64,
 // 0x00830f60)
 uint32_t ChapterMenu_Construct(uint32_t self, uint32_t owner) {
-    UIGridMenu_Init(self, 0x0E, owner, 0);
     at<uint8_t>(self, 0x2A) |= 0x80;
     at<float>(self, 0x19C) = g(0x0083066C);
     at<float>(self, 0x1A0) = g(0x0083EC64);
@@ -495,25 +493,8 @@ struct Depth_fe_options {
     ~Depth_fe_options() { t_ctx->esp = saved; }
 };
 
-// SinglePlayerMenu_Update: the loading pump run; unless the front end is shut (0x95f91e) the menu updated and its
-// +0x44 flag cleared
-uint32_t SinglePlayerMenu_Update(uint32_t menu, uint32_t time) {
-    Depth_fe_options d(4);  // push esi
-    uint32_t eax = CallRegs(kLoadingPump, {{kEcx, menu}, {kEsi, menu}}, {});
-    eax = WithAl(eax, title_global<uint8_t>(0x0095F91E));
-    if (eax & 0xFF) return eax;
-    eax = CallRegs(kMenuUpdate, {{kEcx, menu}, {kEsi, menu}}, {time});
-    at<uint8_t>(menu, 0x44) = 0;
-    return eax;
-}
 }  // namespace
 }  // namespace
-
-// the menu in ecx, the time (ret 4)
-DECOMP_FUNC(00336460) {
-    ctx.eax = decomp::SinglePlayerMenu_Update(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 8;
-}
 
 // ---- from fe_screens.cpp ----
 // The front end's screens shown again (their selection restored): the generic UIMenu one, the mission loading

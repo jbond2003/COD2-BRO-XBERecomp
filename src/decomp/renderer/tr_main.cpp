@@ -126,11 +126,6 @@ void RE_RegisterModel(X86Context& c) {
 }
 }  // namespace
 }  // namespace
-// RE_EndFrame: nglEndFrame (0x64ec0), then on into 0x234cf0
-DECOMP_FUNC(00235FE0) {
-    decomp::CallAt(ctx, 0x00064EC0, 0x00235FE5);
-    decomp::Jump(ctx, 0x00234CF0);
-}
 // ResourceManager_ClearSlot (ecx manager, slot; ret 4): the slot's entry (+4) cleared
 DECOMP_FUNC(002368B0) {
     ctx.eax = decomp::R32(ctx.esp + 4);
@@ -363,187 +358,6 @@ void R_IsNotLoadingFrame(X86Context& c) {
     return Ret(c);
 loc_002349C5:
     SetLow8(c.eax, 0x1u);
-    return Ret(c);
-}
-
-// R_FreeLoadingTexture (00234D70): the texture at 0x95F6C8 freed (nglFreeTexture) and the slot cleared
-void R_FreeLoadingTexture(X86Context& c) {
-    c.eax = R32(0x95F6C8u);
-    if (c.eax != 0) {
-        Push(c, c.eax);
-        CallAt(c, 0x0006ECE0, 0x00234D7F);
-        c.esp = c.esp + 0x4u;
-        W32(0x95F6C8u, 0x0u);
-    }
-    return Ret(c);
-}
-
-// R_TransformPoint (00235730): the point at eax through the 3x4 matrix at 0x95E568, into ecx (in: EAX, ECX)
-void R_TransformPoint(X86Context& c) {
-    LoadSS(c, 0, R32(c.eax));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x95E574u);
-    LoadSS(c, 1, R32(0x95E58Cu));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0x8u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    LoadSS(c, 1, R32(0x95E580u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0x4u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x95E568u);
-    W32(c.ecx, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.eax));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x95E578u);
-    LoadSS(c, 1, R32(0x95E590u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0x8u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    LoadSS(c, 1, R32(0x95E584u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0x4u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x95E56Cu);
-    W32(c.ecx + 0x4u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.eax));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x95E57Cu);
-    LoadSS(c, 1, R32(0x95E594u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0x8u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    LoadSS(c, 1, R32(0x95E588u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0x4u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x95E570u);
-    W32(c.ecx + 0x8u, c.xmm[0].u[0]);
-    return Ret(c);
-}
-
-// R_RotateVector (002357F0): the vector at eax through the 3x3 part of the matrix at 0x95E568, into ecx (in: EAX,
-// ECX)
-void R_RotateVector(X86Context& c) {
-    LoadSS(c, 0, R32(c.eax));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x95E574u);
-    LoadSS(c, 1, R32(0x95E58Cu));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0x8u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    LoadSS(c, 1, R32(0x95E580u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0x4u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    W32(c.ecx, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.eax));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x95E578u);
-    LoadSS(c, 1, R32(0x95E590u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0x8u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    LoadSS(c, 1, R32(0x95E584u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0x4u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    W32(c.ecx + 0x4u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.eax));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x95E57Cu);
-    LoadSS(c, 1, R32(0x95E594u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0x8u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    LoadSS(c, 1, R32(0x95E588u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0x4u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    W32(c.ecx + 0x8u, c.xmm[0].u[0]);
-    return Ret(c);
-}
-
-// R_IsCurrentFrame (00235A70): 1 when the object's frame stamp (+0xFC) is the current frame (0x985414), else 0 (in:
-// ECX)
-void R_IsCurrentFrame(X86Context& c) {
-    c.edx = R32(c.ecx + 0xFCu);
-    c.ecx = R32(0x985414u);
-    c.eax = 0u;
-    SetLow8(c.eax, (c.edx == c.ecx) ? 1u : 0u);
-    return Ret(c);
-}
-
-// R_StampCurrentFrame (00235A90): the object's frame stamp (+0xFC) set to the current frame (0x985414) (in: ECX)
-void R_StampCurrentFrame(X86Context& c) {
-    c.eax = R32(0x985414u);
-    W32(c.ecx + 0xFCu, c.eax);
-    return Ret(c);
-}
-
-// R_GetLightRecord (00236270): the 64-byte record eax in the list at +0x20 (past its 0x30-byte header) (in: ECX,
-// EAX)
-void R_GetLightRecord(X86Context& c) {
-    c.edx = R32(c.ecx + 0x20u);
-    c.eax = c.eax << 6u;
-    c.eax = c.eax + c.edx * 1 + 0x30u;
-    return Ret(c);
-}
-
-// R_InverseTransformPoint (00236280): the point at edx less the matrix origin (eax+0x30) through the transposed 3x3
-// matrix at eax, into ecx (in: EDX, EAX, ECX)
-void R_InverseTransformPoint(X86Context& c) {
-    LoadSS(c, 1, R32(c.edx + 0x4u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] - F(c.eax + 0x34u);
-    LoadSS(c, 2, R32(c.edx + 0x8u));
-    c.xmm[2].f[0] = c.xmm[2].f[0] - F(c.eax + 0x38u);
-    LoadSS(c, 3, R32(c.eax + 0x8u));
-    LoadSS(c, 4, R32(c.eax + 0x4u));
-    LoadSS(c, 0, R32(c.edx));
-    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.eax + 0x30u);
-    c.xmm[3].f[0] = c.xmm[3].f[0] * c.xmm[2].f[0];
-    c.xmm[4].f[0] = c.xmm[4].f[0] * c.xmm[1].f[0];
-    c.xmm[3].f[0] = c.xmm[3].f[0] + c.xmm[4].f[0];
-    LoadSS(c, 4, R32(c.eax));
-    c.xmm[4].f[0] = c.xmm[4].f[0] * c.xmm[0].f[0];
-    c.xmm[3].f[0] = c.xmm[3].f[0] + c.xmm[4].f[0];
-    W32(c.ecx, c.xmm[3].u[0]);
-    LoadSS(c, 3, R32(c.eax + 0x18u));
-    LoadSS(c, 4, R32(c.eax + 0x14u));
-    c.xmm[3].f[0] = c.xmm[3].f[0] * c.xmm[2].f[0];
-    c.xmm[4].f[0] = c.xmm[4].f[0] * c.xmm[1].f[0];
-    c.xmm[3].f[0] = c.xmm[3].f[0] + c.xmm[4].f[0];
-    LoadSS(c, 4, R32(c.eax + 0x10u));
-    c.xmm[4].f[0] = c.xmm[4].f[0] * c.xmm[0].f[0];
-    c.xmm[3].f[0] = c.xmm[3].f[0] + c.xmm[4].f[0];
-    W32(c.ecx + 0x4u, c.xmm[3].u[0]);
-    LoadSS(c, 3, R32(c.eax + 0x28u));
-    c.xmm[3].f[0] = c.xmm[3].f[0] * c.xmm[2].f[0];
-    LoadSS(c, 2, R32(c.eax + 0x24u));
-    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[1].f[0];
-    LoadSS(c, 1, R32(c.eax + 0x20u));
-    c.xmm[3].f[0] = c.xmm[3].f[0] + c.xmm[2].f[0];
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];
-    c.xmm[3].f[0] = c.xmm[3].f[0] + c.xmm[1].f[0];
-    W32(c.ecx + 0x8u, c.xmm[3].u[0]);
-    return Ret(c);
-}
-
-// R_TransformPointByMatrix (00236320): the point at ecx through the 4x3 matrix at eax (rows +0, +0x10, +0x20, origin
-// +0x30), into edx (in: EAX, ECX, EDX)
-void R_TransformPointByMatrix(X86Context& c) {
-    LoadSS(c, 0, R32(c.eax + 0x20u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.ecx + 0x8u);
-    LoadSS(c, 1, R32(c.eax + 0x10u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ecx + 0x4u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    LoadSS(c, 1, R32(c.ecx));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.eax + 0x30u);
-    W32(c.edx, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.eax + 0x4u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.ecx);
-    LoadSS(c, 1, R32(c.eax + 0x24u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ecx + 0x8u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    LoadSS(c, 1, R32(c.eax + 0x14u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ecx + 0x4u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.eax + 0x34u);
-    W32(c.edx + 0x4u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.eax + 0x8u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.ecx);
-    LoadSS(c, 1, R32(c.eax + 0x28u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ecx + 0x8u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    LoadSS(c, 1, R32(c.eax + 0x18u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ecx + 0x4u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.eax + 0x38u);
-    W32(c.edx + 0x8u, c.xmm[0].u[0]);
     return Ret(c);
 }
 
@@ -845,34 +659,10 @@ void R_ClearPendingFlag(X86Context& c) {
     return Ret(c);
 }
 
-// R_AddSceneSurfaces (00247320): the projection set up, the world's surfaces added when the world (0x95E608) has
-// nodes (+0x100), then on into R_AddEntitySurfaces when there are entities (0x8DB148)
-void R_AddSceneSurfaces(X86Context& c) {
-    CallAt(c, 0x00236FB0, 0x00247325);
-    c.eax = R32(0x95E608u);
-    if (c.eax == 0) goto loc_0024733D;
-    c.ecx = R32(c.eax + 0x100u);
-    if (c.ecx == 0) goto loc_0024733D;
-    CallAt(c, 0x00246FA0, 0x0024733D);
-loc_0024733D:
-    c.eax = R32(0x8DB148u);
-    if (c.eax != 0) {
-        return Jump(c, 0x00246D60);
-    }
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(00234980) { decomp::R_CreateDefaultLightSet(ctx); }
 DECOMP_FUNC(002349B0) { decomp::R_IsNotLoadingFrame(ctx); }
-DECOMP_FUNC(00234D70) { decomp::R_FreeLoadingTexture(ctx); }
-DECOMP_FUNC(00235730) { decomp::R_TransformPoint(ctx); }
-DECOMP_FUNC(002357F0) { decomp::R_RotateVector(ctx); }
-DECOMP_FUNC(00235A70) { decomp::R_IsCurrentFrame(ctx); }
-DECOMP_FUNC(00235A90) { decomp::R_StampCurrentFrame(ctx); }
-DECOMP_FUNC(00236270) { decomp::R_GetLightRecord(ctx); }
-DECOMP_FUNC(00236280) { decomp::R_InverseTransformPoint(ctx); }
-DECOMP_FUNC(00236320) { decomp::R_TransformPointByMatrix(ctx); }
 DECOMP_FUNC(00236460) { decomp::R_GetSlot38(ctx); }
 DECOMP_FUNC(00236480) { decomp::R_HasList20(ctx); }
 DECOMP_FUNC(00236490) { decomp::R_HasList20B(ctx); }
@@ -894,8 +684,6 @@ DECOMP_FUNC(00237420) { decomp::R_ScreenshotNameJpg(ctx); }
 DECOMP_FUNC(00237460) { decomp::R_ScreenshotNameTga(ctx); }
 DECOMP_FUNC(00237B80) { decomp::R_FadeAndSetIndexes(ctx); }
 DECOMP_FUNC(0023B790) { decomp::R_ClearPendingFlag(ctx); }
-DECOMP_FUNC(00247320) { decomp::R_AddSceneSurfaces(ctx); }
-
 // ---- from qcommon_math.cpp ----
 // The common engine's maths helpers: two bounding spheres merged, a 3x4 rotation matrix from an axis and the sine
 // and cosine of its angle, from a rotation vector and between two vectors, a quaternion from a rotation vector, a
@@ -911,79 +699,11 @@ namespace {
 
 constexpr uint32_t kOne = 0x0083EB20;      // 1.0f
 
-// one cofactor of a 4x4 inverse: (p1 + p2 + p3) - (q1 + q2 + q3), each sum left to right
-float Cofactor(float p1, float p2, float p3, float q1, float q2, float q3) {
-    float p = p1 + p2;
-    p = p + p3;
-    float q = q1 + q2;
-    q = q + q3;
-    return p - q;
-}
 }  // namespace
 
-// MatrixInverse4x4: the inverse of a general 4x4 matrix (rows of four floats) by cofactors (Intel's SSE sample):
-// products of pairs from the last two columns of the lower rows give the first two output rows, products from the
-// first two columns of the upper rows the last two; each is the transposed cofactor. The determinant is the first input
-// column against the first output row, and every output word is scaled by 1.0 (0x0083eb20) over it. All of in is read
-// before out is written, so out may be in. eax out + 0x48, ecx 0, xmm0 the last output word, xmm1 the scale
-void MatrixInverse4x4(X86Context& c, uint32_t in, uint32_t out) {
-    float m[16];
-    for (uint32_t i = 0; i < 16; i++) m[i] = at<float>(in, i * 4);
-    // pairs from rows 1 to 3, columns 2 and 3
-    const float p0 = m[15] * m[10], p1 = m[11] * m[14], p2 = m[6] * m[15], p3 = m[7] * m[14];
-    const float p4 = m[6] * m[11], p5 = m[7] * m[10], p6 = m[2] * m[15], p7 = m[3] * m[14];
-    const float p8 = m[2] * m[11], p9 = m[3] * m[10], p10 = m[2] * m[7], p11 = m[3] * m[6];
-    float r[16];
-    r[0] = Cofactor(m[13] * p4, m[9] * p3, m[5] * p0, m[13] * p5, m[9] * p2, m[5] * p1);
-    r[1] = Cofactor(m[13] * p9, m[9] * p6, m[1] * p1, m[13] * p8, m[9] * p7, m[1] * p0);
-    r[2] = Cofactor(m[13] * p10, m[5] * p7, m[1] * p2, m[13] * p11, m[5] * p6, m[1] * p3);
-    r[3] = Cofactor(m[9] * p11, m[5] * p8, m[1] * p5, m[9] * p10, m[5] * p9, m[1] * p4);
-    r[4] = Cofactor(m[12] * p5, m[8] * p2, m[4] * p1, m[12] * p4, m[8] * p3, m[4] * p0);
-    r[5] = Cofactor(m[12] * p8, m[0] * p0, m[8] * p7, m[12] * p9, m[0] * p1, m[8] * p6);
-    r[6] = Cofactor(m[12] * p11, m[0] * p3, m[4] * p6, m[12] * p10, m[0] * p2, m[4] * p7);
-    r[7] = Cofactor(m[0] * p4, m[8] * p10, m[4] * p9, m[0] * p5, m[8] * p11, m[4] * p8);
-    // pairs from rows 0 to 3, columns 0 and 1
-    const float q0 = m[8] * m[13], q1 = m[12] * m[9], q2 = m[4] * m[13], q3 = m[12] * m[5];
-    const float q4 = m[4] * m[9], q5 = m[8] * m[5], q6 = m[0] * m[13], q7 = m[12] * m[1];
-    const float q8 = m[0] * m[9], q9 = m[8] * m[1], q10 = m[0] * m[5], q11 = m[4] * m[1];
-    r[8] = Cofactor(q3 * m[11], m[7] * q0, q4 * m[15], m[7] * q1, q2 * m[11], q5 * m[15]);
-    r[9] = Cofactor(m[3] * q1, q6 * m[11], q9 * m[15], q7 * m[11], m[3] * q0, q8 * m[15]);
-    r[10] = Cofactor(q7 * m[7], m[3] * q2, q10 * m[15], m[3] * q3, q6 * m[7], q11 * m[15]);
-    r[11] = Cofactor(m[3] * q5, q8 * m[7], q11 * m[11], m[3] * q4, q9 * m[7], q10 * m[11]);
-    r[12] = Cofactor(q5 * m[14], m[6] * q1, q2 * m[10], q4 * m[14], m[6] * q0, q3 * m[10]);
-    r[13] = Cofactor(q8 * m[14], m[2] * q0, q7 * m[10], q9 * m[14], m[2] * q1, q6 * m[10]);
-    r[14] = Cofactor(m[2] * q3, q6 * m[6], q11 * m[14], q7 * m[6], m[2] * q2, q10 * m[14]);
-    r[15] = Cofactor(m[2] * q4, q9 * m[6], q10 * m[10], m[2] * q5, q8 * m[6], q11 * m[10]);
-    for (uint32_t i = 0; i < 16; i++) at<float>(out, i * 4) = r[i];
-    // the determinant, from the output as written (out may be in)
-    const float d2 = at<float>(out, 8) * m[8];
-    const float d3 = at<float>(out, 12) * m[12];
-    const float d0 = m[0] * at<float>(out, 0);
-    const float d1 = at<float>(out, 4) * m[4];
-    float det = d2 + d3;
-    det = det + d0;
-    det = det + d1;
-    const float scale = g(kOne) / det;
-    float last = 0.0f;
-    for (uint32_t i = 0; i < 16; i++) {
-        float& v = at<float>(out, i * 4);
-        last = (i & 3) == 3 ? scale * v : v * scale;  // the fourth word of each row as scale times it
-        v = last;
-    }
-    c.eax = out + 0x48;
-    c.ecx = 0;
-    c.xmm[0].u[0] = Bits(last), c.xmm[0].u[1] = c.xmm[0].u[2] = c.xmm[0].u[3] = 0;
-    c.xmm[1].u[0] = Bits(scale), c.xmm[1].u[1] = c.xmm[1].u[2] = c.xmm[1].u[3] = 0;
-}
 }  // namespace
 
 using decomp::Arg;
-
-// MatrixInverse4x4: in in eax, out in ecx
-DECOMP_FUNC(00294610) {
-    decomp::MatrixInverse4x4(ctx, ctx.eax, ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from r_portal_clip.cpp ----
 // The planes that bound what can be seen through a portal (R_ClipPortalWinding): one plane through the view origin
@@ -1463,51 +1183,11 @@ void SetXmm_tr_main(X86Context& ctx, int reg, uint32_t l0, uint32_t l1 = 0, uint
 constexpr uint32_t kCrtSqrt = 0x0033ACF4;  // the C library's __CIsqrt: its argument and result on the x87 stack
 }  // namespace
 
-// the scene cleared for a new view: the counts of entities, lights and polygons put back to where this frame's
-// earlier scenes ended
-void RE_ClearScene() {
-    title_global<uint32_t>(0x0095E6BC) = title_global<uint32_t>(0x0095E628);
-    title_global<uint32_t>(0x0095E710) = title_global<uint32_t>(0x0095E60C);
-    title_global<uint32_t>(0x0095E6F4) = title_global<uint32_t>(0x0095E738);
-}
-
-// the frame's lists emptied (each head pointing at itself) and every scene count cleared
-void R_ClearFrameLists() {
-    const uint32_t be = title_global<uint32_t>(kBackEnd);
-    at<uint32_t>(be, 4) = be + 8;
-    at<uint32_t>(be, 0xC) = be + 4;
-    at<uint32_t>(be, 8) = 0;
-    at<uint32_t>(be, 0) = 0;
-    at<uint32_t>(be, 0x14) = be + 0x18;
-    at<uint32_t>(be, 0x1C) = be + 0x14;
-    title_global<uint32_t>(0x0095E708) = 0;
-    title_global<uint32_t>(0x0095E628) = 0;
-    title_global<uint32_t>(0x0095E6BC) = 0;
-    title_global<uint32_t>(0x0095E60C) = 0;
-    title_global<uint32_t>(0x0095E710) = 0;
-    at<uint32_t>(be, 0x10) = 0;
-    at<uint32_t>(be, 0x18) = 0;
-    title_global<uint32_t>(0x0095E738) = 0;
-    title_global<uint32_t>(0x0095E6F4) = 0;
-    title_global<uint32_t>(0x0095E6E8) = 0;
-}
-
-// the far cull distance: none (0) unless above 0
-void RE_SetFarCullDist(float dist) {
-    title_global<float>(kFarCull) = 0.0f >= dist ? 0.0f : dist;
-}
-
 // the far cull distance in use: the client's when it is beyond the view's own (+0x1c of the view at 0x0095e378)
 float RE_GetFarCullDist() {
     const float view = at<float>(title_global<uint32_t>(0x0095E378), 0x1C);
     const float far = title_global<float>(kFarCull);
     return far > view ? far : view;
-}
-
-// the world map: the world data block (0x00988bd8) made current, given the map's load handle
-void RE_LoadWorldMap() {
-    title_global<uint32_t>(0x0095E608) = 0x00988BD8;
-    title_global<uint32_t>(0x00988CD8) = title_global<uint32_t>(0x0095F6B8);
 }
 
 // the view model's entity put last on the frame's view model list, in no cell, while the renderer is up
@@ -1518,19 +1198,6 @@ uint32_t R_AddViewModelRefEntity(uint32_t ent, uint32_t& last) {
     const uint32_t be = title_global<uint32_t>(kBackEnd);
     last = LinkEntity(node, 0, be + 0x14, be + 0x10);
     return node;
-}
-
-// an entity's orientation: the model types 0, 1 and 2 (+0x80) get it worked out by R_RotateForEntity (0x237120:
-// eax the entity, esi the out, edi the view); any other has the view's own (0x7c bytes at +0x7c) copied. Returns
-// the eax R_RotateForEntity leaves, the entity after a copy
-uint32_t R_SetupEntityOrientation(uint32_t ent, uint32_t view, uint32_t out) {
-    const uint32_t type = at<uint32_t>(ent, 0x80);
-    if (type == 1 || type == 2 || type == 0) {
-        StackDepth push_esi_edi(8);
-        return CallRegs(0x00237120, {{&X86Context::eax, ent}, {&X86Context::esi, out}, {&X86Context::edi, view}}, {});
-    }
-    for (uint32_t i = 0; i < 0x7C; i += 4) at<uint32_t>(out, i) = at<uint32_t>(view, 0x7C + i);
-    return ent;
 }
 
 // a string's printed length: a color code (^ and a digit) is not counted, nor is the character after it (the game's
@@ -1614,33 +1281,6 @@ CullResult R_CullLocalPointAndRadius(uint32_t point, float radius, uint32_t loca
     return R_CullPointAndRadius(local, radius);
 }
 
-// an entity's level of detail distance: its distance from the view origin (0x0095e3a0) scaled by the LOD scale and
-// bias (0x0095e4d0, 0x0095e4cc), divided by the entity's own scale (+0x38) unless that is 0; x87 at the game's
-// precision, the distance through the C library's square root. `flags` the ah lahf leaves from the scale's compare,
-// `eax` the square root's
-float R_EntityLodDistance(uint32_t ent, uint8_t& flags, uint32_t& eax) {
-    X86Context& ctx = *t_ctx;
-    const float dx = float(X87(double(g(0x0095E3A0)) - double(at<float>(ent, 0x3C))));
-    const float dy = float(X87(double(g(0x0095E3A4)) - double(at<float>(ent, 0x40))));
-    const float dz = float(X87(double(g(0x0095E3A8)) - double(at<float>(ent, 0x44))));
-    double sum = X87(double(dz) * double(dz));
-    sum = X87(sum + X87(double(dy) * double(dy)));
-    sum = X87(sum + X87(double(dx) * double(dx)));
-    float dist;
-    {
-        StackDepth locals(0x10);
-        x87_push(ctx, sum);
-        eax = Call(kCrtSqrt, {});
-        dist = float(X87_ST(0));
-        x87_pop(ctx);
-    }
-    const float scale = at<float>(ent, 0x38), zero = g(0x0083EAFC);
-    flags = scale != scale || zero != zero ? 0x47 : scale < zero ? 0x03 : scale == zero ? 0x42 : 0x02;
-    float lod = float(X87(X87(double(g(0x0095E4D0)) * double(dist)) + double(g(0x0095E4CC))));
-    if (!(scale == zero)) lod = lod / scale;
-    return lod;
-}
-
 // a model's level of detail distance for a radius: the distance from the view origin to the model's center (+0x30,
 // the square root by the game's rsqrtss and one Newton step, constants 0x0082e660 and 0x0082e670; none at 0),
 // scaled by the LOD scale and bias and divided by the radius
@@ -1649,32 +1289,6 @@ struct LodRegs {
     float sq[4];              // the squared differences (lane 0 their sum)
     float length, xr, scaled;  // the Newton step's result, x*r and x
 };
-float R_LodDistanceForRadius(uint32_t model, float radius, LodRegs& r) {
-    for (uint32_t i = 0; i < 4; i++) {
-        const float d = at<float>(model, 0x30 + i * 4) - g(0x0095E3A0 + i * 4);
-        r.sq[i] = d * d;
-    }
-    float s = r.sq[0] + r.sq[1];
-    s = s + r.sq[2];
-    r.sq[0] = s;
-    const float zero = g(0x0082E680);
-    r.zero = s == zero || s != s || zero != zero;
-    if (r.zero) {
-        r.length = s;
-    } else {
-        const float inv = 1.0f / std::sqrt(s);
-        const float x = s * inv;
-        r.scaled = x;
-        r.xr = x * inv;
-        float y = g(0x0082E660) - r.xr;
-        y = y * x;
-        y = y * g(0x0082E670);
-        r.length = y;
-    }
-    float result = g(0x0095E4D0) * r.length;
-    result = result + g(0x0095E4CC);
-    return result / radius;
-}
 
 // the cell of the world holding a point (16-aligned, four floats): down the world's cell tree (+0xc of the world at
 // 0x0095f6b8; a node: +0 0xffff for a split, +2 its cell, negative for a split, +4 its plane, +8 and +0xc the
@@ -1708,67 +1322,6 @@ int32_t CM_CellForPoint(uint32_t point, CellWalk& w) {
     return at<int16_t>(node, 2);
 }
 
-// a 2D picture added to the current scene (when there is one, 0x0090259c) as a quad of the frame: (x, y) to
-// (x + w, y + h), texture coordinates (s0, t0) to (s1, t1), the color RE_SetColor kept (0x0095e6d0) and the shader as
-// its texture; the quad is built in the game's frame (0x64 bytes) by the NGL quad calls and copied by
-// nglListAddQuad. Returns the eax the game's code leaves: 0 with no scene, else nglListAddQuad's
-uint32_t RE_StretchPic(const uint32_t a[9]) {
-    X86Context& ctx = *t_ctx;
-    if (!title_global<uint32_t>(0x0090259C)) return 0;
-    const uint32_t quad = ctx.esp - 0x64;
-    StackDepth frame(0x64);
-    ctx.eax = quad;
-    Call(0x0005DDB0, {quad});  // nglInitQuad
-    const float x1 = std::bit_cast<float>(a[0]) + std::bit_cast<float>(a[2]);
-    const float y1 = std::bit_cast<float>(a[1]) + std::bit_cast<float>(a[3]);
-    ctx.eax = quad, ctx.ecx = a[1], ctx.edx = a[0];
-    SetXmm_tr_main(ctx, 0, Bits(x1));
-    Call(0x0005DED0, {quad, a[0], a[1], Bits(x1), Bits(y1)});  // nglSetQuadRect
-    StackDepth rect_args(0x14);
-    ctx.eax = a[5], ctx.ecx = a[4], ctx.edx = quad;
-    Call(0x0005DE60, {quad, a[4], a[5], a[6], a[7]});  // the texture coordinates
-    StackDepth uv_args(0x14);
-    ctx.eax = title_global<uint32_t>(0x0095E6D0), ctx.ecx = quad, ctx.edx = quad;
-    Call(0x0005DEB0, {quad, ctx.eax});  // nglSetQuadColor
-    StackDepth color_args(8);
-    at<uint32_t>(quad, 0x60) = a[8];
-    ctx.eax = quad, ctx.ecx = quad, ctx.edx = a[8];
-    return Call(0x0005E270, {quad});  // nglListAddQuad
-}
-
-// a picture at (x, y, w, h) with its shader: the rectangle put in screen space by the call at 0x0095e6b0 (on the
-// arguments in place), then drawn whole by RE_StretchPic (0x2360f0). Returns its eax
-uint32_t R_DrawPic(uint32_t args) {
-    X86Context& ctx = *t_ctx;
-    ctx.eax = args, ctx.ecx = args + 8, ctx.edx = args + 4;
-    Call(title_global<uint32_t>(0x0095E6B0), {args, args + 4, args + 8, args + 0xC});
-    StackDepth pushed(0x10);
-    const uint32_t x = at<uint32_t>(args, 0), y = at<uint32_t>(args, 4), w = at<uint32_t>(args, 8);
-    const uint32_t h = at<uint32_t>(args, 0xC), shader = at<uint32_t>(args, 0x10);
-    ctx.eax = w, ctx.ecx = y, ctx.edx = x;
-    return Call(0x002360F0, {x, y, w, h, 0, 0, 0x3F800000, 0x3F800000, shader});
-}
-
-// the color for the pictures that follow (0x0095e6d0, A8R8G8B8 from four floats times 255 at 0x0083eb8c, through
-// the C library's _ftol), white (-1) for none. Returns the last _ftol's eax (the caller's with none)
-uint32_t RE_SetColor(uint32_t rgba, uint32_t eax) {
-    X86Context& ctx = *t_ctx;
-    if (!rgba) {
-        title_global<uint32_t>(0x0095E6D0) = 0xFFFFFFFF;
-        return eax;
-    }
-    uint32_t color = 0;
-    const uint32_t order[4] = {0xC, 0, 4, 8};
-    for (uint32_t i = 0; i < 4; i++) {
-        if (i) color <<= 8;
-        x87_push(ctx, X87(double(at<float>(rgba, order[i])) * double(g(0x0083EB8C))));
-        eax = CallRegs(0x001F0BF4, {{&X86Context::esi, rgba}, {&X86Context::edi, color}}, {});  // _ftol
-        color |= eax;
-    }
-    title_global<uint32_t>(0x0095E6D0) = color;
-    return eax;
-}
-
 // a cell's static models (its list at +0x34: +0 the model, +4 the next) each added once a frame: a model whose
 // frame stamp (+0xe4) is not this frame (0x0095e39c) gets it and goes to R_AddStaticModel (0x2438b0, eax the model),
 // counted at 0x0095c190. Returns the eax the game's code leaves (lahf's ah from the last compare)
@@ -1788,28 +1341,6 @@ uint32_t R_AddCellModels(uint32_t cell, uint32_t eax) {
         title_global<uint32_t>(0x0095C190) += 1;
     }
     return eax;
-}
-
-// an instance's color (four floats, or none) put in the frame's scratch memory (0x009025a8, 16-aligned) and its slot
-// (0x00902908) marked in the instance's state (+0: a mask at +0, the slots' pointers from +8). Returns the copy (0
-// when the scratch pointer was 0); `state` the state as read again for the slot's store
-uint32_t R_SetInstanceColor(uint32_t color, uint32_t inst, uint32_t& state) {
-    const uint32_t copy = (title_global<uint32_t>(0x009025A8) + 0xF) & ~0xFu;
-    title_global<uint32_t>(0x009025A8) = copy + 0x10;
-    if (copy) {
-        // through xmm0, which keeps it
-        for (uint32_t i = 0; i < 4; i++) t_ctx->xmm[0].u[i] = at<uint32_t>(color, i * 4);
-        for (uint32_t i = 0; i < 0x10; i += 4) at<uint32_t>(copy, i) = t_ctx->xmm[0].u[i / 4];
-    }
-    const uint32_t mask = at<uint32_t>(inst, 0);
-    const uint32_t slot = title_global<uint32_t>(0x00902908);
-    const uint32_t bits = at<uint32_t>(mask, 0) | (1u << (slot & 31));
-    const uint32_t second = at<uint32_t>(mask, 4);
-    at<uint32_t>(mask, 0) = bits;
-    at<uint32_t>(mask, 4) = second;
-    state = at<uint32_t>(inst, 0);
-    at<uint32_t>(state, 8 + slot * 4) = copy;
-    return copy;
 }
 
 // the lighting a model cached (+0 its ambient color, +0x60 its count of directional lights: their colors from +0xc,
@@ -1848,32 +1379,6 @@ uint32_t R_ApplyCachedLighting(uint32_t lighting) {
     return uint32_t(i);
 }
 
-// the renderer's default configuration (glConfig at 0x0095e740): its strings, 640 x 480, 60 Hz, the rest cleared
-void GLimp_Init() {
-    title_global<uint32_t>(0x0095E760) = 0x18;
-    title_global<uint32_t>(0x0095E764) = 0x18;
-    title_global<uint32_t>(0x0095E774) = title_global<uint32_t>(0x0083EB20);
-    title_global<uint32_t>(0x0095E740) = 0x0083C0E8;
-    title_global<uint32_t>(0x0095E744) = 0x0083C0D8;
-    title_global<uint32_t>(0x0095E748) = 0x0083C0CC;
-    title_global<uint32_t>(0x0095E74C) = 0x0083C0A8;
-    title_global<uint32_t>(0x0095E750) = 0x0083C0A0;
-    title_global<uint32_t>(0x0095E754) = 0x200;
-    title_global<uint32_t>(0x0095E758) = 2;
-    title_global<uint32_t>(0x0095E75C) = 8;
-    title_global<uint32_t>(0x0095E768) = 8;
-    title_global<uint32_t>(0x0095E76C) = 0;
-    title_global<uint32_t>(0x0095E770) = 0;
-    for (uint32_t a = 0x0095E778; a <= 0x0095E7C0; a += 4) title_global<uint32_t>(a) = 0;
-    title_global<uint32_t>(0x0095E7C4) = 0x280;
-    title_global<uint32_t>(0x0095E7C8) = 0x1E0;
-    title_global<uint32_t>(0x0095E7CC) = title_global<uint32_t>(0x0083EB80);
-    title_global<uint32_t>(0x0095E7D0) = 0x3C;
-    title_global<uint32_t>(0x0095E7D4) = 0;
-    title_global<uint32_t>(0x0095E7D8) = 0;
-    title_global<uint32_t>(0x0095E7DC) = 0;
-}
-
 // the fog pass queued: a scene pushed (nglPushScene 0x62fc0) with no clearing (0x5e430, 0x5e4b0, 0x5e490 each 0), the
 // fog's draw R_DrawFogPass (0x45850) put on it as a custom node with the sort key (1, 0.0) kept in the game's frame,
 // and the scene popped (0x5e730). Returns its eax
@@ -1909,68 +1414,6 @@ struct PortalCull {
     bool tested;                  // a point was tested: xmm0 its dot product, xmm1 its last product
     float dot, product;
 };
-PortalCull R_CullPortal(uint32_t portal, uint32_t count, uint32_t planes) {
-    PortalCull r{};
-    r.plane = planes;
-    if (!count) return r;
-    const uint32_t points = at<uint32_t>(portal, 0x18);
-    const uint32_t n = at<uint32_t>(portal, 0x1C);
-    for (uint32_t left = count; left; left--, r.plane += 0x14) {
-        uint32_t p = points, k = n;
-        for (; k; k--, p += 0x10) {
-            float d = at<float>(p, 8) * at<float>(r.plane, 8);
-            float t = at<float>(p, 4) * at<float>(r.plane, 4);
-            d = d + t;
-            t = at<float>(p, 0) * at<float>(r.plane, 0);
-            d = d + t;
-            r.tested = true, r.dot = d, r.product = t;
-            if (d > at<float>(r.plane, 0xC)) break;
-        }
-        r.points_left = k;
-        if (!k) {
-            r.result = 1;
-            return r;
-        }
-    }
-    return r;
-}
-
-// a filled rectangle drawn with a shader: a quad built in the game's frame (nglInitQuad, its texture the shader,
-// corners (x0, y0) and (x1, y1), the color A8R8G8B8 from the four floats at `color` times 255 through _ftol) added to
-// the current scene (nglListAddQuad). Returns its eax
-uint32_t R_DrawFilledRect(uint32_t color, const uint32_t a[5]) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp;
-    const uint32_t quad = entry - 0x64;
-    ctx.esp = entry - 0x68;
-    ctx.eax = quad;
-    Call(0x0005DDB0, {quad});  // nglInitQuad
-    ctx.esp = entry - 0x6C;
-    ctx.ecx = a[4], ctx.edx = quad;
-    Call(0x0005DF20, {quad, a[4]});  // nglSetQuadTexture
-    ctx.esp = entry - 0x74;
-    ctx.eax = a[0], ctx.ecx = quad, ctx.edx = a[1];
-    Call(0x0005DED0, {quad, a[0], a[1], a[2], a[3]});  // nglSetQuadRect
-    ctx.esp = entry - 0x88;
-    uint32_t packed = 0, eax = 0;
-    const uint32_t order[4] = {0xC, 0, 4, 8};
-    for (uint32_t i = 0; i < 4; i++) {
-        if (i) packed <<= 8;
-        x87_push(ctx, X87(double(at<float>(color, order[i])) * double(g(0x0083EB8C))));
-        eax = CallRegs(0x001F0BF4, {{&X86Context::edi, packed}}, {});  // _ftol
-        packed |= eax;
-    }
-    const uint32_t saved_edi = ctx.edi;
-    ctx.edi = packed;
-    ctx.eax = eax, ctx.edx = quad;
-    Call(0x0005DEB0, {quad, packed});  // nglSetQuadColor
-    ctx.esp = entry - 0x90;
-    ctx.eax = quad;
-    const uint32_t r = Call(0x0005E270, {quad});  // nglListAddQuad
-    ctx.edi = saved_edi;
-    ctx.esp = entry;
-    return r;
-}
 
 // the default lighting: a directional light down the direction kept at 0x0098bc70 (0, c, c, 0 with c at 0x0083ef70,
 // set once) in the default color (0x0098bc60: 0x0083ef64..0x0083ef6c and 0, set once; flags at 0x0098bc80) times the
@@ -2026,33 +1469,6 @@ DECOMP_FUNC(00235F70) { decomp::ReturnCdecl(ctx); }
 DECOMP_FUNC(00235FD0) { decomp::ReturnCdecl(ctx); }
 DECOMP_FUNC(0023BA80) { decomp::ReturnCdecl(ctx); }
 
-// RE_ClearScene: eax, ecx and edx the three counts
-DECOMP_FUNC(00234CC0) {
-    decomp::RE_ClearScene();
-    ctx.eax = decomp::title_global<uint32_t>(0x0095E628);
-    ctx.ecx = decomp::title_global<uint32_t>(0x0095E60C);
-    ctx.edx = decomp::title_global<uint32_t>(0x0095E738);
-    decomp::ReturnCdecl(ctx);
-}
-
-// R_ClearFrameLists: eax the back end data, ecx 0, edx its view model list's first node field
-DECOMP_FUNC(00234CF0) {
-    decomp::R_ClearFrameLists();
-    ctx.eax = decomp::title_global<uint32_t>(decomp::kBackEnd);
-    ctx.ecx = 0;
-    ctx.edx = ctx.eax + 0x18;
-    decomp::ReturnCdecl(ctx);
-}
-
-// RE_SetFarCullDist (dist; cdecl): xmm0 0, xmm1 the distance
-DECOMP_FUNC(00235DC0) {
-    const float dist = decomp::ArgF(ctx, 0);
-    decomp::RE_SetFarCullDist(dist);
-    ctx.xmm[0].u[0] = 0, ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
-    ctx.xmm[1].u[0] = decomp::Bits(dist), ctx.xmm[1].u[1] = 0, ctx.xmm[1].u[2] = 0, ctx.xmm[1].u[3] = 0;
-    decomp::ReturnCdecl(ctx);
-}
-
 // RE_GetFarCullDist: the result on the x87 stack; eax the view, xmm0 and xmm1 the view's and the client's distances
 DECOMP_FUNC(00235E90) {
     const float result = decomp::RE_GetFarCullDist();
@@ -2060,13 +1476,6 @@ DECOMP_FUNC(00235E90) {
     ctx.xmm[0].u[0] = decomp::at<uint32_t>(ctx.eax, 0x1C), ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
     ctx.xmm[1].u[0] = decomp::title_global<uint32_t>(decomp::kFarCull), ctx.xmm[1].u[1] = 0, ctx.xmm[1].u[2] = 0, ctx.xmm[1].u[3] = 0;
     x87_push(ctx, result);
-    decomp::ReturnCdecl(ctx);
-}
-
-// RE_LoadWorldMap: eax the load handle
-DECOMP_FUNC(00236230) {
-    decomp::RE_LoadWorldMap();
-    ctx.eax = decomp::title_global<uint32_t>(0x0095F6B8);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -2080,15 +1489,6 @@ DECOMP_FUNC(002387E0) {
     } else {
         ctx.eax = node, ctx.ecx = decomp::title_global<uint32_t>(decomp::kBackEnd), ctx.edx = last;
     }
-    decomp::ReturnCdecl(ctx);
-}
-
-// R_SetupEntityOrientation (eax the entity, ecx the view, edx the out): ecx 0 after a copy, eax as R_RotateForEntity
-// leaves it
-DECOMP_FUNC(00238880) {
-    const uint32_t type = decomp::at<uint32_t>(ctx.eax, 0x80);
-    ctx.eax = decomp::R_SetupEntityOrientation(ctx.eax, ctx.ecx, ctx.edx);
-    if (!(type == 1 || type == 2 || type == 0)) ctx.ecx = 0;
     decomp::ReturnCdecl(ctx);
 }
 
@@ -2132,37 +1532,6 @@ DECOMP_FUNC(00235910) {
     decomp::ReturnCdecl(ctx);
 }
 
-// R_EntityLodDistance (esi the entity): xmm0 the distance, ah the flags of the scale's compare
-DECOMP_FUNC(00238750) {
-    uint8_t flags = 0;
-    uint32_t eax = 0;
-    const float lod = decomp::R_EntityLodDistance(ctx.esi, flags, eax);
-    ctx.eax = eax;
-    ctx.eax = (ctx.eax & 0xFFFF00FFu) | (uint32_t(flags) << 8);
-    decomp::SetXmm_tr_main(ctx, 0, decomp::Bits(lod));
-    decomp::ReturnCdecl(ctx);
-}
-
-// R_LodDistanceForRadius (ecx the model, the radius on the stack; cdecl): xmm0 the distance; eax the view origin, or
-// eax, ecx and edx the squared differences' lanes 1 to 3 at 0; xmm1 to xmm3 as the game's code leaves them
-DECOMP_FUNC(0023EDA0) {
-    decomp::LodRegs r{};
-    const float lod = decomp::R_LodDistanceForRadius(ctx.ecx, decomp::ArgF(ctx, 0), r);
-    using decomp::Bits;
-    if (r.zero) {
-        ctx.eax = Bits(r.sq[1]), ctx.ecx = Bits(r.sq[2]), ctx.edx = Bits(r.sq[3]);
-        for (uint32_t i = 0; i < 4; i++) ctx.xmm[1].u[i] = decomp::title_global<uint32_t>(0x0082E680 + i * 4);
-        decomp::SetXmm_tr_main(ctx, 2, Bits(r.sq[1]), Bits(r.sq[1]), Bits(r.sq[1]), Bits(r.sq[1]));
-    } else {
-        ctx.eax = 0x0095E3A0;
-        ctx.xmm[1].f[0] = r.length;
-        for (uint32_t i = 1; i < 4; i++) ctx.xmm[1].u[i] = decomp::title_global<uint32_t>(0x0082E660 + i * 4);
-        for (uint32_t i = 0; i < 4; i++) ctx.xmm[2].u[i] = decomp::title_global<uint32_t>(0x0082E670 + i * 4);
-        decomp::SetXmm_tr_main(ctx, 3, Bits(r.xr), Bits(r.sq[1]), Bits(r.sq[2]), Bits(r.sq[3]));
-    }
-    decomp::SetXmm_tr_main(ctx, 0, Bits(lod));
-    decomp::ReturnCdecl(ctx);
-}
 namespace {
 // CM_CellForPoint's registers: eax the cell; ecx the side, xmm0 to xmm3 as the game's code leaves them
 void SetCellRegs(X86Context& ctx, int32_t cell, const decomp::CellWalk& w) {
@@ -2222,38 +1591,9 @@ DECOMP_FUNC(0023FC30) {
     decomp::ReturnCdecl(ctx);
 }
 
-// RE_StretchPic (x, y, w, h, s0, t0, s1, t1, shader; cdecl)
-DECOMP_FUNC(002360F0) {
-    uint32_t a[9];
-    for (uint32_t i = 0; i < 9; i++) a[i] = decomp::Arg(ctx, i);
-    ctx.eax = decomp::RE_StretchPic(a);
-    decomp::ReturnCdecl(ctx);
-}
-
-// R_DrawPic (x, y, w, h, shader; cdecl): eax as RE_StretchPic leaves it
-DECOMP_FUNC(00237590) {
-    ctx.eax = decomp::R_DrawPic(ctx.esp + 4);
-    decomp::ReturnCdecl(ctx);
-}
-
-// RE_SetColor (rgba; cdecl)
-DECOMP_FUNC(002361A0) {
-    ctx.eax = decomp::RE_SetColor(decomp::Arg(ctx, 0), ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 // R_AddCellModels (eax the cell)
 DECOMP_FUNC(00243FD0) {
     ctx.eax = decomp::R_AddCellModels(ctx.eax, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-// R_SetInstanceColor (ecx the color, esi the instance): eax the copy, ecx the slot, edx the state
-DECOMP_FUNC(0023B2E0) {
-    uint32_t state = 0;
-    ctx.eax = decomp::R_SetInstanceColor(ctx.ecx, ctx.esi, state);
-    ctx.ecx = decomp::title_global<uint32_t>(0x00902908);
-    ctx.edx = state;
     decomp::ReturnCdecl(ctx);
 }
 
@@ -2263,42 +1603,9 @@ DECOMP_FUNC(0023C380) {
     decomp::ReturnCdecl(ctx);
 }
 
-// GLimp_Init: eax 0, ecx 8, xmm0 the constant at 0x0083eb80
-DECOMP_FUNC(00235AD0) {
-    decomp::GLimp_Init();
-    ctx.eax = 0, ctx.ecx = 8;
-    decomp::SetXmm_tr_main(ctx, 0, decomp::title_global<uint32_t>(0x0083EB80));
-    decomp::ReturnCdecl(ctx);
-}
-
 // R_AddFogPass: eax as nglPopScene leaves it
 DECOMP_FUNC(00045EF0) {
     ctx.eax = decomp::R_AddFogPass();
-    decomp::ReturnCdecl(ctx);
-}
-
-// R_CullPortal (eax the portal, ecx the plane count, edx the planes): eax 1 when culled, else 0; ecx and edx as the
-// loops leave them; xmm0 and xmm1 the last point's dot product and last product
-DECOMP_FUNC(00235E30) {
-    const decomp::PortalCull r = decomp::R_CullPortal(ctx.eax, ctx.ecx, ctx.edx);
-    if (ctx.ecx) {
-        if (r.result) ctx.ecx = 0;
-        else ctx.ecx = r.points_left;
-        ctx.edx = r.plane;
-    }
-    if (r.tested) {
-        decomp::SetXmm_tr_main(ctx, 0, decomp::Bits(r.dot));
-        decomp::SetXmm_tr_main(ctx, 1, decomp::Bits(r.product));
-    }
-    ctx.eax = r.result;
-    decomp::ReturnCdecl(ctx);
-}
-
-// R_DrawFilledRect (esi the color; x0, y0, x1, y1, shader; cdecl): eax as nglListAddQuad leaves it
-DECOMP_FUNC(0023B230) {
-    uint32_t a[5];
-    for (uint32_t i = 0; i < 5; i++) a[i] = decomp::Arg(ctx, i);
-    ctx.eax = decomp::R_DrawFilledRect(ctx.esi, a);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -2311,61 +1618,8 @@ DECOMP_FUNC(0023CDA0) {
 }
 namespace decomp {
 
-// out = a * b (row-major 4x4 floats, row by row, each element summed in the game's order; out may be a or b, read
-// as the game's code reads them). Returns the last element and the last product
-void myGLMultMatrix(uint32_t a, uint32_t b, uint32_t out, float& last, float& last_product) {
-    auto B = [&](uint32_t i) { return at<float>(b, i * 4); };
-    for (uint32_t row = 0; row < 4; row++) {
-        const uint32_t A = a + row * 16, O = out + row * 16;
-        auto R = [&](uint32_t i) { return at<float>(A, i * 4); };
-        float t, p;
-        t = R(2) * B(8);
-        p = B(12) * R(3);
-        t = t + p;
-        p = B(4) * R(1);
-        t = t + p;
-        p = R(0) * B(0);
-        t = t + p;
-        at<float>(O, 0) = t;
-        t = R(3) * B(13);
-        p = R(1) * B(5);
-        t = t + p;
-        p = B(9) * R(2);
-        t = t + p;
-        p = R(0) * B(1);
-        t = t + p;
-        at<float>(O, 4) = t;
-        t = R(3) * B(14);
-        p = R(1) * B(6);
-        t = t + p;
-        p = R(0) * B(2);
-        t = t + p;
-        p = B(10) * R(2);
-        t = t + p;
-        at<float>(O, 8) = t;
-        p = R(3) * B(15);
-        t = B(11) * R(2);
-        t = t + p;
-        p = R(1) * B(7);
-        t = t + p;
-        p = B(3) * R(0);
-        t = t + p;
-        at<float>(O, 0xC) = t;
-        last = t, last_product = p;
-    }
-}
 }  // namespace
 
-// myGLMultMatrix (eax a, ecx b, edx out): eax and edx past their last rows (+0x48), xmm0 the last element, xmm1 the
-// last product
-DECOMP_FUNC(002352C0) {
-    float last = 0.0f, product = 0.0f;
-    decomp::myGLMultMatrix(ctx.eax, ctx.ecx, ctx.edx, last, product);
-    ctx.eax += 0x48, ctx.edx += 0x48;
-    ctx.xmm[0].f[0] = last, ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
-    ctx.xmm[1].f[0] = product, ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
-    decomp::ReturnCdecl(ctx);
-}
 namespace decomp {
 
 // RE_DrawQuadPic: a 2D quad with four free corners added to the current scene (when there is one): the quad built in
@@ -2470,33 +1724,7 @@ DECOMP_FUNC(00240590) {
 }
 namespace decomp {
 
-// R_FindEffectByName: an effect looked up by name in the stream system's effects (Stream_FindEffect 0x290150 on
-// 0x0095f630 and the zone manager's (0x0095f638) +0x34, register ebx the name's key), the key built from the name by
-// 0x11060 in the game's frame (`e` the stack pointer at entry: the key at e - 0x20, a flag byte at e - 0x24 cleared
-// and passed as the word it is part of). Returns the effect
-uint32_t R_FindEffectByName(uint32_t name, uint32_t e) {
-    X86Context& c = *t_ctx;
-    const uint32_t saved = c.esp;
-    const uint32_t key = e - 0x20, flag = e - 0x24;
-    c.esp = e - 0x28;
-    CallRegs(0x00011060, {{&X86Context::eax, name}, {&X86Context::ecx, key}}, {name});
-    at<uint8_t>(flag, 0) = 0;
-    const uint32_t word = at<uint32_t>(flag, 0);
-    const uint32_t effects = title_global<uint32_t>(0x0095F630);
-    const uint32_t zones = at<uint32_t>(title_global<uint32_t>(0x0095F638), 0x34);
-    const uint32_t r = CallRegs(0x00290150, {{&X86Context::eax, effects}, {&X86Context::ecx, title_global<uint32_t>(0x0095F638)},
-                                             {&X86Context::edx, word}, {&X86Context::ebx, key}},
-                                {effects, zones, 0, word});
-    c.esp = saved;
-    return r;
-}
 }  // namespace
-
-// R_FindEffectByName: the name in eax; eax the effect
-DECOMP_FUNC(0023E680) {
-    ctx.eax = decomp::R_FindEffectByName(ctx.eax, ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from tr_text.cpp ----
 // The renderer's text helpers: fonts found by name, text drawn with a shadow, button tokens in a string, the text
@@ -2522,51 +1750,6 @@ uint32_t Byte255(float x) {
     return Call(kFtol, {});
 }
 }  // namespace
-
-// R_FindFont: the index of the font with this name (eax), 8 when none has it. With strip set the name is cut at its
-// first '.' (the short string's substring 0x443e0, whose length goes through the strip argument's own slot)
-uint32_t R_FindFont(uint32_t name, uint32_t strip_slot) {
-    GuestArray<uint32_t, 0x14> frame({});
-    const uint32_t len_slot = frame.addr(), buf = frame.addr() + 4, sub = frame.addr() + 0x24;
-    Call(0x000442E0, {buf, len_slot, 0x1F, name});  // the short string from the name
-    at<uint8_t>(buf, 0x1F) = at<uint8_t>(len_slot, 0);
-    if (at<uint8_t>(strip_slot, 0)) {
-        const uint32_t len = at<uint8_t>(buf, 0x1F);
-        uint32_t dot = 0;
-        while (dot < len && at<uint8_t>(buf, dot) != '.') dot++;
-        if (dot < len && dot != 0xFFFFFFFF) {
-            at<uint8_t>(sub, 0x1F) = 0;
-            at<uint8_t>(sub, 0) = 0;
-            Call(0x000443E0, {sub, strip_slot, buf, 0, dot, 0x1F});
-            at<uint8_t>(sub, 0x1F) = at<uint8_t>(strip_slot, 0);
-            for (uint32_t i = 0; i < 0x20; i += 4) at<uint32_t>(buf, i) = at<uint32_t>(sub, i);
-        }
-    }
-    for (uint32_t i = 0; i < 8; i++)
-        if (Call(kStricmp, {buf, kFonts + i * 0x20}) == 0) return i;
-    return 8;
-}
-
-// R_DrawTextWithShadow: text at (x, y) in the default font (0x82d248; none for fonts 7 and 8), first black with the
-// colour's alpha, then in the colour (eax, r g b a floats), each byte the colour times 255 through _ftol. The x
-// position as a float goes through the y argument's slot, as the game's code leaves it there
-uint32_t R_DrawTextWithShadow(uint32_t color, uint32_t args) {
-    GuestArray<uint32_t, 1> no_strip({0});
-    const uint32_t font_index = R_FindFont(0x0082D248, no_strip.addr());
-    const uint32_t font = (font_index == 7 || font_index == 8) ? 0 : title_global<uint32_t>(kFontHandles + font_index * 4);
-    const uint32_t text = at<uint32_t>(args, 0), size = at<uint32_t>(args, 0x10), style = at<uint32_t>(args, 0xC);
-    const uint32_t fy = Bits(float(int32_t(at<uint32_t>(args, 8))));
-    const uint32_t fx = Bits(float(int32_t(at<uint32_t>(args, 4))));
-    at<uint32_t>(args, 8) = fx;
-    const float r = at<float>(color, 0), gr = at<float>(color, 4), b = at<float>(color, 8), a = at<float>(color, 0xC);
-    const uint32_t shadow = Byte255(a) << 24;
-    Call(kListAddText, {font, text, fx, fy, style, shadow, size, size});
-    uint32_t c = Byte255(a) << 8;
-    c = (c | Byte255(r)) << 8;
-    c = (c | Byte255(gr)) << 8;
-    c |= Byte255(b);
-    return Call(kListAddText, {font, text, fx, fy, style, c, size, size});
-}
 
 // RE_ParseButtonToken: a "{name}" token in text: the name (out, ebx) looked up as a button (Key_TranslateButtonName
 // 0x292ee0, its text written to the first argument's buffer) into *button, the text before the token copied to out
@@ -2601,68 +1784,6 @@ uint32_t RE_ParseButtonToken(uint32_t eax, uint32_t out, uint32_t args) {
     return (next & ~0xFFu) | 1;
 }
 
-// R_LayoutTextWithIcons: a run of 16-bit characters (high byte the colour code, low byte the character) laid out
-// as text in the shared buffer 0x98b5d8 (*out set to it), at most 255 characters (*count clamped): a new colour code
-// as "^" and code + '0'; codes 10, 11 and 12 set the colour (rgb, ebx when given) to the low byte times 0x83eb30;
-// codes 13, 16, 17 and 18 (an icon) stop it with *next at that character. The text ends after the last character, or
-// at a run of spaces it ends in. *count less the characters used; *next 0 when all were. eax whether it stopped; the
-// count argument's slot holds the same
-uint32_t R_LayoutTextWithIcons(uint32_t out, uint32_t rgb, uint32_t args, X86Context& ctx) {
-    constexpr uint32_t kBuf = 0x0098B5D8;
-    const uint32_t text = at<uint32_t>(args, 0), count = at<uint32_t>(args, 4), next = at<uint32_t>(args, 8);
-    at<uint32_t>(out, 0) = kBuf;
-    if (Wrap(at<uint32_t>(count, 0)) > 0xFF) at<uint32_t>(count, 0) = 0xFF;
-    title_global<uint8_t>(kBuf) = 0;
-    uint32_t pos = 0, space = 0xFFFFFFFF, i = 0, code_now = 7;
-    at<uint32_t>(args, 4) = 0;
-    if (Wrap(at<uint32_t>(count, 0)) > 0) {
-        const float k = g(0x0083EB30);
-        ctx.xmm[0].f[0] = k, ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
-        do {
-            const uint16_t ch = at<uint16_t>(text, i * 2);
-            const uint32_t code = ch >> 8;
-            if (code != code_now) {
-                if (code == 0xD || code == 0x10 || code == 0x11 || code == 0x12) {
-                    at<uint32_t>(next, 0) = text + i * 2;
-                    space = 0xFFFFFFFF;
-                    at<uint32_t>(args, 4) = 1;
-                    break;
-                }
-                if (code == 0xA || code == 0xB || code == 0xC) {
-                    if (rgb) {
-                        const float v = float(int32_t(ch & 0xFF)) * k;
-                        at<float>(rgb, (code - 0xA) * 4) = v;
-                    }
-                    i++;
-                    continue;
-                }
-                title_global<uint8_t>(kBuf + pos) = '^';
-                code_now = code;
-                pos++;
-                title_global<uint8_t>(kBuf + pos) = uint8_t(code + 0x30);
-                pos++;
-            }
-            const uint8_t c = at<uint8_t>(text, i * 2);
-            title_global<uint8_t>(kBuf + pos) = c;
-            if (c == ' ') {
-                if (space == 0xFFFFFFFF) space = pos;
-            } else {
-                space = 0xFFFFFFFF;
-            }
-            pos++;
-            i++;
-        } while (Wrap(i) < Wrap(at<uint32_t>(count, 0)));
-    }
-    title_global<uint8_t>(kBuf + pos) = 0;
-    if (Wrap(space) >= 0) title_global<uint8_t>(kBuf + space) = 0;
-    if (i == at<uint32_t>(count, 0)) {
-        at<uint32_t>(next, 0) = 0;
-    } else {
-        at<uint32_t>(next, 0) = text + i * 2;
-    }
-    at<uint32_t>(count, 0) -= i;
-    return at<uint32_t>(args, 4);
-}
 uint32_t nglGetTextExtent(uint32_t a, uint32_t eax_in);
 namespace {
 
@@ -2872,34 +1993,10 @@ uint32_t RE_DrawTextExt(uint32_t entry) {
 }
 }  // namespace
 
-// R_FindFont (eax the name, strip; ret 4): eax the index
-DECOMP_FUNC(0030F2B0) {
-    ctx.eax = decomp::R_FindFont(ctx.eax, ctx.esp + 4);
-    ctx.esp += 4 + 4;
-}
-
-// R_DrawTextWithShadow (eax the colour; text, x, y, style, size; cdecl): eax as nglListAddText leaves it
-DECOMP_FUNC(0023BF30) {
-    ctx.eax = decomp::R_DrawTextWithShadow(ctx.eax, ctx.esp + 4);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the same, a second copy of it
-DECOMP_FUNC(0028F740) {
-    ctx.eax = decomp::R_DrawTextWithShadow(ctx.eax, ctx.esp + 4);
-    decomp::ReturnCdecl(ctx);
-}
-
 // RE_ParseButtonToken (ebx out; button text, text, next, button; ret 0x10): al true when found
 DECOMP_FUNC(00296350) {
     ctx.eax = decomp::RE_ParseButtonToken(ctx.eax, ctx.ebx, ctx.esp + 4);
     ctx.esp += 4 + 0x10;
-}
-
-// R_LayoutTextWithIcons (eax out, ebx the colour or 0; text, count, next; cdecl): eax whether an icon stopped it
-DECOMP_FUNC(002375E0) {
-    ctx.eax = decomp::R_LayoutTextWithIcons(ctx.eax, ctx.ebx, ctx.esp + 4, ctx);
-    decomp::ReturnCdecl(ctx);
 }
 
 // RE_DrawTextExt (x, y, font, scale, colour, text, and five more it does not read; cdecl): eax as the game's code
@@ -2993,46 +2090,6 @@ void R_SetupFrustum(uint32_t& eax, uint32_t& ecx, uint32_t& edx) {
     edx = (edx & ~0xFFu) | 3;
 }
 
-// R_RotateForEntity: an entity's (eax) orientation (esi): its origin (+0xbc) and axis (+0x94), the model matrix
-// (+0x3c) its matrix times the view's (edi, its world orientation's matrix at +0xb8), and the view origin (+0x30) the
-// view's origin (edi +0) in the entity's axis
-void R_RotateForEntity(uint32_t ent, uint32_t orient, uint32_t view) {
-    for (uint32_t i = 0; i < 3; i++) at<uint32_t>(orient, i * 4) = at<uint32_t>(ent, 0xBC + i * 4);
-    for (uint32_t i = 0; i < 9; i++) at<uint32_t>(orient, 0xC + i * 4) = at<uint32_t>(ent, 0x94 + i * 4);
-    {
-        GuestArray<float, 16> m({});
-        const uint32_t gm = m.addr();
-        for (uint32_t col = 0; col < 3; col++) {
-            at<float>(gm, col * 16 + 0) = at<float>(orient, 0xC + col * 12);
-            at<float>(gm, col * 16 + 4) = at<float>(orient, 0x10 + col * 12);
-            at<float>(gm, col * 16 + 8) = at<float>(orient, 0x14 + col * 12);
-            at<float>(gm, col * 16 + 12) = 0.0f;
-        }
-        for (uint32_t i = 0; i < 3; i++) at<float>(gm, 0x30 + i * 4) = at<float>(orient, i * 4);
-        at<float>(gm, 0x3C) = g(kOne);
-        CallRegs(kMultMatrix, {{&X86Context::eax, gm}, {&X86Context::ecx, view + 0xB8}, {&X86Context::edx, orient + 0x3C}}, {});
-    }
-    auto o = [&](uint32_t off) { return at<float>(orient, off); };
-    const float d0 = at<float>(view, 0) - o(0);
-    const float d2 = at<float>(view, 8) - o(8);
-    const float d1 = at<float>(view, 4) - o(4);
-    float v = o(0xC) * d0;
-    float t = o(0x14) * d2;
-    v = v + t;
-    t = d1 * o(0x10);
-    at<float>(orient, 0x30) = v + t;
-    v = o(0x1C) * d1;
-    t = o(0x18) * d0;
-    v = v + t;
-    t = d2 * o(0x20);
-    at<float>(orient, 0x34) = v + t;
-    v = o(0x2C) * d2;
-    t = o(0x28) * d1;
-    v = v + t;
-    t = o(0x24) * d0;
-    at<float>(orient, 0x38) = v + t;
-}
-
 // R_RotateForViewer: the current orientation (0x0095e568) reset to the identity at the view origin, its model matrix
 // the view's transform (the view axis through the camera shake 0x2c9270, thiscall on 0x00964b80, then the origin
 // moved into it) times the flip matrix 0x008db150, then copied to the view's world orientation (0x0095e41c)
@@ -3074,29 +2131,6 @@ void R_RotateForViewer() {
     for (uint32_t i = 0; i < 0x1F; i++) title_global<uint32_t>(0x0095E41C + i * 4) = title_global<uint32_t>(orient + i * 4);
 }
 
-// R_SetupPortalBevels: the view's model-view-projection (the world orientation's model matrix 0x0095e458 times the
-// projection 0x0095e4d4), inverted into 0x0095e318 by 0x294610 (eax the matrix, ecx the out), and stored transposed
-// at 0x0095e2d8
-void R_SetupPortalBevels() {
-    GuestArray<float, 16> m({});
-    const uint32_t gm = m.addr();
-    for (uint32_t col = 0; col < 4; col++) {
-        for (uint32_t row = 0; row < 4; row++) {
-            const uint32_t w = 0x0095E458 + row * 16, p = 0x0095E4D4 + col * 4;
-            float v = at<float>(w, 0xC) * title_global<float>(p + 0x30);
-            float t = at<float>(w, 0) * title_global<float>(p);
-            v = v + t;
-            t = at<float>(w, 4) * title_global<float>(p + 0x10);
-            v = v + t;
-            t = title_global<float>(p + 0x20) * at<float>(w, 8);
-            at<float>(gm, row * 16 + col * 4) = v + t;
-        }
-    }
-    CallRegs(0x00294610, {{&X86Context::eax, gm}, {&X86Context::ecx, 0x0095E318}}, {});
-    for (uint32_t col = 0; col < 4; col++)
-        for (uint32_t row = 0; row < 4; row++)
-            title_global<uint32_t>(0x0095E2D8 + col * 16 + row * 4) = at<uint32_t>(gm, row * 16 + col * 4);
-}
 namespace {
 }  // namespace
 
@@ -3169,12 +2203,6 @@ DECOMP_FUNC(0023F130) {
     decomp::ReturnCdecl(ctx);
 }
 
-// R_RotateForEntity (eax the entity, esi the orientation, edi the view)
-DECOMP_FUNC(00237120) {
-    decomp::R_RotateForEntity(ctx.eax, ctx.esi, ctx.edi);
-    decomp::ReturnCdecl(ctx);
-}
-
 // R_RotateForViewer (no arguments): ecx 0 after the copy
 DECOMP_FUNC(0023F380) {
     decomp::R_RotateForViewer();
@@ -3182,11 +2210,6 @@ DECOMP_FUNC(0023F380) {
     decomp::ReturnCdecl(ctx);
 }
 
-// R_SetupPortalBevels and R_SetupCullPlanes (no arguments)
-DECOMP_FUNC(002377D0) {
-    decomp::R_SetupPortalBevels();
-    decomp::ReturnCdecl(ctx);
-}
 // R_ClipPolygonToPlane (eax the plane; points, count, out; cdecl): eax the points kept
 DECOMP_FUNC(0023BB70) {
     using decomp::Arg;
@@ -3247,20 +2270,6 @@ uint32_t Cell(int32_t index) {
     return at<uint32_t>(world, 0x1C) + i * 0x50;
 }
 }  // namespace
-
-// R_LinkEntityToCell: an entity (`ent`, its key `key`) put on a cell's entity list (+0x34; an 8-byte node from the
-// pool 0x0095f6d4 by 0x44850: the key, the next) unless it is already first there
-void R_LinkEntityToCell(uint32_t ent, uint32_t index, uint32_t key) {
-    const uint32_t world = at<uint32_t>(ent, 0x100);
-    if (index >= at<uint32_t>(world, 0x18)) index = 0;
-    const uint32_t cell = at<uint32_t>(world, 0x1C) + index * 0x50;
-    const uint32_t head = at<uint32_t>(cell, 0x34);
-    if (head && at<uint32_t>(head, 0) == key) return;
-    const uint32_t node = CallReg(&X86Context::ecx, title_global<uint32_t>(0x0095F6D4), 0x00044850, {8, 0});
-    at<uint32_t>(node, 0) = key;
-    at<uint32_t>(node, 4) = at<uint32_t>(cell, 0x34);
-    at<uint32_t>(cell, 0x34) = node;
-}
 
 // R_LinkEntityToCells_r: an entity linked into every cell its box touches, from `node` down (both sides of a plane
 // the box straddles: the front by recursion, then the back)
@@ -3905,48 +2914,6 @@ uint32_t R_SampleLightGrid(uint32_t cell, uint32_t grid, uint32_t point, uint32_
     return Call(0x0006F8D0, {at<uint32_t>(out, 0), at<uint32_t>(out, 4), at<uint32_t>(out, 8)});  // nglSetAmbientColor
 }
 
-// R_ModelBoxBounds: a model's bounds (mins, maxs; 0 when it has no meshes, else 1) from each mesh's box (+0x38 the
-// count, +0x3c the list; a mesh's +0 maxs, +0x10 mins, +0x28 its bone): all eight corners through the bone's matrix
-// (0x40 bytes each in the bone list) and then the axis (ecx, three rows of three), in the game's SSE order
-uint32_t R_ModelBoxBounds(uint32_t axis, uint32_t model, uint32_t mins, uint32_t maxs, uint32_t bones) {
-    if (!at<uint32_t>(model, 0x38)) return 0;
-    for (uint32_t i = 0; i < 3; i++) at<float>(mins, i * 4) = g(0x0082EED0);
-    for (uint32_t i = 0; i < 3; i++) at<float>(maxs, i * 4) = g(0x0083EF2C);
-    for (uint32_t k = 0; k < at<uint32_t>(model, 0x38); k++) {
-        const uint32_t mesh = at<uint32_t>(at<uint32_t>(model, 0x3C), (k < at<uint32_t>(model, 0x38) ? k : 0) * 4);
-        const uint32_t bone = (at<uint32_t>(mesh, 0x28) << 6) + bones;
-        for (uint32_t c = 0; c < 8; c++) {
-            const float x = at<float>(mesh, (c & 1) ? 0 : 0x10);
-            const float y = at<float>(mesh, (c & 2) ? 4 : 0x14);
-            const float z = at<float>(mesh, (c & 4) ? 8 : 0x18);
-            float v[3];
-            for (uint32_t i = 0; i < 3; i++) {
-                const float a = at<float>(bone, i * 4) * x;
-                float t = at<float>(bone, 0x30 + i * 4) + a;
-                const float b = at<float>(bone, 0x10 + i * 4) * y;
-                t = t + b;
-                const float d = at<float>(bone, 0x20 + i * 4) * z;
-                t = t + d;
-                v[i] = t;
-            }
-            float o[3];
-            for (uint32_t i = 0; i < 3; i++) {
-                float t = at<float>(axis, i * 4) * v[0];
-                const float b = at<float>(axis, 0x18 + i * 4) * v[2];
-                t = t + b;
-                const float d = at<float>(axis, 0xC + i * 4) * v[1];
-                t = t + d;
-                o[i] = t;
-            }
-            for (uint32_t i = 0; i < 3; i++) {
-                if (at<float>(mins, i * 4) > o[i]) at<float>(mins, i * 4) = o[i];
-                if (o[i] > at<float>(maxs, i * 4)) at<float>(maxs, i * 4) = o[i];
-            }
-        }
-    }
-    return 1;
-}
-
 // R_ModelBoneMatrices: a model's bone matrices (four rows of four floats, 0x40 bytes each), worked out in place from
 // its first level of detail (the first non-zero pointer from +0x24; its +8 the bone info: +0 the count of local
 // transforms, +4 those transforms, 0x30 bytes each, +0x10 the bone count, +0x14 a 12-byte entry per bone with the
@@ -4193,12 +3160,6 @@ uint32_t R_MarkCluster(uint32_t cluster, uint32_t view) {
 }
 }  // namespace
 
-// R_LinkEntityToCell (eax the entity, ecx the cell index, edi the key)
-DECOMP_FUNC(00236DC0) {
-    decomp::R_LinkEntityToCell(ctx.eax, ctx.ecx, ctx.edi);
-    decomp::ReturnCdecl(ctx);
-}
-
 // R_LinkEntityToCells_r (entity, node, key, mins, maxs; cdecl)
 DECOMP_FUNC(0023D690) {
     using decomp::Arg;
@@ -4206,28 +3167,9 @@ DECOMP_FUNC(0023D690) {
     decomp::ReturnCdecl(ctx);
 }
 
-// R_AddCellEntityLink (edi the cell, ecx mins, edx maxs, the entity; cdecl): eax the link
-DECOMP_FUNC(0023BA90) {
-    ctx.eax = decomp::R_AddCellEntityLink(ctx.edi, ctx.ecx, ctx.edx, decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-// R_AddEntityToCells_r (node, entity, mins, maxs; cdecl)
-DECOMP_FUNC(0023D8F0) {
-    using decomp::Arg;
-    decomp::R_AddEntityToCells_r(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3));
-    decomp::ReturnCdecl(ctx);
-}
-
 // R_GetCellLighting (eax the point, ecx the cell out or 0): eax the light set
 DECOMP_FUNC(0023E510) {
     ctx.eax = decomp::R_GetCellLighting(ctx.eax, ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// R_AddCellEntities (cell, planes, count; cdecl)
-DECOMP_FUNC(00238AE0) {
-    decomp::R_AddCellEntities(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Wrap(decomp::Arg(ctx, 2)));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -4268,13 +3210,6 @@ DECOMP_FUNC(00242730) {
     using decomp::Arg;
     ctx.eax = decomp::R_SampleLightGridStatic(ctx.eax, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3));
     ctx.esp += 4 + 0x10;
-}
-
-// R_ModelBoxBounds (ecx the axis; model, mins, maxs, bones; cdecl): eax 1, or 0 when no meshes
-DECOMP_FUNC(00240F70) {
-    using decomp::Arg;
-    ctx.eax = decomp::R_ModelBoxBounds(ctx.ecx, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3));
-    decomp::ReturnCdecl(ctx);
 }
 
 // R_ModelBoneMatrices (model, matrices; cdecl): eax the bone count (0 when none)
@@ -4377,175 +3312,6 @@ void R_EmptyUnused_2349E0(X86Context& c) {
 // caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
 // address
 void R_EmptyUnused_2349F0(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_234CA0 (00234CA0): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_234CA0(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_234CB0 (00234CB0): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_234CB0(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_235A30 (00235A30): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_235A30(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_235A40 (00235A40): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_235A40(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_235A50 (00235A50): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_235A50(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_235A60 (00235A60): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_235A60(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_235AC0 (00235AC0): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_235AC0(X86Context& c) {
-    return Ret(c);
-}
-
-// GLimp_EmptyUnused_235BF0 (00235BF0)
-void GLimp_EmptyUnused_235BF0(X86Context& c) {
-    return Ret(c);
-}
-
-// GLimp_EmptyUnused_235C00 (00235C00)
-void GLimp_EmptyUnused_235C00(X86Context& c) {
-    return Ret(c);
-}
-
-// GLimp_EmptyUnused_235C10 (00235C10)
-void GLimp_EmptyUnused_235C10(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_235C70 (00235C70): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_235C70(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_235C80 (00235C80): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_235C80(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_235C90 (00235C90): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_235C90(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_235CA0 (00235CA0): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_235CA0(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_235CB0 (00235CB0): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_235CB0(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_235D20 (00235D20): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_235D20(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_235D30 (00235D30): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_235D30(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_235F80 (00235F80): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_235F80(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_235F90 (00235F90): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_235F90(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_235FA0 (00235FA0): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_235FA0(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_235FB0 (00235FB0): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_235FB0(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_235FC0 (00235FC0): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_235FC0(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_236210 (00236210): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_236210(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_236220 (00236220): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_236220(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_236260 (00236260): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_236260(X86Context& c) {
     return Ret(c);
 }
 
@@ -4752,98 +3518,11 @@ void R_EmptyUnused_23A1A0(X86Context& c) {
     return Ret(c);
 }
 
-// R_EmptyUnused_247B10 (00247B10): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_247B10(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_247B20 (00247B20): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_247B20(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_2483B0 (002483B0): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_2483B0(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_2483C0 (002483C0): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_2483C0(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_2483D0 (002483D0): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_2483D0(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_2483E0 (002483E0): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_2483E0(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_2483F0 (002483F0): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_2483F0(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_248400 (00248400): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_248400(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_248560 (00248560): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_248560(X86Context& c) {
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(002349D0) { decomp::R_EmptyUnused_2349D0(ctx); }
 DECOMP_FUNC(002349E0) { decomp::R_EmptyUnused_2349E0(ctx); }
 DECOMP_FUNC(002349F0) { decomp::R_EmptyUnused_2349F0(ctx); }
-DECOMP_FUNC(00234CA0) { decomp::R_EmptyUnused_234CA0(ctx); }
-DECOMP_FUNC(00234CB0) { decomp::R_EmptyUnused_234CB0(ctx); }
-DECOMP_FUNC(00235A30) { decomp::R_EmptyUnused_235A30(ctx); }
-DECOMP_FUNC(00235A40) { decomp::R_EmptyUnused_235A40(ctx); }
-DECOMP_FUNC(00235A50) { decomp::R_EmptyUnused_235A50(ctx); }
-DECOMP_FUNC(00235A60) { decomp::R_EmptyUnused_235A60(ctx); }
-DECOMP_FUNC(00235AC0) { decomp::R_EmptyUnused_235AC0(ctx); }
-DECOMP_FUNC(00235BF0) { decomp::GLimp_EmptyUnused_235BF0(ctx); }
-DECOMP_FUNC(00235C00) { decomp::GLimp_EmptyUnused_235C00(ctx); }
-DECOMP_FUNC(00235C10) { decomp::GLimp_EmptyUnused_235C10(ctx); }
-DECOMP_FUNC(00235C70) { decomp::R_EmptyUnused_235C70(ctx); }
-DECOMP_FUNC(00235C80) { decomp::R_EmptyUnused_235C80(ctx); }
-DECOMP_FUNC(00235C90) { decomp::R_EmptyUnused_235C90(ctx); }
-DECOMP_FUNC(00235CA0) { decomp::R_EmptyUnused_235CA0(ctx); }
-DECOMP_FUNC(00235CB0) { decomp::R_EmptyUnused_235CB0(ctx); }
-DECOMP_FUNC(00235D20) { decomp::R_EmptyUnused_235D20(ctx); }
-DECOMP_FUNC(00235D30) { decomp::R_EmptyUnused_235D30(ctx); }
-DECOMP_FUNC(00235F80) { decomp::R_EmptyUnused_235F80(ctx); }
-DECOMP_FUNC(00235F90) { decomp::R_EmptyUnused_235F90(ctx); }
-DECOMP_FUNC(00235FA0) { decomp::R_EmptyUnused_235FA0(ctx); }
-DECOMP_FUNC(00235FB0) { decomp::R_EmptyUnused_235FB0(ctx); }
-DECOMP_FUNC(00235FC0) { decomp::R_EmptyUnused_235FC0(ctx); }
-DECOMP_FUNC(00236210) { decomp::R_EmptyUnused_236210(ctx); }
-DECOMP_FUNC(00236220) { decomp::R_EmptyUnused_236220(ctx); }
-DECOMP_FUNC(00236260) { decomp::R_EmptyUnused_236260(ctx); }
 DECOMP_FUNC(002363D0) { decomp::R_EmptyUnused_2363D0(ctx); }
 DECOMP_FUNC(002364D0) { decomp::R_EmptyUnused_2364D0(ctx); }
 DECOMP_FUNC(002364E0) { decomp::R_EmptyUnused_2364E0(ctx); }
@@ -4873,16 +3552,6 @@ DECOMP_FUNC(00236840) { decomp::R_EmptyUnused_236840(ctx); }
 DECOMP_FUNC(00236850) { decomp::R_EmptyUnused_236850(ctx); }
 DECOMP_FUNC(00237CC0) { decomp::R_EmptyUnused_237CC0(ctx); }
 DECOMP_FUNC(0023A1A0) { decomp::R_EmptyUnused_23A1A0(ctx); }
-DECOMP_FUNC(00247B10) { decomp::R_EmptyUnused_247B10(ctx); }
-DECOMP_FUNC(00247B20) { decomp::R_EmptyUnused_247B20(ctx); }
-DECOMP_FUNC(002483B0) { decomp::R_EmptyUnused_2483B0(ctx); }
-DECOMP_FUNC(002483C0) { decomp::R_EmptyUnused_2483C0(ctx); }
-DECOMP_FUNC(002483D0) { decomp::R_EmptyUnused_2483D0(ctx); }
-DECOMP_FUNC(002483E0) { decomp::R_EmptyUnused_2483E0(ctx); }
-DECOMP_FUNC(002483F0) { decomp::R_EmptyUnused_2483F0(ctx); }
-DECOMP_FUNC(00248400) { decomp::R_EmptyUnused_248400(ctx); }
-DECOMP_FUNC(00248560) { decomp::R_EmptyUnused_248560(ctx); }
-
 // ---- from a3_r12.cpp ----
 // Run-on parts and small renderer, client game, stream, effects command, network and server functions (batch r12),
 // decompiled from drafts of tools/decomp/draft.py.
@@ -4899,185 +3568,8 @@ namespace {
 
 using namespace decomp::regs;
 
-// R_CallClearScene (00234BE0): a jump to the renderer's ClearScene through its export table (0x928514, slot 0xB)
-void R_CallClearScene(X86Context& c) {
-    return Jump(c, R32(0x928514u));
-}
-
-// R_ClearAlpha (00234D90): two full-screen quads that write only alpha: 0, then 0x80 where the depth test passes at
-// 0.9 of the far plane, then the custom scene (0x45EF0); off when bit 7 of the shader disable mask (0x901E8C) is set
-// (in: EAX)
-void R_ClearAlpha(X86Context& c) {
-    SetLow8(c.eax, uint32_t(R8(0x901E8Cu)));
-    c.esp = c.esp - 0xC8u;
-    if (int8_t((c.eax & 0xFF)) >= 0) {
-        Push(c, 0x1u);
-        CallAt(c, 0x00062FC0, 0x00234DAA);
-        Push(c, 0x0u);
-        CallAt(c, 0x0005E430, 0x00234DB1);
-        Push(c, 0x1000000u);
-        CallAt(c, 0x0005E470, 0x00234DBB);
-        Push(c, 0x0u);
-        CallAt(c, 0x0005E490, 0x00234DC2);
-        Push(c, 0x0u);
-        CallAt(c, 0x0005E4B0, 0x00234DC9);
-        c.eax = c.esp + 0x78u;
-        Push(c, c.eax);
-        CallAt(c, 0x0005DDB0, 0x00234DD3);
-        CallAt(c, 0x00064650, 0x00234DD8);
-        c.esp = c.esp + 0x14u;
-        c.xmm[0].f[0] = float(int32_t(c.eax));
-        W32(c.esp, c.xmm[0].u[0]);
-        CallAt(c, 0x00064640, 0x00234DE9);
-        Push(c, c.ecx);
-        c.xmm[0].f[0] = float(int32_t(c.eax));
-        W32(c.esp, c.xmm[0].u[0]);
-        Push(c, 0x0u);
-        c.ecx = c.esp + 0x70u;
-        Push(c, 0x0u);
-        Push(c, c.ecx);
-        CallAt(c, 0x0005DED0, 0x00234E01);
-        c.edx = c.esp + 0x78u;
-        Push(c, 0x0u);
-        Push(c, c.edx);
-        CallAt(c, 0x0005DEB0, 0x00234E0D);
-        Push(c, 0x0u);
-        c.eax = c.esp + 0x84u;
-        Push(c, 0x0u);
-        Push(c, c.eax);
-        CallAt(c, 0x0005DE40, 0x00234E1E);
-        c.ecx = c.esp + 0x8Cu;
-        Push(c, c.ecx);
-        CallAt(c, 0x0005E270, 0x00234E2B);
-        CallAt(c, 0x0005E730, 0x00234E30);
-        Push(c, 0x1u);
-        CallAt(c, 0x00062FC0, 0x00234E37);
-        Push(c, 0x0u);
-        CallAt(c, 0x0005E430, 0x00234E3E);
-        Push(c, 0x1000000u);
-        CallAt(c, 0x0005E470, 0x00234E48);
-        Push(c, 0x0u);
-        CallAt(c, 0x0005E490, 0x00234E4F);
-        Push(c, 0x1u);
-        CallAt(c, 0x0005E4B0, 0x00234E56);
-        c.edx = c.esp + 0x40u;
-        c.esp = c.esp + 0x40u;
-        Push(c, c.edx);
-        CallAt(c, 0x0005DDB0, 0x00234E63);
-        CallAt(c, 0x00064650, 0x00234E68);
-        c.xmm[0].f[0] = float(int32_t(c.eax));
-        W32(c.esp, c.xmm[0].u[0]);
-        CallAt(c, 0x00064640, 0x00234E76);
-        Push(c, c.ecx);
-        c.xmm[0].f[0] = float(int32_t(c.eax));
-        W32(c.esp, c.xmm[0].u[0]);
-        Push(c, 0x0u);
-        c.eax = c.esp + 0xCu;
-        Push(c, 0x0u);
-        Push(c, c.eax);
-        CallAt(c, 0x0005DED0, 0x00234E8E);
-        LoadSS(c, 0, R32(0x8DB194u));
-        c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x95E514u);
-        c.esp = c.esp + 0x10u;
-        c.ecx = c.esp + 0x4u;
-        W32(c.esp, c.xmm[0].u[0]);
-        Push(c, c.ecx);
-        CallAt(c, 0x0005DF20, 0x00234EB0);
-        c.edx = c.esp + 0x8u;
-        Push(c, 0x80000000u);
-        Push(c, c.edx);
-        CallAt(c, 0x0005DEB0, 0x00234EBF);
-        Push(c, 0x0u);
-        c.eax = c.esp + 0x14u;
-        Push(c, 0x0u);
-        Push(c, c.eax);
-        CallAt(c, 0x0005DE40, 0x00234ECD);
-        c.ecx = c.esp + 0x1Cu;
-        Push(c, c.ecx);
-        CallAt(c, 0x0005E270, 0x00234ED7);
-        c.esp = c.esp + 0x20u;
-        CallAt(c, 0x0005E730, 0x00234EDF);
-        CallAt(c, 0x00045EF0, 0x00234EE4);
-    }
-    c.esp = c.esp + 0xC8u;
-    return Ret(c);
-}
-
-// R_DrawBackBufferOverlay (00234EF0): two full-screen quads in scenes of their own (no clears, colour write mask
-// 0x10101): a plain one, then the back buffer texture over it with blend mode 8; nothing calls it
-void R_DrawBackBufferOverlay(X86Context& c) {
-    c.esp = c.esp - 0x64u;
-    Push(c, 0x1u);
-    CallAt(c, 0x00062FC0, 0x00234EFA);
-    Push(c, 0x0u);
-    CallAt(c, 0x0005E430, 0x00234F01);
-    Push(c, 0x10101u);
-    CallAt(c, 0x0005E470, 0x00234F0B);
-    c.eax = c.esp + 0xCu;
-    Push(c, c.eax);
-    CallAt(c, 0x0005DDB0, 0x00234F15);
-    CallAt(c, 0x00064650, 0x00234F1A);
-    c.esp = c.esp + 0xCu;
-    c.xmm[0].f[0] = float(int32_t(c.eax));
-    W32(c.esp, c.xmm[0].u[0]);
-    CallAt(c, 0x00064640, 0x00234F2B);
-    Push(c, c.ecx);
-    c.xmm[0].f[0] = float(int32_t(c.eax));
-    W32(c.esp, c.xmm[0].u[0]);
-    Push(c, 0x0u);
-    c.ecx = c.esp + 0xCu;
-    Push(c, 0x0u);
-    Push(c, c.ecx);
-    CallAt(c, 0x0005DED0, 0x00234F43);
-    c.edx = c.esp + 0x14u;
-    Push(c, c.edx);
-    CallAt(c, 0x0005E270, 0x00234F4D);
-    CallAt(c, 0x0005E730, 0x00234F52);
-    Push(c, 0x1u);
-    CallAt(c, 0x00062FC0, 0x00234F59);
-    Push(c, 0x0u);
-    CallAt(c, 0x0005E430, 0x00234F60);
-    Push(c, 0x10101u);
-    CallAt(c, 0x0005E470, 0x00234F6A);
-    c.eax = c.esp + 0x24u;
-    Push(c, c.eax);
-    CallAt(c, 0x0005DDB0, 0x00234F74);
-    CallAt(c, 0x0006AAE0, 0x00234F79);
-    Push(c, c.eax);
-    c.ecx = c.esp + 0x2Cu;
-    Push(c, c.ecx);
-    CallAt(c, 0x0005DE20, 0x00234F84);
-    CallAt(c, 0x00064650, 0x00234F89);
-    c.esp = c.esp + 0x2Cu;
-    c.xmm[0].f[0] = float(int32_t(c.eax));
-    W32(c.esp, c.xmm[0].u[0]);
-    CallAt(c, 0x00064640, 0x00234F9A);
-    Push(c, c.ecx);
-    c.xmm[0].f[0] = float(int32_t(c.eax));
-    W32(c.esp, c.xmm[0].u[0]);
-    Push(c, 0x0u);
-    c.edx = c.esp + 0xCu;
-    Push(c, 0x0u);
-    Push(c, c.edx);
-    CallAt(c, 0x0005DED0, 0x00234FB2);
-    Push(c, 0x0u);
-    c.eax = c.esp + 0x18u;
-    Push(c, 0x8u);
-    Push(c, c.eax);
-    CallAt(c, 0x0005DE40, 0x00234FC0);
-    c.ecx = c.esp + 0x20u;
-    Push(c, c.ecx);
-    CallAt(c, 0x0005E270, 0x00234FCA);
-    CallAt(c, 0x0005E730, 0x00234FCF);
-    c.esp = c.esp + 0x88u;
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(00234BE0) { decomp::R_CallClearScene(ctx); }
-DECOMP_FUNC(00234D90) { decomp::R_ClearAlpha(ctx); }
-DECOMP_FUNC(00234EF0) { decomp::R_DrawBackBufferOverlay(ctx); }
-
 // ---- from a3_r14.cpp ----
 // Renderer, stream, file system, effects, sound bank and client functions with loops (batch r14),
 // decompiled from drafts of tools/decomp/draft.py.
@@ -5096,81 +3588,6 @@ using namespace decomp::regs;
 
 // st(i) of the x87 stack
 inline double& ST(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
-
-// R_CheckCvarRange (002374A0): a renderer cvar (esi) checked: warned about and reset to its integer when it must be
-// integral (eax) and is not, or to the nearer bound when outside [minimum, maximum] (the float arguments) (in: EAX,
-// ESI)
-void R_CheckCvarRange(X86Context& c) {
-    if (c.eax == 0) goto loc_002374E4;
-    c.ecx = R32(c.esi + 0x20u);
-    c.eax = uint32_t(sse_cvtt(F(c.esi + 0x1Cu)));
-    if (c.eax == c.ecx) goto loc_002374E4;
-    x87_push(c, double(F(c.esi + 0x1Cu)));
-    c.ecx = R32(c.esi);
-    c.esp = c.esp - 0x8u;
-    { uint32_t ea = (uint32_t)(c.esp); kernel::G<double>(ea) = ST(c, 0); x87_pop(c); }
-    Push(c, c.ecx);
-    Push(c, 0x83C4A8u);
-    Push(c, 0x2u);
-    CallAt(c, R32(0x95E630u), 0x002374C9);
-    c.edx = R32(c.esi + 0x20u);
-    Push(c, c.edx);
-    Push(c, 0x8325B8u);
-    CallAt(c, 0x002A93D0, 0x002374D7);
-    Push(c, c.eax);
-    c.eax = R32(c.esi);
-    Push(c, c.eax);
-    CallAt(c, R32(0x95E658u), 0x002374E1);
-    c.esp = c.esp + 0x24u;
-loc_002374E4:
-    LoadSS(c, 0, R32(c.esp + 0x4u));
-    if (c.xmm[0].f[0] > F(c.esi + 0x1Cu)) {
-        x87_push(c, double(F(c.esp + 0x4u)));
-        c.ecx = R32(c.esi);
-        c.esp = c.esp - 0x10u;
-        { uint32_t ea = (uint32_t)(c.esp + 0x8u); kernel::G<double>(ea) = ST(c, 0); x87_pop(c); }
-        x87_push(c, double(F(c.esi + 0x1Cu)));
-        { uint32_t ea = (uint32_t)(c.esp); kernel::G<double>(ea) = ST(c, 0); x87_pop(c); }
-        Push(c, c.ecx);
-        Push(c, 0x83C47Cu);
-        Push(c, 0x2u);
-        CallAt(c, R32(0x95E630u), 0x00237511);
-        x87_push(c, double(F(c.esp + 0x20u)));
-        c.esp = c.esp + 0x14u;
-        { uint32_t ea = (uint32_t)(c.esp); kernel::G<double>(ea) = ST(c, 0); x87_pop(c); }
-        Push(c, 0x8325B4u);
-        CallAt(c, 0x002A93D0, 0x00237525);
-        c.edx = R32(c.esi);
-        c.esp = c.esp + 0xCu;
-        W32(c.esp + 0x8u, c.eax);
-        W32(c.esp + 0x4u, c.edx);
-        return Jump(c, R32(0x95E658u));
-    }
-    LoadSS(c, 0, R32(c.esi + 0x1Cu));
-    if (c.xmm[0].f[0] > F(c.esp + 0x8u)) {
-        x87_push(c, double(F(c.esp + 0x8u)));
-        c.eax = R32(c.esi);
-        c.esp = c.esp - 0x10u;
-        { uint32_t ea = (uint32_t)(c.esp + 0x8u); kernel::G<double>(ea) = ST(c, 0); x87_pop(c); }
-        x87_push(c, double(F(c.esi + 0x1Cu)));
-        { uint32_t ea = (uint32_t)(c.esp); kernel::G<double>(ea) = ST(c, 0); x87_pop(c); }
-        Push(c, c.eax);
-        Push(c, 0x83C450u);
-        Push(c, 0x2u);
-        CallAt(c, R32(0x95E630u), 0x00237565);
-        x87_push(c, double(F(c.esp + 0x24u)));
-        c.esp = c.esp + 0x14u;
-        { uint32_t ea = (uint32_t)(c.esp); kernel::G<double>(ea) = ST(c, 0); x87_pop(c); }
-        Push(c, 0x8325B4u);
-        CallAt(c, 0x002A93D0, 0x00237579);
-        c.ecx = R32(c.esi);
-        c.esp = c.esp + 0xCu;
-        W32(c.esp + 0x8u, c.eax);
-        W32(c.esp + 0x4u, c.ecx);
-        return Jump(c, R32(0x95E658u));
-    }
-    return Ret(c);
-}
 
 // R_ClipFrustumToPortal (0023CB30): the frustum through a portal (edx): its winding clipped by the clip plane, the
 // near plane (0x95E2C8) and the current frustum's planes (ecx), the planes Z_Malloc'd; null with *count (eax) 0 when
@@ -5292,7 +3709,6 @@ loc_0023CC6A:
 }  // namespace
 }  // namespace
 
-DECOMP_FUNC(002374A0) { decomp::R_CheckCvarRange(ctx); }
 DECOMP_FUNC(0023CB30) { decomp::R_ClipFrustumToPortal(ctx); }
 
 // ---- from a3_r8.cpp ----
@@ -5505,74 +3921,6 @@ inline bool EvenParity(uint32_t v) {
     return !(v & 1);
 }
 
-// R_SetGlobal8DB1A8 (00234C80): eax stored at 0x8DB1A8 (in: EAX)
-void R_SetGlobal8DB1A8(X86Context& c) {
-    W32(0x8DB1A8u, c.eax);
-    return Ret(c);
-}
-
-// R_ReturnZero_234C90 (00234C90): returns 0
-void R_ReturnZero_234C90(X86Context& c) {
-    c.eax = 0u;
-    return Ret(c);
-}
-
-// R_SetFogScale (00235270): 0x95E514 set: 0x83EB7C when bit 0 of 0x95E600 is set, else the scene's +0x1C, or
-// 0x83EB78 when that is 0
-void R_SetFogScale(X86Context& c) {
-    if ((uint32_t(R8(0x95E600u)) & 0x1u) != 0) {
-        LoadSS(c, 0, R32(0x83EB7Cu));
-        W32(0x95E514u, c.xmm[0].u[0]);
-        return Ret(c);
-    }
-    c.ecx = R32(0x95E378u);
-    LoadSS(c, 0, R32(c.ecx + 0x1Cu));
-    SetHigh8(c.eax, LahfOf(c.xmm[0].f[0], F(0x83EAFCu)));
-    if (EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) {
-        W32(0x95E514u, c.xmm[0].u[0]);
-        return Ret(c);
-    }
-    LoadSS(c, 0, R32(0x83EB78u));
-    W32(0x95E514u, c.xmm[0].u[0]);
-    return Ret(c);
-}
-
-// R_SubtractHeader (00235AA0): eax - 0x80 (in: EAX)
-void R_SubtractHeader(X86Context& c) {
-    c.eax = c.eax + 0xFFFFFF80u;
-    return Ret(c);
-}
-
-// R_ClearRecord18 (00235AB0): 0x18 words at edx cleared; edx returned (in: EDX)
-void R_ClearRecord18(X86Context& c) {
-    Push(c, c.edi);
-    c.eax = 0u;
-    c.ecx = 0x18u;
-    c.edi = c.edx;
-    x86_rep_stos(c, kernel::g_base, 4);
-    c.eax = c.edx;
-    c.edi = Pop(c);
-    return Ret(c);
-}
-
-// R_ClearField108 (00236250): the word at eax+0x108 cleared (in: EAX)
-void R_ClearField108(X86Context& c) {
-    W32(c.eax + 0x108u, 0x0u);
-    return Ret(c);
-}
-
-// R_GetByte2F (002363B0): the byte at eax+0x2F (in: EAX)
-void R_GetByte2F(X86Context& c) {
-    c.eax = uint32_t(R8(c.eax + 0x2Fu));
-    return Ret(c);
-}
-
-// R_GetFirstWord_2363C0 (002363C0): the word at eax (in: EAX)
-void R_GetFirstWord_2363C0(X86Context& c) {
-    c.eax = R32(c.eax);
-    return Ret(c);
-}
-
 // R_NoMoreSurfaces_GetName (002363E0): returns the name "NoMoreSurfaces" (0x83C570)
 void R_NoMoreSurfaces_GetName(X86Context& c) {
     c.eax = 0x83C570u;
@@ -5708,36 +4056,6 @@ void RE_BeginRegistration(X86Context& c) {
     return Ret(c);
 }
 
-// R_ClearGlobal94D4D8 (00247C70): the word at 0x94D4D8 cleared
-void R_ClearGlobal94D4D8(X86Context& c) {
-    W32(0x94D4D8u, 0x0u);
-    return Ret(c);
-}
-
-// R_SetGlobal8DB08C (002483A0): eax stored at 0x8DB08C (in: EAX)
-void R_SetGlobal8DB08C(X86Context& c) {
-    W32(0x8DB08Cu, c.eax);
-    return Ret(c);
-}
-
-// R_ReturnZeroShort (00248450): returns 0 in ax
-void R_ReturnZeroShort(X86Context& c) {
-    SetLow16(c.eax, 0u);
-    return Ret(c);
-}
-
-// R_ReturnZero_248610 (00248610): returns 0
-void R_ReturnZero_248610(X86Context& c) {
-    c.eax = 0u;
-    return Ret(c);
-}
-
-// R_ReturnZero_2488C0 (002488C0): returns 0
-void R_ReturnZero_2488C0(X86Context& c) {
-    c.eax = 0u;
-    return Ret(c);
-}
-
 // R_ClearFirstWord_248B80 (00248B80): the word at eax cleared (in: EAX)
 void R_ClearFirstWord_248B80(X86Context& c) {
     W32(c.eax, 0x0u);
@@ -5745,14 +4063,6 @@ void R_ClearFirstWord_248B80(X86Context& c) {
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(00234C80) { decomp::R_SetGlobal8DB1A8(ctx); }
-DECOMP_FUNC(00234C90) { decomp::R_ReturnZero_234C90(ctx); }
-DECOMP_FUNC(00235270) { decomp::R_SetFogScale(ctx); }
-DECOMP_FUNC(00235AA0) { decomp::R_SubtractHeader(ctx); }
-DECOMP_FUNC(00235AB0) { decomp::R_ClearRecord18(ctx); }
-DECOMP_FUNC(00236250) { decomp::R_ClearField108(ctx); }
-DECOMP_FUNC(002363B0) { decomp::R_GetByte2F(ctx); }
-DECOMP_FUNC(002363C0) { decomp::R_GetFirstWord_2363C0(ctx); }
 DECOMP_FUNC(002363E0) { decomp::R_NoMoreSurfaces_GetName(ctx); }
 DECOMP_FUNC(002363F0) { decomp::R_ReturnZero_2363F0(ctx); }
 DECOMP_FUNC(00236400) { decomp::R_ReturnZero_236400(ctx); }
@@ -5771,11 +4081,6 @@ DECOMP_FUNC(002366B0) { decomp::R_SetGlobal95F6A8(ctx); }
 DECOMP_FUNC(002366C0) { decomp::R_SetXModelCheckCvar(ctx); }
 DECOMP_FUNC(00236A90) { decomp::R_SetWorldFogEnabled(ctx); }
 DECOMP_FUNC(0023F0C0) { decomp::RE_BeginRegistration(ctx); }
-DECOMP_FUNC(00247C70) { decomp::R_ClearGlobal94D4D8(ctx); }
-DECOMP_FUNC(002483A0) { decomp::R_SetGlobal8DB08C(ctx); }
-DECOMP_FUNC(00248450) { decomp::R_ReturnZeroShort(ctx); }
-DECOMP_FUNC(00248610) { decomp::R_ReturnZero_248610(ctx); }
-DECOMP_FUNC(002488C0) { decomp::R_ReturnZero_2488C0(ctx); }
 DECOMP_FUNC(00248B80) { decomp::R_ClearFirstWord_248B80(ctx); }
 
 // ---- from qcom_small6.cpp ----
@@ -5794,36 +4099,8 @@ namespace {
 
 using namespace decomp::regs;
 
-// Res_Destruct_296650 (00296650): the vtable set to 0x83765C, then on to ResourceManager_Destruct (in: ECX)
-void Res_Destruct_296650(X86Context& c) {
-    W32(c.ecx, 0x83765Cu);
-    return Jump(c, 0x0028D7D0);
-}
-
-// Res_Construct_296660 (00296660): a resource (edx) registered in the list at 0x9719F8 when it has room (20), its
-// 0x63 words cleared and its vtable set to 0x837668; returned (in: EDX)
-void Res_Construct_296660(X86Context& c) {
-    W32(c.edx, 0x838220u);
-    c.eax = R32(0x9719F8u);
-    if (int32_t(c.eax) < int32_t(0x14u)) {
-        W32(c.eax * 4 + 0x9719FCu, c.edx);
-        W32(0x9719F8u, R32(0x9719F8u) + 1u);
-    }
-    Push(c, c.edi);
-    c.eax = 0u;
-    c.edi = c.edx + 0x4u;
-    c.ecx = 0x63u;
-    x86_rep_stos(c, kernel::g_base, 4);
-    W32(c.edx, 0x837668u);
-    c.eax = c.edx;
-    c.edi = Pop(c);
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(00296650) { decomp::Res_Destruct_296650(ctx); }
-DECOMP_FUNC(00296660) { decomp::Res_Construct_296660(ctx); }
-
 // ---- a3 round 2 ----
 // Agent 3, round 2: small functions of 0x1E0000 and above: the simple instances added to the scene.
 // Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).

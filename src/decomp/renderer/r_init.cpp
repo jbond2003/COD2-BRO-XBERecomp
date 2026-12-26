@@ -32,53 +32,6 @@ uint32_t DeleteIf(uint32_t self, uint32_t flags) {
 // code is rebuilt from the game's own code.
 namespace decomp {
 
-// GetRefAPI: the client's imports (eax, 0x22 words) kept at 0x95e630 and the export table 0x98f220 (0x28 words)
-// cleared; for the API version 14 (edx) the table filled with the renderer's functions and returned, else the
-// mismatch printed through the imports' Printf and 0 returned
-uint32_t GetRefAPI(uint32_t imports, uint32_t version) {
-    for (uint32_t i = 0; i < 0x22; i++) title_global<uint32_t>(0x0095E630 + i * 4) = at<uint32_t>(imports, i * 4);
-    for (uint32_t i = 0; i < 0x28; i++) title_global<uint32_t>(0x0098F220 + i * 4) = 0;
-    if (version != 0xE) {
-        Call(title_global<uint32_t>(0x0095E630), {0, 0x0083BF5C, 0xE, version});
-        return 0;
-    }
-    static constexpr uint32_t kTable[][2] = {
-        {0x0098F220, 0x002372E0}, {0x0098F224, 0x0023F0C0}, {0x0098F228, 0x00243FB0}, {0x0098F234, 0x00236230},
-        {0x0098F248, 0x0023BA80}, {0x0098F244, 0x00235E90}, {0x0098F280, 0x0023BD90}, {0x0098F284, 0x00235FE0},
-        {0x0098F288, 0x00235FD0}, {0x0098F24C, 0x00234CC0}, {0x0098F250, 0x0023EE60}, {0x0098F258, 0x00235DC0},
-        {0x0098F25C, 0x002476B0}, {0x0098F264, 0x002361A0}, {0x0098F268, 0x002360F0}, {0x0098F270, 0x00240590},
-        {0x0098F274, 0x00235FF0}, {0x0098F298, 0x00235C60}, {0x0098F29C, 0x00235C50}, {0x0098F2A0, 0x00235F70},
-        {0x0098F2A4, 0x00235F60}, {0x0098F2A8, 0x0023FC70}, {0x0098F2AC, 0x00237770}, {0x0098F2B0, 0x0023FC30},
-        {0x0098F2B4, 0x00241A30}, {0x0098F2B8, 0x00241860}, {0x0098F2BC, 0x0023F570},
-    };
-    for (const auto& e : kTable) title_global<uint32_t>(e[0]) = e[1];
-    return 0x0098F220;
-}
-
-// ResourceManager_Destruct: the manager (ecx) given the base vtable 0x838220 and taken off the registry of managers
-// (0x9719f8 the count, 0x9719fc the slots): its slot given the last one's manager and the count less one. eax the
-// slot's index, or the end of the slots searched when it is not there
-uint32_t ResourceManager_Destruct(uint32_t self) {
-    constexpr uint32_t kSlots = 0x009719FC;
-    at<uint32_t>(self, 0) = 0x00838220;
-    uint32_t count = title_global<uint32_t>(0x009719F8);
-    const uint32_t end = count * 4 + kSlots;
-    uint32_t p = kSlots;
-    if (end == p) return p;
-    while (title_global<uint32_t>(p) != self) {
-        p += 4;
-        if (p == end) return p;
-    }
-    const uint32_t index = (p - kSlots) >> 2;
-    if (Wrap(count) > 1 && Wrap(index) < Wrap(count)) {
-        const int32_t last = Wrap(count - 1);
-        title_global<uint32_t>(kSlots + index * 4) = title_global<uint32_t>(kSlots + uint32_t(last <= 0 ? 0 : last) * 4);
-        count = title_global<uint32_t>(0x009719F8);
-    }
-    if (count) title_global<uint32_t>(0x009719F8) = count - 1;
-    return index;
-}
-
 // ResourceManager_Construct: the manager (esi) put on the registry (when it has room for 20), its vtable 0x838300;
 // its three sub-managers (+4, +0x10, +0x1c) made the current texture, mesh and font managers (0x9025f0, 0x902a84,
 // 0x902a80), each keeping the one before; four more lists' heads (+0x28, +0x34, +0x40, +0x4c) pushed onto the lists
@@ -117,18 +70,6 @@ uint32_t ResourceManager_Construct(uint32_t self) {
     return self;
 }
 }  // namespace
-
-// GetRefAPI (eax the imports, edx the version): eax the table or 0
-DECOMP_FUNC(00247980) {
-    ctx.eax = decomp::GetRefAPI(ctx.eax, ctx.edx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// ResourceManager_Destruct (ecx the manager): eax the index
-DECOMP_FUNC(0028D7D0) {
-    ctx.eax = decomp::ResourceManager_Destruct(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ResourceManager_Construct (esi the manager): eax the manager
 DECOMP_FUNC(0028EC30) {

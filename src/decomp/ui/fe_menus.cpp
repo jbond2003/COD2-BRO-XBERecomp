@@ -180,39 +180,9 @@ uint32_t ShowYesNoDialog(uint32_t title, uint32_t yes, uint32_t no) {
     return Layout();
 }
 
-uint32_t PauseMenu_ShowRestartDialog() {
-    Frame frame({t_ctx->esi, t_ctx->edi});
-    return ShowYesNoDialog(0x0082C880, 0x0032DC70, 0x0030E6A0);  // "MEM_RESTART_WARNING"
-}
-
 uint32_t PauseMenu_ShowQuitDialog() {
     Frame frame({t_ctx->esi, t_ctx->edi});
     return ShowYesNoDialog(0x0082C8C8, 0x0032DD00, 0x0030E6A0);  // "MEM_QUIT_WARNING"
-}
-
-// MissionSuccessFailMenu_ShowRetryDialog: the mission end screen's question. In the reload mode (0x8dd1cf) "quit?"
-// with YES reloading; else, when the menu (on the stack) has no checkpoint (+0x58), "save and quit?" with YES
-// reloading the checkpoint and NO reloading; else "quit?" with YES reloading. YES the default
-uint32_t MissionSuccessFailMenu_ShowRetryDialog(uint32_t menu) {
-    X86Context& c = *t_ctx;
-    Frame frame({c.ebx, c.esi, c.edi});
-    if (title_global<uint8_t>(0x008DD1CF) == 1) {
-        ShowDialog(0x0082C8C8);  // "MEM_QUIT_WARNING"
-        AddButton(kTextYes, 0x0032D340);
-        AddButton(kTextNo, 0x0030CF90);
-    } else if (at<uint32_t>(menu, 0x58) == 0) {
-        ShowDialog(0x0082ABCC);  // "MEM_SAVE_QUIT"
-        CallEax(kAddButton, Mgr(), {kTextYes, 0x003307A0});
-        CallEax(kAddButton, Mgr(), {kTextNo, 0x0032D340});
-    } else {
-        ShowDialog(0x0082C8C8);
-        CallEax(kAddButton, Mgr(), {kTextYes, 0x0032D340});
-        CallEax(kAddButton, Mgr(), {kTextNo, 0x0030CF90});
-    }
-    const uint32_t dialog = CurrentDialog();
-    at<uint8_t>(dialog, 0x5A) = 1;
-    at<uint16_t>(dialog, 0x22) = 1;
-    return Layout();
 }
 
 // MissionSuccessFailMenu_OnRetryYes: the reload flag 0x95ee08 and g_reloading set, the "reboot" command run; al 0
@@ -224,20 +194,9 @@ uint32_t MissionSuccessFailMenu_OnRetryYes() {
 }  // namespace
 }  // namespace
 
-DECOMP_FUNC(00336490) {
-    ctx.eax = decomp::PauseMenu_ShowRestartDialog();
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(00336580) {
     ctx.eax = decomp::PauseMenu_ShowQuitDialog();
     decomp::ReturnCdecl(ctx);
-}
-
-// the menu on the stack (ret 4)
-DECOMP_FUNC(00334070) {
-    ctx.eax = decomp::MissionSuccessFailMenu_ShowRetryDialog(decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
 }
 
 DECOMP_FUNC(0032D340) {
@@ -610,9 +569,6 @@ struct StackDepth {
     ~StackDepth() { t_ctx->esp = saved; }
 };
 
-uint32_t Vtable(uint32_t object) { return at<uint32_t>(object, 0); }
-uint32_t Slot(uint32_t object, uint32_t slot) { return at<uint32_t>(Vtable(object), slot); }
-
 // the stored bests (0x8dce90..0x8dced0) copied into out in the game's order, an 18th 0; eax out
 uint32_t FE_GetStoredBests(uint32_t out) {
     static constexpr uint32_t kFrom[17] = {0x008DCE90, 0x008DCE94, 0x008DCE98, 0x008DCE9C, 0x008DCEA0, 0x008DCEA4,
@@ -625,44 +581,6 @@ uint32_t FE_GetStoredBests(uint32_t out) {
     return out;
 }
 
-// a loading screen's elements hidden (alpha 0 through +0x7c, ebx the menu): its mission pictures from +0x48, its
-// chapter pictures, then its text (+0x78) blanked. eax the last call's
-uint32_t LoadMenu_ClearElements(uint32_t menu, uint32_t missions, uint32_t chapters, uint32_t chapter_count,
-                                uint32_t text) {
-    Pushed esi(t_ctx->esi);
-    Pushed edi(t_ctx->edi);
-    uint32_t eax = 0;
-    for (uint32_t i = 0; i < missions; i++) {
-        const uint32_t o = at<uint32_t>(menu, 0x48 + i * 4);
-        eax = CallRegs(Slot(o, 0x7C), {{kEcx, o}, {kEax, Vtable(o)}, {kEbx, menu}}, {0});
-    }
-    for (uint32_t i = 0; i < chapter_count; i++) {
-        const uint32_t o = at<uint32_t>(menu, chapters + i * 4);
-        eax = CallRegs(Slot(o, 0x7C), {{kEcx, o}, {kEax, eax}, {kEdx, Vtable(o)}, {kEbx, menu}}, {0});
-    }
-    const uint32_t o = at<uint32_t>(menu, text);
-    return CallRegs(Slot(o, 0x78), {{kEcx, o}, {kEax, Vtable(o)}, {kEbx, menu}}, {0x0082DFEB});
-}
-
-// a jmp to a method at the caller's own depth with the caller's one stack argument passed on (the method's ret 4 is
-// the caller's): the call rewrites the dead return slot, which is put back after
-uint32_t TailJumpArg(uint32_t fn, std::initializer_list<RegArg> regs) {
-    X86Context& c = *t_ctx;
-    const uint32_t return_slot = kernel::R32(c.esp), arg = kernel::R32(c.esp + 4);
-    c.esp += 8;
-    const uint32_t eax = CallRegs(fn, regs, {arg});
-    c.esp -= 8;
-    kernel::W32(c.esp, return_slot);
-    return eax;
-}
-
-// the mission failed screen's texts: +0x40 the failed text, then a jmp to +0x44's text set with the caller's argument
-uint32_t MissionSuccessFailMenu_SetFailedText(uint32_t menu) {
-    const uint32_t o = at<uint32_t>(menu, 0x40);
-    const uint32_t eax = CallRegs(Slot(o, 0x6C), {{kEcx, o}, {kEax, Vtable(o)}, {kEsi, menu}}, {0x0082AD18});
-    const uint32_t o2 = at<uint32_t>(menu, 0x44);
-    return TailJumpArg(Slot(o2, 0x6C), {{kEcx, o2}, {kEax, eax}, {kEdx, Vtable(o2)}});
-}
 }  // namespace
 }  // namespace
 
@@ -670,28 +588,6 @@ uint32_t MissionSuccessFailMenu_SetFailedText(uint32_t menu) {
 DECOMP_FUNC(00312D60) {
     ctx.eax = decomp::FE_GetStoredBests(ctx.eax);
     decomp::ReturnCdecl(ctx);
-}
-
-// the loading screens' elements hidden: the menu in ebx
-DECOMP_FUNC(0030DE20) {
-    ctx.eax = decomp::LoadMenu_ClearElements(ctx.ebx, 0x13, 0x98, 3, 0xA8);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(0030DE90) {
-    ctx.eax = decomp::LoadMenu_ClearElements(ctx.ebx, 0x30, 0x10C, 5, 0x124);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(0030DF00) {
-    ctx.eax = decomp::LoadMenu_ClearElements(ctx.ebx, 0x2A, 0xF4, 5, 0x10C);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the menu in esi, one stack argument passed on to the last text set (its ret 4)
-DECOMP_FUNC(0030CFD0) {
-    ctx.eax = decomp::MissionSuccessFailMenu_SetFailedText(ctx.esi);
-    ctx.esp += 4 + 4;
 }
 
 // ---- from a1_r26.cpp ----

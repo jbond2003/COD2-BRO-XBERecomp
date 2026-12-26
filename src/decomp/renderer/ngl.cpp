@@ -3346,9 +3346,6 @@ uint32_t Manager_DeletingDtor(uint32_t self, uint32_t flags, uint32_t tree_dtor,
 }
 }  // namespace
 
-// a reference count raised (the count at the pointer)
-void nglAddRef(uint32_t count) { at<uint32_t>(count, 0) += 1; }
-
 // a quad's texture
 void nglSetQuadTexture(uint32_t quad, uint32_t texture) { at<uint32_t>(quad, 0x60) = texture; }
 
@@ -3427,35 +3424,6 @@ void nglSetClearColor(uint32_t r, uint32_t gr, uint32_t b, uint32_t a) {
     at<uint32_t>(color, 0xC) = a;
 }
 
-// a texture by name, from the texture manager (vtable +8)
-uint32_t nglFindTexture(uint32_t name) {
-    const uint32_t manager = title_global<uint32_t>(kTextureManager);
-    const uint32_t vtable = at<uint32_t>(manager, 0);
-    return CallRegs(at<uint32_t>(vtable, 8), {{&X86Context::ecx, manager}, {&X86Context::eax, vtable}, {&X86Context::edx, name}}, {name});
-}
-
-// a texture released by the texture manager (vtable +0x20, (texture, 0, 0))
-uint32_t nglReleaseTexture(uint32_t texture) {
-    const uint32_t manager = title_global<uint32_t>(kTextureManager);
-    const uint32_t vtable = at<uint32_t>(manager, 0);
-    return CallRegs(at<uint32_t>(vtable, 0x20), {{&X86Context::ecx, manager}, {&X86Context::eax, vtable}, {&X86Context::edx, texture}},
-                    {texture, 0, 0});
-}
-
-// the device's bindings reset: the three bound values cleared, then the device's stream (0x3e75e0, (0, 0, 0)), the
-// renderer's state (0x6a6c0) and the device's pixel shader (0x3e6200) reset; the state counter +2. eax the last
-// call's
-uint32_t nglResetDeviceBindings() {
-    title_global<uint32_t>(0x00903C88) = 0;
-    title_global<uint32_t>(0x00903C8C) = 0;
-    title_global<uint32_t>(0x00903C90) = 0;
-    uint32_t eax = CallEax(0x003E75E0, 0, {0, 0, 0});
-    eax = CallEax(0x0006A6C0, eax, {});
-    eax = CallEax(0x003E6200, eax, {});
-    title_global<uint32_t>(0x009028E0) += 2;
-    return eax;
-}
-
 // the renderer's managers (texture 0x009025f0, mesh file 0x00902a84, mesh 0x00902a80), kept and handed out
 uint32_t& nglTextureManagerPtr() { return title_global<uint32_t>(kTextureManager); }
 uint32_t& nglMeshFileManagerPtr() { return title_global<uint32_t>(0x00902A84); }
@@ -3494,9 +3462,6 @@ void nglSetQuadBlend(uint32_t quad, uint32_t mode, uint32_t param) {
     at<uint32_t>(quad, 0x5C) = param;
 }
 
-// whether the video mode (0x009028bc) is PAL 50 Hz (1)
-uint32_t nglIsPAL50() { return title_global<uint8_t>(0x009028BC) == 1 ? 1 : 0; }
-
 // the next mesh of a mesh file's list (+0x38), and a mesh file's first (+0x138); none for none
 uint32_t nglMeshNext(uint32_t mesh) { return mesh ? at<uint32_t>(mesh, 0x38) : 0; }
 uint32_t nglMeshFileFirstMesh(uint32_t file) { return file ? at<uint32_t>(file, 0x138) : 0; }
@@ -3507,21 +3472,6 @@ void nglListAddTranslucent(uint32_t node) {
     at<uint32_t>(title_global<uint32_t>(kScene), 0x308) = node;
     at<uint32_t>(title_global<uint32_t>(kScene), 0x310) += 1;
 }
-
-// a shader's program: a pixel shader is its program; a vertex shader its program and its declaration
-void nglPixelShader_Init(uint32_t shader, uint32_t program) { at<uint32_t>(shader, 0) = program; }
-void nglVertexShader_Init(uint32_t shader, uint32_t declaration, uint32_t program) {
-    at<uint32_t>(shader, 0) = program;
-    at<uint32_t>(shader, 4) = declaration;
-}
-
-// an index buffer (its memory at +0): set, cleared, and locked at a byte offset (the address of that index)
-void nglIndexBuffer_Init(uint32_t buffer, uint32_t memory) { at<uint32_t>(buffer, 0) = memory; }
-void nglIndexBuffer_Clear(uint32_t buffer) { at<uint32_t>(buffer, 0) = 0; }
-uint32_t nglIndexBuffer_Lock(uint32_t buffer, uint32_t offset) { return (offset >> 1) + at<uint32_t>(buffer, 0); }
-
-// a palette's (its entries at +0) entry set
-void nglPaletteSetEntry(uint32_t palette, uint32_t index, uint32_t color) { at<uint32_t>(at<uint32_t>(palette, 0), index * 4) = color; }
 
 // the state cache's (ecx) fog enable (+0x8b): when it changes, D3D's fog render state (0x003f8498) is set and its
 // dirty bit (0x2000 of 0x003f8320) raised. Returns whether it changed
@@ -3700,20 +3650,6 @@ void nglSetSceneCallback(uint32_t which, uint32_t callback, uint32_t data) {
     if (which > 2) return;
     at<uint32_t>(title_global<uint32_t>(kScene), 0x2E0 + which * 8) = callback;
     at<uint32_t>(title_global<uint32_t>(kScene), 0x2E4 + which * 8) = data;
-}
-
-// a material's four texture pointers (+0x1c, +0x24, +0x2c, +0x34) moved by delta where set (a loaded material
-// relocated). Returns the last
-uint32_t nglMaterial_Relocate4(uint32_t material, uint32_t delta) {
-    uint32_t p = 0;
-    for (uint32_t off = 0x1C; off <= 0x34; off += 8) {
-        p = at<uint32_t>(material, off);
-        if (p) {
-            p += delta;
-            at<uint32_t>(material, off) = p;
-        }
-    }
-    return p;
 }
 
 // the scene's ambient color (the light state at 0x00902e44, +0x60): r, g, b and alpha the constant at 0x007beb50,
@@ -3991,42 +3927,7 @@ bool nglStateCache_Set(uint32_t cache, uint32_t off, uint32_t method, uint32_t v
     return true;
 }
 
-// a shader's pixel shader program (its first word) set on the device (D3DDevice_SetPixelShader 0x3e77e0, stdcall)
-// unless it is the one set last (0x00903c10). Returns the program
-uint32_t nglSetPixelShaderProgramCached(uint32_t shader) {
-    const uint32_t program = at<uint32_t>(shader, 0);
-    if (program == title_global<uint32_t>(0x00903C10)) return program;
-    CallEax(0x003E77E0, program, {program});
-    title_global<uint32_t>(0x00903C10) = at<uint32_t>(shader, 0);
-    return at<uint32_t>(shader, 0);
-}
-
-// a shader's vertex shader (+0) and its declaration (+4) set on the device (0x3e6ea0 and 0x3e6f40, stdcall) unless
-// both are the ones set last (0x00903c08, 0x00903c0c); the declaration is set again (as 0) when it is the same.
-// Returns the vertex shader; `same` whether nothing was set
-uint32_t nglSetVertexShaderCached(uint32_t shader, bool& same) {
-    const uint32_t vs = at<uint32_t>(shader, 0);
-    same = vs == title_global<uint32_t>(0x00903C08) && at<uint32_t>(shader, 4) == title_global<uint32_t>(0x00903C0C);
-    if (same) return vs;
-    CallEax(0x003E6EA0, vs, {vs, 0});
-    const uint32_t decl = at<uint32_t>(shader, 4);
-    if (decl == title_global<uint32_t>(0x00903C0C)) {
-        CallEax(0x003E6F40, decl, {0, 0});
-    } else {
-        CallEax(0x003E6F40, decl, {decl, 0});
-        title_global<uint32_t>(0x00903C0C) = at<uint32_t>(shader, 4);
-    }
-    title_global<uint32_t>(0x00903C08) = at<uint32_t>(shader, 0);
-    return at<uint32_t>(shader, 0);
-}
 }  // namespace
-
-// the cdecl ones: the arguments on the stack; eax, ecx and edx as the game's code leaves them
-DECOMP_FUNC(00063520) {
-    ctx.eax = decomp::Arg(ctx, 0);
-    decomp::nglAddRef(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
 
 DECOMP_FUNC(0005DE20) {
     ctx.eax = decomp::Arg(ctx, 1), ctx.ecx = decomp::Arg(ctx, 0);
@@ -4128,21 +4029,6 @@ DECOMP_FUNC(0005EAA0) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(00063530) {
-    ctx.eax = decomp::nglFindTexture(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00063630) {
-    ctx.eax = decomp::nglReleaseTexture(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00064660) {
-    ctx.eax = decomp::nglResetDeviceBindings();
-    decomp::ReturnCdecl(ctx);
-}
-
 // a texture unlocked: nothing to do on this build
 DECOMP_FUNC(0006A860) { decomp::ReturnCdecl(ctx); }
 
@@ -4151,24 +4037,7 @@ DECOMP_FUNC(0006A860) { decomp::ReturnCdecl(ctx); }
 DECOMP_FUNC(00064570) { decomp::ReturnCdecl(ctx); }
 DECOMP_FUNC(00066960) { decomp::ReturnCdecl(ctx); }
 DECOMP_FUNC(00073AD0) { decomp::ReturnCdecl(ctx); }
-DECOMP_FUNC(000794A0) { decomp::ReturnCdecl(ctx); }
-DECOMP_FUNC(0007A410) { decomp::ReturnCdecl(ctx); }
-DECOMP_FUNC(0007B1A0) { decomp::ReturnCdecl(ctx); }
 DECOMP_FUNC(00080060) { ctx.esp += 4 + 4; }
-
-// the screen's size (640 x 480), and an output wait that is always done (1)
-DECOMP_FUNC(00064640) {
-    ctx.eax = 0x280;
-    decomp::ReturnCdecl(ctx);
-}
-DECOMP_FUNC(00064650) {
-    ctx.eax = 0x1E0;
-    decomp::ReturnCdecl(ctx);
-}
-DECOMP_FUNC(0007BE10) {
-    ctx.eax = 1;
-    decomp::ReturnCdecl(ctx);
-}
 
 // the managers: the getters return them in eax; the setters take them on the stack, eax the value
 DECOMP_FUNC(000633C0) {
@@ -4258,11 +4127,6 @@ DECOMP_FUNC(0005DE40) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(00064560) {
-    ctx.eax = decomp::nglIsPAL50();
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(000674B0) {
     ctx.eax = decomp::nglMeshNext(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
@@ -4279,44 +4143,6 @@ DECOMP_FUNC(00046CA0) {
     decomp::nglListAddTranslucent(node);
     ctx.eax = ctx.edx = decomp::title_global<uint32_t>(0x0090259C);
     decomp::ReturnCdecl(ctx);
-}
-
-// eax the program, ecx the shader
-DECOMP_FUNC(00076210) {
-    ctx.eax = decomp::Arg(ctx, 1), ctx.ecx = decomp::Arg(ctx, 0);
-    decomp::nglPixelShader_Init(ctx.ecx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-// eax the shader, ecx the program, edx the declaration
-DECOMP_FUNC(000761F0) {
-    ctx.eax = decomp::Arg(ctx, 0), ctx.ecx = decomp::Arg(ctx, 2), ctx.edx = decomp::Arg(ctx, 1);
-    decomp::nglVertexShader_Init(ctx.eax, ctx.edx, ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the index buffer in ecx. Init (memory, size; ret 8): al 1 over the memory's upper bytes; Clear; Lock (offset,
-// flags; ret 8): eax the address, edx the memory
-DECOMP_FUNC(0007A3C0) {
-    ctx.eax = (decomp::Arg(ctx, 0) & ~0xFFu) | 1;
-    decomp::nglIndexBuffer_Init(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 8;
-}
-DECOMP_FUNC(0007A3F0) {
-    decomp::nglIndexBuffer_Clear(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-DECOMP_FUNC(0007A400) {
-    ctx.edx = decomp::at<uint32_t>(ctx.ecx, 0);
-    ctx.eax = decomp::nglIndexBuffer_Lock(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 8;
-}
-
-// the palette in ecx, (index, color; ret 8): eax the entries, ecx the color, edx the index
-DECOMP_FUNC(0007B1B0) {
-    const uint32_t palette = ctx.ecx;
-    ctx.eax = decomp::at<uint32_t>(palette, 0), ctx.ecx = decomp::Arg(ctx, 1), ctx.edx = decomp::Arg(ctx, 0);
-    decomp::nglPaletteSetEntry(palette, ctx.edx, ctx.ecx);
-    ctx.esp += 4 + 8;
 }
 
 // the cache in ecx, the flag on the stack (ret 4): al the flag, edx the flag widened when it changed
@@ -4369,10 +4195,6 @@ DECOMP_FUNC(0006A250) {  // nglMeshManager_DeletingDtor
 }
 DECOMP_FUNC(0006A280) {  // nglSection3Manager_DeletingDtor
     ctx.eax = decomp::Manager_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), 0x00069CA0, 0x007BDF30);
-    ctx.esp += 4 + 4;
-}
-DECOMP_FUNC(0007AF30) {  // nglMeshFileCache_DeletingDtor
-    ctx.eax = decomp::Manager_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), 0x00069C60, 0x007C1260);
     ctx.esp += 4 + 4;
 }
 DECOMP_FUNC(00085A10) {  // AnimManager2c9c_DeletingDtor
@@ -4515,13 +4337,6 @@ DECOMP_FUNC(0005E5C0) {
     else if (which == 2) ctx.eax = scene, ctx.ecx = callback, ctx.edx = data;
     else ctx.eax = which - 2;
     decomp::ReturnCdecl(ctx);
-}
-
-// nglMaterial_Relocate4 (ecx the material, delta; ret 4): eax the last pointer, edx the delta
-DECOMP_FUNC(0004EA50) {
-    ctx.edx = decomp::Arg(ctx, 0);
-    ctx.eax = decomp::nglMaterial_Relocate4(ctx.ecx, ctx.edx);
-    ctx.esp += 4 + 4;
 }
 
 // nglSetAmbientColor (r, g, b; cdecl): eax the stored color, ecx and edx its last two lanes, xmm0 the color, xmm1
@@ -4683,37 +4498,6 @@ void StateCacheSetter(X86Context& ctx, uint32_t off, uint32_t method, bool byte)
 // nglStateCache_SetAlphaTestEnable, SetAlphaFunc, SetAlphaRef, SetBlendEnable, SetSrcBlend, SetDestBlend, SetBlendOp
 DECOMP_FUNC(00047DC0) { StateCacheSetter(ctx, 0x50, 0x40300, true); }
 DECOMP_FUNC(00047DF0) { StateCacheSetter(ctx, 0x54, 0x4033C, false); }
-// nglStateCache_SetBlendColor (thiscall, the color on the stack): also kept at 0x003f8454 when it changes; eax
-// unchanged when it does not
-DECOMP_FUNC(00076050) {
-    const uint32_t value = decomp::Arg(ctx, 0);
-    uint32_t eax = ctx.eax;
-    if (decomp::nglStateCache_Set(ctx.ecx, 0x6C, 0x4034C, value, false, eax)) {
-        decomp::title_global<uint32_t>(0x003F8454) = value;
-        ctx.ecx = 0x4034C;
-        ctx.edx = value;
-    }
-    ctx.eax = eax;
-    ctx.esp += 4 + 4;
-}
-
-// nglSetPixelShaderProgramCached (shader; cdecl): eax the program; ecx the one set last when unchanged
-DECOMP_FUNC(000760A0) {
-    const uint32_t last = decomp::title_global<uint32_t>(0x00903C10);
-    const bool same = decomp::at<uint32_t>(decomp::Arg(ctx, 0), 0) == last;
-    ctx.eax = decomp::nglSetPixelShaderProgramCached(decomp::Arg(ctx, 0));
-    if (same) ctx.ecx = last;
-    decomp::ReturnCdecl(ctx);
-}
-
-// nglSetVertexShaderCached (shader; cdecl): eax the vertex shader; ecx the declaration when nothing was set
-DECOMP_FUNC(000760C0) {
-    bool same = false;
-    const uint32_t shader = decomp::Arg(ctx, 0);
-    ctx.eax = decomp::nglSetVertexShaderCached(shader, same);
-    if (same) ctx.ecx = decomp::at<uint32_t>(shader, 4);
-    decomp::ReturnCdecl(ctx);
-}
 namespace decomp {
 namespace {
 
@@ -4773,14 +4557,6 @@ uint32_t nglQuadBatch_Reserve(uint32_t count) {
     return title_global<uint32_t>(0x00909F3C);
 }
 
-// `size` bytes copied into an index buffer (its memory at +0) at byte offset `offset` / 2, words first, then the
-// last bytes (forward, as rep movsd and rep movsb)
-void nglIndexBuffer_Write(uint32_t buffer, uint32_t src, uint32_t size, uint32_t offset) {
-    uint32_t dst = (offset >> 1) + at<uint32_t>(buffer, 0);
-    for (uint32_t i = size >> 2; i; i--, src += 4, dst += 4) at<uint32_t>(dst, 0) = at<uint32_t>(src, 0);
-    for (uint32_t i = size & 3; i; i--, src++, dst++) at<uint8_t>(dst, 0) = at<uint8_t>(src, 0);
-}
-
 // a light's value at a position (its type at +0x28, data at +0x2c): a point light (type 0) evaluated into `out` by
 // nglEvalPointLight (0x6ffc0, cdecl (out, data, position)) and `out` returned; a constant light (type 1) its data;
 // any other 0
@@ -4805,8 +4581,6 @@ static void ArenaAllocWrapper(X86Context& ctx, uint32_t next) {
 }
 DECOMP_FUNC(0001B930) { ArenaAllocWrapper(ctx, 0x009025A8); }  // nglAllocSceneMemory
 DECOMP_FUNC(00066AD0) { ArenaAllocWrapper(ctx, 0x00903C50); }  // nglAllocFrameGpu
-DECOMP_FUNC(00077B30) { ArenaAllocWrapper(ctx, 0x00903C34); }  // nglAllocFrameScratch
-
 // nglDynamicVB_EndFrame (ecx the buffer): eax 0, ecx the buffer + 0x38
 DECOMP_FUNC(00066F20) {
     const uint32_t vb = ctx.ecx;
@@ -4827,14 +4601,6 @@ DECOMP_FUNC(0009D200) {
         ctx.ecx = used, ctx.edx = room;
     }
     decomp::ReturnCdecl(ctx);
-}
-
-// nglIndexBuffer_Write (ecx the buffer; src, size, offset; ret 0xc): eax the size, ecx 0, edx the buffer's memory
-DECOMP_FUNC(0007A420) {
-    const uint32_t buffer = ctx.ecx, size = decomp::Arg(ctx, 1);
-    decomp::nglIndexBuffer_Write(buffer, decomp::Arg(ctx, 0), size, decomp::Arg(ctx, 2));
-    ctx.eax = size, ctx.ecx = 0, ctx.edx = decomp::at<uint32_t>(buffer, 0);
-    ctx.esp += 4 + 0xC;
 }
 
 // nglEvalLight (out, light, position; cdecl): ecx the light unless a point light was evaluated (then as
@@ -4880,24 +4646,6 @@ uint32_t nglMeshBuilder_SetBounds(uint32_t sphere, uint32_t radius) {
 // byte `offset`
 uint32_t nglLockVertexBuffer(uint32_t vb, uint32_t offset) {
     return CallLeave(0x003EBB30, {}, {at<uint32_t>(vb, 8), 0x20}) + offset;
-}
-
-// a skip list's random level (its random bits at `bits`, the pairs left in them at `left`): one level more for each
-// pair of zero bits taken from the bottom, new bits (rand 0x1efcc0, 7 pairs) when they run out; at most 15
-uint32_t nglSkipList_RandomLevel(uint32_t bits, uint32_t left) {
-    uint32_t level = 0;
-    uint32_t pair;
-    do {
-        const int32_t v = at<int32_t>(bits, 0);
-        pair = uint32_t(v) & 3;
-        if (pair == 0) level++;
-        at<int32_t>(bits, 0) = v >> 2;
-        if (--at<uint32_t>(left, 0) == 0) {
-            at<uint32_t>(bits, 0) = CallLeave(0x001EFCC0, {}, {});
-            at<uint32_t>(left, 0) = 7;
-        }
-    } while (pair == 0);
-    return int32_t(level) > 0xF ? 0xF : level;
 }
 
 // the frame statistics (0x00902b60..0x00902c90) cleared; +4 of them 0xff00
@@ -4953,12 +4701,6 @@ DECOMP_FUNC(00066940) {
     ctx.esp += 4 + 8;
 }
 
-// nglSkipList_RandomLevel (ecx the list: bits +0, pairs left +4): eax the level
-DECOMP_FUNC(00064040) {
-    ctx.eax = decomp::nglSkipList_RandomLevel(ctx.ecx, ctx.ecx + 4);
-    decomp::ReturnCdecl(ctx);
-}
-
 // nglResetFrameStats: eax, ecx and edx 0
 DECOMP_FUNC(0006BAD0) {
     decomp::nglResetFrameStats();
@@ -4990,15 +4732,6 @@ uint32_t nglSceneAddRenderTarget(uint32_t texture) {
     return node;
 }
 
-// the vblank mode (0 .. 4): the interval (0x008a2cb0: 0, 1, 2, 1, 2) and whether to wait for it (0x00902878: 0, 0,
-// 0, 1, 1); any other mode is ignored
-void nglSetVBlankMode(uint32_t mode) {
-    static const uint32_t interval[5] = {0, 1, 2, 1, 2};
-    if (mode > 4) return;
-    title_global<uint32_t>(0x008A2CB0) = interval[mode];
-    title_global<uint32_t>(0x00902878) = mode >= 3 ? 1 : 0;
-}
-
 // a mesh of a mesh file by its 32-byte key: the file's mesh list (+0x13c, each node's key at its +0, the next at
 // +0xc) searched. Returns the node, 0 when none matches
 uint32_t nglMeshFileFindMesh(uint32_t key, uint32_t file) {
@@ -5009,45 +4742,6 @@ uint32_t nglMeshFileFindMesh(uint32_t key, uint32_t file) {
         if (i == 8) return node;
     }
     return 0;
-}
-
-// a video mode (0x3c bytes: words at +0, +4, +0xc .. +0x2c, +0x34, +0x38, bytes at +8 .. +0xb and +0x30) copied
-// field by field
-void nglVideoMode_Copy(uint32_t dst, uint32_t src) {
-    for (uint32_t off : {0u, 4u}) at<uint32_t>(dst, off) = at<uint32_t>(src, off);
-    for (uint32_t off = 8; off < 0xC; off++) at<uint8_t>(dst, off) = at<uint8_t>(src, off);
-    for (uint32_t off = 0xC; off < 0x30; off += 4) at<uint32_t>(dst, off) = at<uint32_t>(src, off);
-    at<uint8_t>(dst, 0x30) = at<uint8_t>(src, 0x30);
-    at<uint32_t>(dst, 0x34) = at<uint32_t>(src, 0x34);
-    at<uint32_t>(dst, 0x38) = at<uint32_t>(src, 0x38);
-}
-
-// a video mode filled in from its 14 arguments: words a0 a1 at +0 and +4, bytes a2 a3 a4 at +8 .. +0xa and 0 at +0xb,
-// words a5 .. a13 at +0xc .. +0x2c, 0 at +0x30 and 1.0 (0x0083eb20) at +0x34 and +0x38
-void nglVideoMode_Init(uint32_t mode, const uint32_t a[14]) {
-    for (uint32_t off = 0xC; off < 0x2C; off += 4) at<uint32_t>(mode, off) = 0;
-    at<uint32_t>(mode, 0) = a[0];
-    at<uint32_t>(mode, 4) = a[1];
-    at<uint8_t>(mode, 8) = uint8_t(a[2]);
-    at<uint8_t>(mode, 9) = uint8_t(a[3]);
-    at<uint8_t>(mode, 0xA) = uint8_t(a[4]);
-    at<uint8_t>(mode, 0xB) = 0;
-    for (uint32_t i = 5; i < 14; i++) at<uint32_t>(mode, 0xC + (i - 5) * 4) = a[i];
-    at<uint8_t>(mode, 0x30) = 0;
-    at<float>(mode, 0x34) = g(0x0083EB20);
-    at<float>(mode, 0x38) = g(0x0083EB20);
-}
-
-// a mesh section's pointers moved from one base to another (each field not 0 gets new - old added: +0xc, +0x44,
-// +0x30, +0x38, +4, +0x5c, and the word +0x5c points at). Returns the delta
-uint32_t nglRelocateMeshSection(uint32_t new_base, uint32_t old_base, uint32_t section) {
-    const uint32_t delta = new_base - old_base;
-    for (uint32_t off : {0xCu, 0x44u, 0x30u, 0x38u, 4u, 0x5Cu}) {
-        if (at<uint32_t>(section, off)) at<uint32_t>(section, off) += delta;
-    }
-    const uint32_t p = at<uint32_t>(section, 0x5C);
-    if (p && at<uint32_t>(p, 0)) at<uint32_t>(p, 0) += delta;
-    return delta;
 }
 
 // a material's two texture pointers (+0x18, +0x20) moved by a delta, each when not 0
@@ -5080,46 +4774,9 @@ DECOMP_FUNC(0005E3F0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// nglSetVBlankMode (mode; cdecl): eax the mode, 1 for mode 3
-DECOMP_FUNC(000645C0) {
-    const uint32_t mode = decomp::Arg(ctx, 0);
-    decomp::nglSetVBlankMode(mode);
-    ctx.eax = mode == 3 ? 1 : mode;
-    decomp::ReturnCdecl(ctx);
-}
-
 // nglMeshFileFindMesh (key, file; cdecl): eax the node or 0
 DECOMP_FUNC(00067510) {
     ctx.eax = decomp::nglMeshFileFindMesh(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
-
-// nglVideoMode_Copy (ecx the destination; source; ret 4): eax the destination, ecx the source's +0x38, edx its +0x34
-DECOMP_FUNC(00065420) {
-    const uint32_t dst = ctx.ecx, src = decomp::Arg(ctx, 0);
-    decomp::nglVideoMode_Copy(dst, src);
-    ctx.eax = dst, ctx.ecx = decomp::at<uint32_t>(src, 0x38), ctx.edx = decomp::at<uint32_t>(src, 0x34);
-    ctx.esp += 4 + 4;
-}
-
-// nglVideoMode_Init (ecx the mode; 14 arguments; ret 0x38): eax the mode, ecx 0, edx the last argument, xmm0 1.0
-DECOMP_FUNC(00065380) {
-    uint32_t a[14];
-    for (uint32_t i = 0; i < 14; i++) a[i] = decomp::Arg(ctx, i);
-    const uint32_t mode = ctx.ecx;
-    decomp::nglVideoMode_Init(mode, a);
-    ctx.eax = mode, ctx.ecx = 0, ctx.edx = a[13];
-    ctx.xmm[0].u[0] = decomp::title_global<uint32_t>(0x0083EB20), ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
-    ctx.esp += 4 + 0x38;
-}
-
-// nglRelocateMeshSection (new base, old base, section; cdecl): eax the section's +0x5c, ecx the delta, edx the last
-// field read
-DECOMP_FUNC(0007A450) {
-    const uint32_t section = decomp::Arg(ctx, 2);
-    ctx.ecx = decomp::nglRelocateMeshSection(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), section);
-    ctx.eax = decomp::at<uint32_t>(section, 0x5C);
-    ctx.edx = ctx.eax ? decomp::at<uint32_t>(ctx.eax, 0) : decomp::at<uint32_t>(section, 0x5C);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -5583,24 +5240,6 @@ DECOMP_FUNC(000295D0) {
 }
 namespace decomp {
 
-// the shader constant table (0x00903c9c ..): each entry the address or the first word of one of the game's shader
-// constant blocks (0x008a3xxx ..), a few 0
-void nglInitShaderConstantTable() {
-    static const uint32_t copies[][2] = {
-        {0x00903C9C, 0x008A362C}, {0x00903CD0, 0x008A36AC}, {0x00903CA8, 0x008A3664}, {0x00903CBC, 0x008A3714},
-        {0x00903CE8, 0x008A3C14}, {0x00903CF0, 0x008A3C18}, {0x00903CF8, 0x008A3C1C}, {0x00903D00, 0x008A3C20},
-        {0x00903CC4, 0x008A3D18}, {0x00903CB4, 0x008A3E10}, {0x00903D08, 0x008A3F08}, {0x00903CD8, 0x008A45B8},
-        {0x00903CDC, 0x008A45BC}, {0x00903CE0, 0x008A45C0}, {0x00903CE4, 0x008A45C4}, {0x00903CB0, 0x008A4000},
-        {0x00903CB8, 0x008A40F8}, {0x00903CA4, 0x008A41F0},
-    };
-    for (const auto& c : copies) title_global<uint32_t>(c[0]) = title_global<uint32_t>(c[1]);
-    title_global<uint32_t>(0x00903CD4) = 0x008A33A0;
-    title_global<uint32_t>(0x00903CAC) = 0x008A33A0;
-    title_global<uint32_t>(0x00903CA0) = 0x008A32A0;
-    title_global<uint32_t>(0x00903CC0) = 0x008A31A0;
-    for (uint32_t a : {0x00903CECu, 0x00903CF4u, 0x00903CFCu, 0x00903D04u}) title_global<uint32_t>(a) = 0;
-}
-
 // a render target's sample scale (four floats): a multisampled one's (+0x28 bit 4) the one at 0x00903c70, any other
 // the default (0x00902ef0, set once (guard bit 1 of 0x00902f00) to {1, 1, 0x007bf1c0, 0}). Returns true when the
 // default was set up now
@@ -5619,15 +5258,6 @@ bool nglGetTargetSampleScale(uint32_t out, uint32_t target) {
     return init;
 }
 }  // namespace
-
-// nglInitShaderConstantTable: eax, ecx, edx the last three words read
-DECOMP_FUNC(00076360) {
-    decomp::nglInitShaderConstantTable();
-    ctx.eax = decomp::title_global<uint32_t>(0x008A41F0);
-    ctx.ecx = decomp::title_global<uint32_t>(0x008A4000);
-    ctx.edx = decomp::title_global<uint32_t>(0x008A40F8);
-    decomp::ReturnCdecl(ctx);
-}
 
 // nglGetTargetSampleScale (out, target; cdecl): eax and ecx out, edx the last word copied, xmm0 the default when it
 // was set up now
@@ -6118,33 +5748,6 @@ uint32_t nglMatrixTargetScale(uint32_t out, uint32_t target, uint32_t scale) {
     return out;
 }
 
-// nglNode_CalcWorldMatrix: a mesh node's world matrix (the node's first 0x40 bytes) into `out`; a node whose
-// instance (+0x90) has bit 1 set has its scale (the instance's +0x10) divided out of rows 0..2 (the reciprocal
-// refined once: (2 - r * s) * r, the 2s at 0x007b4770). Returns out
-uint32_t nglNode_CalcWorldMatrix(uint32_t node, uint32_t out) {
-    const uint32_t inst = at<uint32_t>(node, 0x90);
-    uint32_t m[16];
-    if (at<uint8_t>(inst, 0) & 2) {
-        const Vec4_ngl_matrix s = Load_ngl_matrix(inst + 0x10), two = Load_ngl_matrix(0x007B4770);
-        Vec4_ngl_matrix inv;
-        for (int i = 0; i < 4; i++) {
-            const float r = 1.0f / s.v[i];
-            const float rs = r * s.v[i];
-            const float d = two.v[i] - rs;
-            inv.v[i] = d * r;
-        }
-        for (int row = 0; row < 3; row++) {
-            const Vec4_ngl_matrix v = Mul(Load_ngl_matrix(node + row * 16), inv.v[row]);
-            for (int i = 0; i < 4; i++) m[row * 4 + i] = Bits(v.v[i]);
-        }
-        for (int i = 0; i < 4; i++) m[12 + i] = at<uint32_t>(node, 0x30 + i * 4);
-    } else {
-        for (int i = 0; i < 16; i++) m[i] = at<uint32_t>(node, i * 4);
-    }
-    for (int i = 0; i < 16; i++) at<uint32_t>(out, i * 4) = m[i];
-    return out;
-}
-
 // nglNode_GetWorldInverse: a mesh node's world inverse into `out`, made once a frame and kept at +0x80 (0x40 bytes
 // from the frame memory at 0x009025a8, 64-aligned; the sign mask 0x007b4740). Returns out
 uint32_t nglNode_GetWorldInverse(uint32_t node, uint32_t out) {
@@ -6155,7 +5758,6 @@ uint32_t nglNode_GetWorldInverse(uint32_t node, uint32_t out) {
         uint32_t world[16];
         {
             GuestArray<uint32_t, 16> tmp({});
-            nglNode_CalcWorldMatrix(node, tmp.addr());
             for (int i = 0; i < 16; i++) world[i] = at<uint32_t>(tmp.addr(), i * 4);
         }
         RigidInverse(world, 0x007B4740, at<uint32_t>(node, 0x80));
@@ -6296,13 +5898,6 @@ DECOMP_FUNC(00073CE0) {
     using decomp::Arg;
     ctx.eax = decomp::nglMatrixTargetScale(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2));
     decomp::ReturnCdecl(ctx);
-}
-
-// nglNode_CalcWorldMatrix (ecx the node, out; ret 4): eax out, ecx 0 after the copy
-DECOMP_FUNC(000495D0) {
-    ctx.eax = decomp::nglNode_CalcWorldMatrix(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.ecx = 0;
-    ctx.esp += 4 + 4;
 }
 
 // nglNode_ViewDepth (ecx the node): the depth on the x87 stack
@@ -6547,10 +6142,6 @@ struct StackDepth {
 };
 }  // namespace
 uint32_t Shader_GetName(uint32_t out, uint32_t text);
-uint32_t PushDrawNode(uint32_t node, uint32_t list, uint32_t count);
-uint32_t PushOpaque(uint32_t node);
-uint32_t PushTranslucent(uint32_t node);
-void nglListAddNode(uint32_t node);
 void VertexIter_Clone(X86Context& c, uint32_t self, uint32_t alloc, uint32_t base_vtable, uint32_t vtable);
 void Shader_NewVertexIter(X86Context& c, uint32_t self, uint32_t vtable, uint32_t mesh_at = 4);
 }  // namespace
@@ -6561,7 +6152,6 @@ DECOMP_FUNC(00069B00) {  // nglEmpty_GetName
 
 // a node (cdecl) on the list its sort key asks for
 DECOMP_FUNC(00046CD0) {
-    decomp::nglListAddNode(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -6590,12 +6180,6 @@ uint32_t UintMap_Find(X86Context& c, uint32_t map, uint32_t key);
 }  // namespace
 
 using decomp::Arg;
-
-// UintMap_Find: the map and the key's address on the stack (removed by the function)
-DECOMP_FUNC(000231F0) {
-    ctx.eax = decomp::UintMap_Find(ctx, Arg(ctx, 0), Arg(ctx, 1));
-    ctx.esp += 12;
-}
 
 // ---- from sv_cm_small3.cpp ----
 // Small server, collision, script, model and sound helpers, decompiled from drafts of tools/decomp/draft.py and checked against the original with made-up cases
@@ -6639,55 +6223,6 @@ constexpr uint32_t kStrtol = 0x001F0ECF;       // strtol
 constexpr uint32_t kVsprintf = 0x001EEA95;     // vsprintf
 constexpr uint32_t kListAddText = 0x000661C0;  // nglListAddText
 }  // namespace
-
-// nglTextCursor_NextToken: the cursor (ecx: +0 where it is, +4 the text, +8 its length) moved past spaces (not past
-// a newline), the word up to the next space copied to out (at most size - 1 characters) and ended; eax its length
-uint32_t nglTextCursor_NextToken(uint32_t cursor, uint32_t out, uint32_t size) {
-    auto in_text = [&] { return Wrap(at<uint32_t>(cursor, 0) - at<uint32_t>(cursor, 4)) < int32_t(at<uint32_t>(cursor, 8)); };
-    while (in_text()) {
-        const uint32_t p = at<uint32_t>(cursor, 0);
-        if (!Call(kIsSpace, {uint32_t(int32_t(at<int8_t>(p, 0)))})) break;
-        if (at<uint8_t>(p, 0) == '\n') break;
-        at<uint32_t>(cursor, 0) = p + 1;
-    }
-    const uint32_t start = at<uint32_t>(cursor, 0);
-    while (in_text()) {
-        const uint32_t p = at<uint32_t>(cursor, 0);
-        if (Call(kIsSpace, {uint32_t(int32_t(at<int8_t>(p, 0)))})) break;
-        at<uint32_t>(cursor, 0) = p + 1;
-    }
-    int32_t n = Wrap(at<uint32_t>(cursor, 0) - start);
-    const int32_t max = Wrap(size - 1);
-    if (n >= max) n = max;
-    Call(kStrncpy, {out, start, uint32_t(n)});
-    at<uint8_t>(uint32_t(n) + out, 0) = 0;
-    return uint32_t(n);
-}
-
-// nglFontParseKeyInt: the text (*cursor, edx) searched for the key (eax); found, the cursor moved past it and the
-// number after it read by strtol (the cursor its end, in the given base); eax 0 when the key is not there
-uint32_t nglFontParseKeyInt(uint32_t key, uint32_t cursor, uint32_t base) {
-    uint32_t len = 0;
-    while (at<uint8_t>(key, len)) len++;
-    if (!at<uint8_t>(at<uint32_t>(cursor, 0), 0)) return 0;
-    for (;;) {
-        uint32_t i = 0;
-        const uint32_t s = at<uint32_t>(cursor, 0);
-        while (i < len) {
-            const uint8_t c = at<uint8_t>(s, i);
-            if (!c || c != at<uint8_t>(key, i)) break;
-            i++;
-        }
-        if (i == len) {
-            const uint32_t p = at<uint32_t>(cursor, 0) + len;
-            at<uint32_t>(cursor, 0) = p;
-            return Call(kStrtol, {p, cursor, base});
-        }
-        const uint32_t p = at<uint32_t>(cursor, 0) + 1;
-        at<uint32_t>(cursor, 0) = p;
-        if (!at<uint8_t>(p, 0)) return 0;
-    }
-}
 
 // nglListAddTextf: the format (8th argument) printed with the arguments after it into a 1 KB buffer, then added as
 // nglListAddText (font, buffer, the six arguments between)
@@ -6804,18 +6339,6 @@ uint32_t nglGetTextExtent(uint32_t a, uint32_t eax_in) {
     return eax;
 }
 }  // namespace
-
-// nglTextCursor_NextToken (ecx the cursor; out, size; ret 8): eax the length
-DECOMP_FUNC(00063B80) {
-    ctx.eax = decomp::nglTextCursor_NextToken(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    ctx.esp += 4 + 8;
-}
-
-// nglFontParseKeyInt (eax the key, edx the cursor; base; cdecl): eax the number, 0 when not found
-DECOMP_FUNC(000654E0) {
-    ctx.eax = decomp::nglFontParseKeyInt(ctx.eax, ctx.edx, decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
 
 // nglListAddTextf (font, x, y, ..., format, ...; cdecl)
 DECOMP_FUNC(00066490) {

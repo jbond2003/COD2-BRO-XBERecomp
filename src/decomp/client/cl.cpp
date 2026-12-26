@@ -22,51 +22,6 @@ namespace {
 
 using namespace decomp::regs;
 
-// Live_ReturnTrue_220D30 (00220D30): returns true in al
-void Live_ReturnTrue_220D30(X86Context& c) {
-    SetLow8(c.eax, 0x1u);
-    return Ret(c);
-}
-
-// Live_ReturnTrue_220D70 (00220D70): returns true in al
-void Live_ReturnTrue_220D70(X86Context& c) {
-    SetLow8(c.eax, 0x1u);
-    return Ret(c);
-}
-
-// Live_ClearFlag_8DD120 (00220D80): clears the byte flag 0x8DD120
-void Live_ClearFlag_8DD120(X86Context& c) {
-    W8(0x8DD120u, uint8_t(0x0u));
-    return Ret(c);
-}
-
-// Live_Stub_220F70 (00220F70): does nothing (ret 4)
-void Live_Stub_220F70(X86Context& c) {
-    return Ret(c, 0x4);
-}
-
-// Live_Stub_220F80 (00220F80): does nothing (ret 0xC)
-void Live_Stub_220F80(X86Context& c) {
-    return Ret(c, 0xC);
-}
-
-// Live_Stub_220F90 (00220F90): does nothing (ret 0xC)
-void Live_Stub_220F90(X86Context& c) {
-    return Ret(c, 0xC);
-}
-
-// Live_ReturnZero_220FA0 (00220FA0): returns 0 (ret 8)
-void Live_ReturnZero_220FA0(X86Context& c) {
-    c.eax = 0u;
-    return Ret(c, 0x8);
-}
-
-// Live_ReturnZero_220FB0 (00220FB0): returns 0 (ret 4)
-void Live_ReturnZero_220FB0(X86Context& c) {
-    c.eax = 0u;
-    return Ret(c, 0x4);
-}
-
 // Live_ReturnFalse_220FC0 (00220FC0): returns false in al (ret 8)
 void Live_ReturnFalse_220FC0(X86Context& c) {
     SetLow8(c.eax, 0u);
@@ -98,14 +53,6 @@ void Live_Callback_223130(X86Context& c) {
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(00220D30) { decomp::Live_ReturnTrue_220D30(ctx); }
-DECOMP_FUNC(00220D70) { decomp::Live_ReturnTrue_220D70(ctx); }
-DECOMP_FUNC(00220D80) { decomp::Live_ClearFlag_8DD120(ctx); }
-DECOMP_FUNC(00220F70) { decomp::Live_Stub_220F70(ctx); }
-DECOMP_FUNC(00220F80) { decomp::Live_Stub_220F80(ctx); }
-DECOMP_FUNC(00220F90) { decomp::Live_Stub_220F90(ctx); }
-DECOMP_FUNC(00220FA0) { decomp::Live_ReturnZero_220FA0(ctx); }
-DECOMP_FUNC(00220FB0) { decomp::Live_ReturnZero_220FB0(ctx); }
 DECOMP_FUNC(00220FC0) { decomp::Live_ReturnFalse_220FC0(ctx); }
 DECOMP_FUNC(002210E0) { decomp::Live_ReturnZero_2210E0(ctx); }
 DECOMP_FUNC(002210F0) { decomp::Live_ReturnZero_2210F0(ctx); }
@@ -410,15 +357,6 @@ KEY_COMMAND(002B48C0, 0x00933f00, IN_KeyDown)  // IN_RightDown
 KEY_COMMAND(002B48D0, 0x00933ee8, IN_KeyUp)  // IN_LeftUp
 KEY_COMMAND(002B48E0, 0x00933ee8, IN_KeyDown)  // IN_LeftDown
 
-// IN_KeyDown and IN_KeyUp: the button in esi
-DECOMP_FUNC(002ABFE0) {
-    decomp::IN_KeyDown(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-DECOMP_FUNC(002ABF50) {
-    decomp::IN_KeyUp(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
 #define CL_COMMAND(addr, ...)       \
     DECOMP_FUNC(addr) {             \
         decomp::__VA_ARGS__;        \
@@ -463,245 +401,9 @@ constexpr uint32_t kLook = 0x0098B800;      // the look speeds (pitch, yaw, roll
 constexpr uint32_t kViewAngles = 0x00961798;  // cl.viewangles (pitch, yaw)
 constexpr uint32_t kFrameMsec = 0x0092BE90;   // cls.frametime (ms)
 
-// a call into recompiled code from the game's esp, every register as the game has it and left as the callee leaves
-// it; the arguments it pushes are taken off again
-uint32_t Raw(uint32_t fn, std::initializer_list<uint32_t> args) {
-    X86Context& c = *t_ctx;
-    const uint32_t esp = c.esp;
-    for (const uint32_t* p = args.end(); p != args.begin();) {
-        c.esp -= 4;
-        kernel::W32(c.esp, *--p);
-    }
-    c.esp -= 4;
-    kernel::W32(c.esp, 0xFFFFFFF0u);  // calls return through the host stack
-    {
-        X86GuestFp guest_fp(c);
-        x86_icall(c, kernel::g_base, fn);
-    }
-    c.esp = esp;
-    return c.eax;
-}
-
-float F_cl_angles(uint32_t a) { return kernel::G<float>(a); }
-void Ld(X86Context& c, int r, float v) {
-    c.xmm[r].u[1] = c.xmm[r].u[2] = c.xmm[r].u[3] = 0;
-    c.xmm[r].f[0] = v;
-}
-void Zero(X86Context& c, int r) { c.xmm[r].u[0] = c.xmm[r].u[1] = c.xmm[r].u[2] = c.xmm[r].u[3] = 0; }
-
-// ucomiss a, b then lahf (eax's ah set from the flags); true when equal and ordered
-bool Equal(X86Context& c, float a, float b) {
-    const bool u = std::isnan(a) || std::isnan(b);
-    const uint32_t zf = u || a == b, cf = u || a < b;
-    c.eax = (c.eax & 0xFFFF00FFu) | ((zf << 6 | uint32_t(u) << 2 | 2u | cf) << 8);
-    return zf && !u;
-}
-
-// a key's state (CL_KeyState) in xmm0
-float KeyState(X86Context& c, uint32_t button) {
-    c.eax = button;
-    Raw(kKeyState, {});
-    return c.xmm[0].f[0];
-}
-
-// the ease factor pow(the double at 0x83ed90, |d| * 0x83ed98) of a distance d (its bits through reg, stored at the game's slot
-// first), left on the x87 stack as the game's call leaves it
-void PowOf(X86Context& c, float d, uint32_t X86Context::*const reg) {
-    X86Context& ctx = c;
-    c.*reg = std::bit_cast<uint32_t>(d) & 0x7FFFFFFFu;
-    const float a = std::bit_cast<float>(c.*reg);
-    x87_push(ctx, X87(double(a) * double(g(0x0083ED98))));
-    x87_push(ctx, kernel::G<double>(0x0083ED90));  // a double constant
-    Raw(kCrtPow, {});
-}
-
-// the factor, clamped to 0x83eb24 below and 0x83ece8 above, worked out again for each test as the game does; the
-// three distance slots are the game's (registers ecx/edx/eax in turn for the bits)
-float Factor(X86Context& c, float d, uint32_t X86Context::*const regs[3]) {
-    X86Context& ctx = c;
-    PowOf(c, d, regs[0]);
-    bool low = double(g(0x0083EB24)) > X87_ST(0);
-    x87_pop(ctx);
-    if (low) return g(0x0083EB24);
-    PowOf(c, d, regs[1]);
-    const double r = X87_ST(0);
-    const bool high = r > double(g(0x0083ECE8));
-    x87_pop(ctx);
-    if (high) return g(0x0083ECE8);
-    PowOf(c, d, regs[2]);
-    const float f = float(X87_ST(0));
-    x87_pop(ctx);
-    return f;
-}
-
-float CvtSi(X86Context& c, int r, int32_t v) {
-    c.xmm[r].f[0] = float(v);
-    return c.xmm[r].f[0];
-}
 }  // namespace
 
-// CL_AdjustAngles: with the pad's look ease on (0x929c28's integer), the look buttons give targets for pitch and yaw
-// (0x83eda4 for the first of a pair, 0x83eb68 for the second, times the zoom sensitivity 0x93e6b4 while zoomed,
-// 0x933fd0); each look speed (0x98b800) eases towards its target by frametime times a factor
-// pow(0x83ed90, |speed - target| * 0x83ed98) clamped to 0x83eb24..0x83ece8, times 0x83eda0 (0x83ed9c when the
-// target is 0) and 0x83eb4c, not passing it; then the view angles move by the speeds. Without it, the key buttons
-// turn the view directly by cl_yawspeed and cl_pitchspeed times frametime (and the zoom sensitivity).
-void CL_AdjustAngles(X86Context& c) {
-    const uint32_t esp0 = c.esp, esi0 = c.esi, edi0 = c.edi;
-    auto& x = c.xmm;
-    const uint32_t e = esp0 - 0x34;  // the game's esp after its locals and esi
-    c.esp = e;
-    c.eax = kernel::R32(0x00929C28);
-    c.ecx = kernel::R32(c.eax + 0x20);
-    if (c.ecx != 0) {
-        const uint32_t target = e + 0x28;  // pitch, yaw, roll
-        Zero(c, 2);
-        x[4] = x[2];
-        x[3] = x[2];
-        kernel::G<float>(target + 8) = x[2].f[0];
-        kernel::G<float>(target + 4) = x[4].f[0];
-        kernel::G<float>(target) = x[3].f[0];
-        KeyState(c, 0x00933F00);
-        Ld(c, 5, g(0x0083EDA4));
-        Ld(c, 6, g(0x0083EB68));
-        if (!Equal(c, x[0].f[0], x[2].f[0])) {
-            x[4] = x[5];
-            kernel::G<float>(target + 4) = x[4].f[0];
-        } else if (KeyState(c, 0x00933EE8), !Equal(c, x[0].f[0], x[2].f[0])) {
-            x[4] = x[6];
-            kernel::G<float>(target + 4) = x[4].f[0];
-        }
-        KeyState(c, 0x00933F48);
-        if (!Equal(c, x[0].f[0], x[2].f[0])) {
-            x[3] = x[5];
-            kernel::G<float>(target) = x[3].f[0];
-        } else if (KeyState(c, 0x00933F60), !Equal(c, x[0].f[0], x[2].f[0])) {
-            x[3] = x[6];
-            kernel::G<float>(target) = x[3].f[0];
-        }
-        c.eax = kernel::R32(0x00933FD0);
-        if (c.eax != 0) {
-            c.eax = kernel::R32(0x0093E6B4);
-            Ld(c, 0, F_cl_angles(c.eax + 0x1C));
-            x[0].f[0] = x[0].f[0] * x[3].f[0];
-            kernel::G<float>(target) = x[0].f[0];
-            Ld(c, 0, F_cl_angles(c.eax + 0x1C));
-            x[0].f[0] = x[0].f[0] * x[4].f[0];
-            kernel::G<float>(target + 4) = x[0].f[0];
-            Ld(c, 0, F_cl_angles(c.eax + 0x1C));
-            x[0].f[0] = x[0].f[0] * x[2].f[0];
-            kernel::G<float>(target + 8) = x[0].f[0];
-        }
-        c.esp = e - 4;
-        c.edi = kernel::R32(kFrameMsec);
-        const int32_t msec = int32_t(c.edi);
-        for (c.esi = 0; int32_t(c.esi) < 0xC; c.esi += 4) {
-            const uint32_t look = kLook + c.esi;
-            const float t = F_cl_angles(target + c.esi);
-            Ld(c, 0, t);
-            const bool zero = Equal(c, t, x[2].f[0]);
-            Ld(c, 0, zero ? g(0x0083ED9C) : g(0x0083EDA0));
-            const float speed = x[0].f[0];
-            const float cur = F_cl_angles(look);
-            Ld(c, 0, cur);
-            if (t > cur) {
-                // rising towards the target
-                x[0].f[0] = x[0].f[0] - t;
-                const float d = x[0].f[0];
-                static uint32_t X86Context::*const regs[3] = {&X86Context::ecx, &X86Context::edx,
-                                                                    &X86Context::eax};
-                Ld(c, 1, Factor(c, d, regs));
-                CvtSi(c, 0, msec);
-                x[0].f[0] = x[0].f[0] * x[1].f[0];
-                x[0].f[0] = x[0].f[0] * speed;
-                x[0].f[0] = x[0].f[0] * g(0x0083EB4C);
-                x[0].f[0] = x[0].f[0] + F_cl_angles(look);
-                const bool past = x[0].f[0] > t;
-                kernel::G<float>(look) = x[0].f[0];
-                if (past) {
-                    c.ecx = std::bit_cast<uint32_t>(t);
-                    kernel::W32(look, c.ecx);
-                }
-            } else {
-                if (!(cur > t)) continue;  // equal (or unordered): xmm2 not cleared again
-                // falling towards the target
-                Ld(c, 0, cur);
-                x[0].f[0] = x[0].f[0] - t;
-                const float d = x[0].f[0];
-                static uint32_t X86Context::*const regs[3] = {&X86Context::edx, &X86Context::eax,
-                                                                    &X86Context::ecx};
-                Ld(c, 0, Factor(c, d, regs));
-                CvtSi(c, 1, msec);
-                x[1].f[0] = x[1].f[0] * x[0].f[0];
-                x[1].f[0] = x[1].f[0] * speed;
-                x[1].f[0] = x[1].f[0] * g(0x0083EB4C);
-                Ld(c, 0, F_cl_angles(look));
-                x[0].f[0] = x[0].f[0] - x[1].f[0];
-                Ld(c, 1, t);
-                const bool past = x[1].f[0] > x[0].f[0];
-                kernel::G<float>(look) = x[0].f[0];
-                if (past) {
-                    c.edx = std::bit_cast<uint32_t>(t);
-                    kernel::W32(look, c.edx);
-                }
-            }
-            Zero(c, 2);
-        }
-        // the view angles moved by the speeds
-        Ld(c, 1, g(0x0083EB4C));
-        CvtSi(c, 0, msec);
-        x[2] = x[0];
-        x[2].f[0] = x[2].f[0] * F_cl_angles(kLook + 4);
-        x[0].f[0] = x[0].f[0] * F_cl_angles(kLook);
-        x[2].f[0] = x[2].f[0] * x[1].f[0];
-        x[2].f[0] = x[2].f[0] + F_cl_angles(kViewAngles + 4);
-        x[0].f[0] = x[0].f[0] * x[1].f[0];
-        x[0].f[0] = x[0].f[0] + F_cl_angles(kViewAngles);
-        kernel::G<float>(kViewAngles + 4) = x[2].f[0];
-        kernel::G<float>(kViewAngles) = x[0].f[0];
-    } else {
-        // the key buttons turn the view directly
-        c.eax = kernel::R32(0x00933FD0);
-        CvtSi(c, 2, int32_t(kernel::R32(kFrameMsec)));
-        if (c.eax != 0) {
-            c.eax = kernel::R32(0x0093E6B4);
-            x[2].f[0] = x[2].f[0] * F_cl_angles(c.eax + 0x1C);
-        }
-        c.eax = kernel::R32(0x00933FB8);
-        x[2].f[0] = x[2].f[0] * g(0x0083EB4C);
-        if (c.eax == 0) {
-            c.esi = kernel::R32(0x00929B1C);  // cl_yawspeed
-            KeyState(c, 0x00933F00);
-            Ld(c, 3, F_cl_angles(kViewAngles + 4));
-            x[0].f[0] = x[0].f[0] * x[2].f[0];
-            x[0].f[0] = x[0].f[0] * F_cl_angles(c.esi + 0x1C);
-            x[3].f[0] = x[3].f[0] - x[0].f[0];
-            kernel::G<float>(kViewAngles + 4) = x[3].f[0];
-            KeyState(c, 0x00933EE8);
-            x[0].f[0] = x[0].f[0] * x[2].f[0];
-            x[0].f[0] = x[0].f[0] * F_cl_angles(c.esi + 0x1C);
-            x[0].f[0] = x[0].f[0] + x[3].f[0];
-            kernel::G<float>(kViewAngles + 4) = x[0].f[0];
-        }
-        c.esi = kernel::R32(0x00934A60);  // cl_pitchspeed
-        KeyState(c, 0x00933F48);
-        x[0].f[0] = x[0].f[0] * F_cl_angles(c.esi + 0x1C);
-        Ld(c, 3, F_cl_angles(kViewAngles));
-        x[0].f[0] = x[0].f[0] * x[2].f[0];
-        x[3].f[0] = x[3].f[0] - x[0].f[0];
-        kernel::G<float>(kViewAngles) = x[3].f[0];
-        KeyState(c, 0x00933F60);
-        x[0].f[0] = x[0].f[0] * F_cl_angles(c.esi + 0x1C);
-        x[0].f[0] = x[0].f[0] * x[2].f[0];
-        x[0].f[0] = x[0].f[0] + x[3].f[0];
-        kernel::G<float>(kViewAngles) = x[0].f[0];
-    }
-    c.esi = esi0, c.edi = edi0;
-    c.esp = esp0 + 4;
-}
 }  // namespace
-
-DECOMP_FUNC(002B4170) { decomp::CL_AdjustAngles(ctx); }
 
 // ---- from cl_buttons.cpp ----
 // The client's user command buttons, decompiled: the key buttons held or pressed since the last command set as the
@@ -711,33 +413,8 @@ DECOMP_FUNC(002B4170) { decomp::CL_AdjustAngles(ctx); }
 namespace decomp {
 namespace {
 
-// CL_CmdButtons: each key button (kbutton_t, 0x18 bytes: +0 held, +4 pressed since the last command; the pressed
-// flag cleared) sets its bit in the command's buttons (+4, +5): the seven at 0x934030 bits 0 to 6 of +4, the seven at
-// 0x9340f0 bits 0 to 6 of +5; bit 7 of +4 when 0x92eff0 is set and 0x92bdf4 is not, bit 2 of +5 when 0x961770 is set.
-// ecx 0, edx the first button's held word with its low byte 0x40
-void CL_CmdButtons(uint32_t cmd) {
-    for (uint32_t row = 0; row < 2; row++) {
-        const uint32_t first = row == 0 ? 0x00934030u : 0x009340F0u;
-        for (uint32_t i = 0; i < 7; i++) {
-            const uint32_t button = first + i * 0x18;
-            if (title_global<uint32_t>(button) != 0 || title_global<uint32_t>(button + 4) != 0)
-                at<uint8_t>(cmd, 4 + row) |= uint8_t(1u << i);
-            title_global<uint32_t>(button + 4) = 0;
-        }
-    }
-    if (title_global<uint32_t>(0x0092EFF0) != 0 && title_global<uint32_t>(0x0092BDF4) == 0) at<uint8_t>(cmd, 4) |= 0x80;
-    if (title_global<uint32_t>(0x00961770) != 0) at<uint8_t>(cmd, 5) |= 0x04;
-    t_ctx->ecx = 0;
-    t_ctx->edx = (title_global<uint32_t>(0x00934030) & ~0xFFu) | 0x40;
-}
 }  // namespace
 }  // namespace
-
-// the command in eax
-DECOMP_FUNC(002ABC30) {
-    decomp::CL_CmdButtons(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from cl_cmds.cpp ----
 // The client's console commands and small setup pieces: key bindings cleared, button names translated, commands
@@ -770,45 +447,6 @@ uint32_t ClearBinding(uint32_t key) {
     return s;
 }
 }  // namespace
-
-// a button's display name (eax): "t:" names copied without the prefix into `out` (ecx, "%s") and `out` returned;
-// otherwise the name's entry in the 19 button names (0x8d5a98: name, value) or 0
-uint32_t Key_TranslateButtonName(uint32_t name, uint32_t out) {
-    if (Call(0x001F1486, {name, 0x008377B0, 2}) == 0) {
-        Call(0x001EE901, {out, 0x0082DDD4, name + 2});
-        return out;
-    }
-    for (uint32_t i = 0; i < 0x13; i++)
-        if (Call(0x001F1443, {name, title_global<uint32_t>(0x008D5A98 + i * 8)}) == 0) return title_global<uint32_t>(0x008D5A9C + i * 8);
-    return 0;
-}
-
-// the URL command: its first argument opened (0x441c0, "open", 99999); when that fails and there are 4 or more
-// arguments, the third read as a number (atoi). eax as the code leaves it
-uint32_t CL_ShellExecute_URL_f() {
-    const uint32_t url = title_global<uint32_t>(kCmdArgc) <= 1 ? kEmpty : title_global<uint32_t>(kCmdArgv1);
-    if (url == 0) return 0;
-    const uint32_t r = Call(0x000441C0, {url, 0x00834430, 0x1869F});
-    if (r != 0) return r;
-    const int32_t argc = title_global<int32_t>(kCmdArgc);
-    if (argc < 4) return uint32_t(argc);
-    return Call(0x001EEB81, {title_global<uint32_t>(kCmdArgv3)});
-}
-
-// a command forwarded to the server while connected (0x92bdf0 state 2) with arguments: the arguments from the first
-// (0x2aaa10, eax 1) copied (strncpy, 127 bytes and a 0) into the next of the 64 reliable command slots (0x92f5fc,
-// 0x80 bytes, counter 0x92f5f4). eax as the code leaves it (the caller's when not connected)
-uint32_t CL_ForwardToServer_f(uint32_t eax) {
-    if (title_global<uint32_t>(0x0092BDF0) != 2) return eax;
-    if (title_global<int32_t>(kCmdArgc) <= 1) return 1;
-    const uint32_t args = CallEax(0x002AAA10, 1, {});  // Cmd_ArgsFrom(eax 1)
-    const uint32_t n = title_global<uint32_t>(0x0092F5F4) + 1;
-    title_global<uint32_t>(0x0092F5F4) = n;
-    const uint32_t slot = ((n & 0x3F) << 7) + 0x0092F5FC;
-    const uint32_t r = Call(0x001EED80, {slot, args, 0x7F});
-    at<uint8_t>(slot, 0x7F) = 0;
-    return r;
-}
 
 // every key's binding cleared; eax the last binding word seen
 uint32_t Key_Unbindall_f() {
@@ -847,34 +485,6 @@ uint32_t CL_ResetLocalConnection(const uint32_t (&v)[5]) {
     const uint32_t state = (title_global<uint32_t>(0x0093F7F8) != 0 ? 4u : 0u) + 1;
     title_global<uint32_t>(0x0092BDF0) = state;
     return state;
-}
-
-// the controller config (esi, 1 to 3, else the fourth) stored in cg_controllerconfig and its style_e/f/g/h.cfg
-// executed (Cbuf_AddText 0x2aabb0 with eax, then 0x2c62b0)
-uint32_t CL_ExecControllerConfig(uint32_t config) {
-    const float f = float(int32_t(config));
-    Call(0x0029FDD0, {0x0082E084, Bits(f)});
-    uint32_t cmd = 0x0082DFF4;
-    if (config == 1) cmd = 0x0082E030;
-    else if (config == 2) cmd = 0x0082E01C;
-    else if (config == 3) cmd = 0x0082E008;
-    const uint32_t r = CallEax(0x002AABB0, cmd, {});
-    return CallEax(0x002C62B0, r, {});
-}
-
-// the loading subtitle's timer (0x92708c) moved on by `ms` (times 0.001, x87); once past its end (0x926e24) while the
-// loading screen is up (0x95f474), the next subtitle line shown (0x32f650 of 0x926e30, eax 0, through the caller's
-// argument slot `slot`). eax as the code leaves it
-uint32_t SCR_UpdateLoadingSubtitle(uint32_t slot) {
-    double t = double(int32_t(kernel::R32(slot)));
-    t = X87(t * title_global<double>(0x0083EF88));
-    t = X87(t + double(title_global<float>(0x0092708C)));
-    title_global<float>(0x0092708C) = float(t);
-    const uint32_t screen = title_global<uint32_t>(0x0095F474);
-    if (screen == 0) return 0;
-    if (!(title_global<float>(0x0092708C) > title_global<float>(0x00926E24))) return screen;
-    kernel::W32(slot, 0x00926E30);
-    return CallEax(0x0032F650, 0, {0x00926E30});
 }
 
 // the user command made for this frame into `out` (ebx): the view angles moved (CL_AdjustAngles), and unless the
@@ -1019,73 +629,7 @@ uint32_t Key_KeynumToString(int32_t key, uint32_t translate) {
     return KeyHexName(key);
 }
 
-// the bindings listed: each bound key's name made as Key_KeynumToString does (the printing is gone from this build)
-uint32_t Key_Bindlist_f() {
-    for (int32_t k = 0; k < 0x100; k++) {
-        const uint32_t b = title_global<uint32_t>(kBindings + uint32_t(k) * 8);
-        if (b == 0 || at<uint8_t>(b, 0) == 0) continue;
-        if (k > 0x20 && k < 0x7F && k != 0x22) {
-            title_global<uint8_t>(0x0098B5C8) = uint8_t(Call(0x001EFD6D, {uint32_t(k)}));
-            title_global<uint8_t>(0x0098B5C9) = 0;
-            if (k != 0x3B) continue;
-        }
-        if (KeyTableName(0x008D30B8, k) == 0) KeyHexName(k);
-    }
-    // what the last key leaves in eax: its binding when it has none, its record in the names, or its first digit
-    const uint32_t b = title_global<uint32_t>(kBindings + 0xFF * 8);
-    if (b == 0 || at<uint8_t>(b, 0) == 0) return b;
-    for (uint32_t r = 0x008D30B8; title_global<uint32_t>(r) != 0; r += 8)
-        if (title_global<uint32_t>(r + 4) == 0xFF) return r;
-    return 0x0F + 0x57;
-}
-
-// the pad's moves added to the command (ecx): the speed button (+4 bit 0x10) set by the run mode cvar (0x929c04: 2
-// always, 1 never, else when cl_run 0x934c70 equals the speed key 0x933fd0); the frame scale (msec 0x92be90, times
-// the run scale 0x93e6b4 while running, times 0.001); the side move (+0x15, from 0x961750) and up move (+0x16,
-// 0x961758) added and kept to -128..127; the forward axis (0x961754) added to the forward move (+0x14) the same way,
-// or with the look cvar (0x9341b0) turned into pitch (0x961798) by the pitch speed (0x934a60) and the scale
-void CL_JoystickMove(uint32_t cmd) {
-    auto clamp = [](int32_t v) -> uint8_t { return v < -128 ? 0x80 : v > 127 ? 0x7F : uint8_t(v); };
-    const int32_t mode = at<int32_t>(title_global<uint32_t>(0x00929C04), 0x20);
-    if (mode != 1) {
-        if (mode == 2 || (at<uint32_t>(title_global<uint32_t>(0x00934C70), 0x20) ^ title_global<uint32_t>(0x00933FD0)) == 0)
-            at<uint8_t>(cmd, 4) |= 0x10;
-    }
-    float f = float(title_global<int32_t>(0x0092BE90));
-    if (title_global<uint32_t>(0x00933FD0) != 0) f = f * at<float>(title_global<uint32_t>(0x0093E6B4), 0x1C);
-    f = f * g(0x0083EB4C);
-    X86Context& ctx = *t_ctx;
-    ctx.xmm[0].f[0] = f;  // xmm0 left holding the scale
-    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
-    at<uint8_t>(cmd, 0x15) = clamp(Wrap(uint32_t(int32_t(at<int8_t>(cmd, 0x15))) + title_global<uint32_t>(0x00961750)));
-    if (title_global<uint32_t>(0x009341B0) != 0) {
-        float x = float(title_global<int32_t>(0x00961754));
-        x = x * at<float>(title_global<uint32_t>(0x00934A60), 0x1C);
-        x = x * f;
-        x = x + title_global<float>(0x00961798);
-        title_global<float>(0x00961798) = x;
-    } else {
-        at<uint8_t>(cmd, 0x14) = clamp(Wrap(uint32_t(int32_t(at<int8_t>(cmd, 0x14))) + title_global<uint32_t>(0x00961754)));
-    }
-    at<uint8_t>(cmd, 0x16) = clamp(Wrap(uint32_t(int32_t(at<int8_t>(cmd, 0x16))) + title_global<uint32_t>(0x00961758)));
-}
 }  // namespace
-
-// the name in eax, the output in ecx
-DECOMP_FUNC(00292EE0) {
-    ctx.eax = decomp::Key_TranslateButtonName(ctx.eax, ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(002B31F0) {
-    ctx.eax = decomp::CL_ShellExecute_URL_f();
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(002B32B0) {
-    ctx.eax = decomp::CL_ForwardToServer_f(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
 
 DECOMP_FUNC(002C1D60) {
     ctx.eax = decomp::Key_Unbindall_f();
@@ -1101,18 +645,6 @@ DECOMP_FUNC(002C1DB0) {
 DECOMP_FUNC(002C1B80) {
     const uint32_t v[5] = {decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3), decomp::Arg(ctx, 4)};
     ctx.eax = decomp::CL_ResetLocalConnection(v);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the config in esi
-DECOMP_FUNC(00331030) {
-    ctx.eax = decomp::CL_ExecControllerConfig(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
-// cdecl: the milliseconds
-DECOMP_FUNC(00331F70) {
-    ctx.eax = decomp::SCR_UpdateLoadingSubtitle(ctx.esp + 4);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -1139,17 +671,6 @@ DECOMP_FUNC(002AB980) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(002B3370) {
-    ctx.eax = decomp::Key_Bindlist_f();
-    decomp::ReturnCdecl(ctx);
-}
-
-// the command in ecx
-DECOMP_FUNC(002B3E60) {
-    decomp::CL_JoystickMove(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
 // ---- from cl_draw.cpp ----
 // The client's small screen draws, decompiled: a console character, the loading icon, the front end's pillarbox
 // bars, and the console's typed characters filtered.
@@ -1167,38 +688,6 @@ constexpr uint32_t kQuadTexture = 0x0005DE20;
 constexpr uint32_t kQuadBlend = 0x0005DE40;
 constexpr uint32_t kQuadDraw = 0x0005E270;
 
-// SCR_DrawSmallChar (the character in ecx; x and y in the 640x480 console grid on the stack): white, 8 wide and a
-// third of the scale high, the virtual screen (0x92bf3c by 0x92bf40) scaled to 640x480, y moved down 16; the
-// character's text made with va("%c") and drawn by the renderer's stretched text (0x928578). The width and height
-// are stored over the two argument slots, as the game's code does
-uint32_t SCR_DrawSmallChar(uint32_t ch) {
-    X86Context& c = *t_ctx;
-    const uint32_t entry = c.esp;
-    const uint32_t x_slot = entry - 0x14, y_slot = entry - 0x18, color = entry - 0x10;
-    for (uint32_t i = 0; i < 4; i++) kernel::W32(color + i * 4, title_global<uint32_t>(0x0083EB20));
-    const float width = float(title_global<int32_t>(0x0092BF3C));
-    const float height = float(title_global<int32_t>(0x0092BF40));
-    const float sx = g(0x0083EC0C) / width;
-    const float x = float(int32_t(kernel::R32(entry + 4))) * sx;
-    const float w = sx * g(0x0083ED78);
-    kernel::G<float>(x_slot) = x;
-    kernel::G<float>(entry + 4) = w;
-    const float sy = g(0x0083EC08) / height;
-    float y = float(int32_t(kernel::R32(entry + 8))) + g(0x0083EBB8);
-    y = y * sy;
-    const float h = sy * g(0x0083ED74);
-    kernel::G<float>(y_slot) = y;
-    kernel::G<float>(entry + 8) = h;
-    c.xmm[0].u[0] = Bits(w), c.xmm[1].u[0] = Bits(h), c.xmm[2].u[0] = Bits(y);  // as the game's code leaves them
-    c.esp = entry - 0x18;
-    const uint32_t text = Call(0x002A93D0, {0x0083401C, ch});  // va("%c", ch)
-    const uint32_t r = CallRegs(title_global<uint32_t>(0x00928578),
-                                {{&X86Context::eax, Bits(h)}, {&X86Context::ecx, Bits(y)}, {&X86Context::edx, Bits(x)}},
-                                {Bits(x), Bits(y), 5, Bits(h), color, text, Bits(w), 0, 0});
-    c.esp = entry;
-    return r;
-}
-
 // CL_CharEventFiltered (the character in eax): the console key's characters (` and ~) dropped; others go to the
 // console field (0x92e830, CL_CharEvent with the character in ebx) while the console is open (0x92bdf4 bit 0) or
 // no front end is up (0x92bdf0); eax the call's, else as the tests leave it
@@ -1211,55 +700,12 @@ uint32_t CL_CharEventFiltered(uint32_t ch) {
     return CallRegs(0x002C77D0, {{&X86Context::eax, 0x0092E830}, {&X86Context::ebx, ch}}, {});
 }
 
-// an unsigned screen coordinate as the game's code converts it: fild, plus 2^32 when the sign bit is set
-float UnsignedToFloat(uint32_t addr) {
-    const int32_t v = title_global<int32_t>(addr);
-    double f = double(v);
-    if (v < 0) f = X87(f + double(g(0x0083EB2C)));
-    return float(f);
-}
-
-// one subtitle line drawn by the renderer's text draw (0x66490: font, x, y, 0, colour, 1, 1, text): yellow
-// (0xe0ffff00) unless its flag word is set, then 0
-void DrawSubtitleLine(uint32_t text, uint32_t x, uint32_t y, uint32_t flag) {
-    const uint32_t font = title_global<uint32_t>(0x0095F8E0);
-    const uint32_t color = title_global<uint16_t>(flag) != 0 ? 0u : 0xE0FFFF00u;
-    const float fy = UnsignedToFloat(y);
-    const float fx = UnsignedToFloat(x);
-    Call(0x00066490, {font, Bits(fx), Bits(fy), 0, color, 0x3F800000, 0x3F800000, text});
-}
-
-// Subtitle_Draw: with subtitles on (0x8dce68) and a first line (0x95f474) shown while the time (0x92708c) has
-// reached its start (0x926e74), that line and then the second (0x95f470), if any
-void Subtitle_Draw() {
-    if (title_global<uint8_t>(0x008DCE68) == 0) return;
-    const uint32_t first = title_global<uint32_t>(0x0095F474);
-    if (first == 0) return;
-    if (!(g(0x0092708C) >= g(0x00926E74))) return;  // comiss; jb: NaN returns too
-    DrawSubtitleLine(first, 0x00926E80, 0x00926E2C, 0x00926E78);
-    const uint32_t second = title_global<uint32_t>(0x0095F470);
-    if (second != 0) DrawSubtitleLine(second, 0x00926E28, 0x00927088, 0x00926E40);
-}
 }  // namespace
 }  // namespace
-
-// the character in ecx; x and y on the stack
-DECOMP_FUNC(002B2C60) {
-    ctx.eax = decomp::SCR_DrawSmallChar(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
 
 // the character in eax
 DECOMP_FUNC(002CD090) {
     ctx.eax = decomp::CL_CharEventFiltered(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-// ecx kept (pushed and popped as the frame)
-DECOMP_FUNC(0030FCA0) {
-    const uint32_t ecx = ctx.ecx;
-    decomp::Subtitle_Draw();
-    ctx.ecx = ecx;
     decomp::ReturnCdecl(ctx);
 }
 
@@ -1291,73 +737,7 @@ void StrCat(uint32_t to, uint32_t from) {
     }
 }
 
-// CL_KeyState (0x2ABED0, the button in eax): the fraction of the frame a button was held, in xmm0
-float KeyState_cl_keys(uint32_t button) {
-    CallEax(0x002ABED0, button, {});
-    return std::bit_cast<float>(t_ctx->xmm[0].u[0]);
-}
-
-int32_t KeyMove(uint32_t button, float scale) { return sse_cvtt(KeyState_cl_keys(button) * scale); }
-
-// a move clamped to a signed byte
-uint8_t ClampChar(int32_t v) { return v < -128 ? 0x80 : v > 127 ? 0x7F : uint8_t(v); }
 }  // namespace
-
-// CL_KeyMove: a user command's (cmd) stance bits (+5: 0x40 crouch, 0x80 prone, from the held keys 0x934180 and
-// 0x934000, else from the stance cvar 0x927B20; bit 2 set by a held key) and walk bit (+4 0x10, from cl_run 0x929C04,
-// or the run key 0x934C70 against 0x933FD0), and its forward, side and up moves (+0x14..+0x16, signed bytes) from
-// the movement buttons' held fractions scaled by 0x83ED88 (moves) and 0x83ED84 (strafes); up from the jump buttons
-// only while connected (0x9601A4 2 or 3) or with the 0x960240 flags allowing it; down by crouch or prone. Nothing
-// written to the moves while the player flags have 0x6000
-void CL_KeyMove(uint32_t cmd) {
-    uint8_t stance;
-    if (title_global<uint32_t>(0x00934180) != 0) {
-        at<uint8_t>(cmd, 5) = (at<uint8_t>(cmd, 5) & 0x3F) | 0x40;
-        stance = at<uint8_t>(cmd, 5) | 2;
-    } else if (title_global<uint32_t>(0x00934000) != 0) {
-        at<uint8_t>(cmd, 5) = (at<uint8_t>(cmd, 5) & 0x3F) | 0x80;
-        stance = at<uint8_t>(cmd, 5) | 2;
-    } else {
-        const int32_t mode = at<int32_t>(title_global<uint32_t>(0x00927B20), 0x20);
-        uint8_t b = at<uint8_t>(cmd, 5) & 0x3F;
-        if (mode == 1) b |= 0x80;
-        else if (mode == 2) b |= 0x40;
-        at<uint8_t>(cmd, 5) = b;
-        stance = b & 0xFD;
-    }
-    at<uint8_t>(cmd, 5) = stance;
-    const int32_t run = at<int32_t>(title_global<uint32_t>(0x00929C04), 0x20);
-    bool walk;
-    if (run == 1) walk = false;
-    else if (run == 2) walk = true;
-    else walk = (at<uint32_t>(title_global<uint32_t>(0x00934C70), 0x20) ^ title_global<uint32_t>(0x00933FD0)) == 0;
-    at<uint8_t>(cmd, 4) = walk ? at<uint8_t>(cmd, 4) | 0x10 : at<uint8_t>(cmd, 4) & 0xEF;
-    const float move = g(0x0083ED88), strafe = g(0x0083ED84);
-    int32_t side = 0, up = 0;
-    if (title_global<uint32_t>(0x00933FB8) != 0) {
-        side = KeyMove(0x00933F00, move);
-        side = Wrap(uint32_t(side) + uint32_t(KeyMove(0x00933EE8, strafe)));
-    }
-    side = Wrap(uint32_t(side) + uint32_t(KeyMove(0x00933F90, move)));
-    side = Wrap(uint32_t(side) + uint32_t(KeyMove(0x00933F78, strafe)));
-    const int32_t state = title_global<int32_t>(0x009601A4);
-    const uint32_t flags = title_global<uint32_t>(0x00960240);
-    if (state == 2 || state == 3 || ((flags & 0x100000) && !(flags & 0x400000))) up = KeyMove(0x00934008, move);
-    up = Wrap(uint32_t(up) + uint32_t(KeyMove(0x00933FD8, move)));
-    const uint8_t b5 = at<uint8_t>(cmd, 5);
-    if (b5 & 0x80) {
-        if (title_global<uint32_t>(0x00934000) != 0) up = Wrap(uint32_t(up) + uint32_t(KeyMove(0x00933FF0, strafe)));
-        else up -= 0x7F;
-    } else if (b5 & 0x40) {
-        up -= 0x7F;
-    }
-    int32_t forward = KeyMove(0x00933F18, move);
-    forward = Wrap(uint32_t(forward) + uint32_t(KeyMove(0x00933F30, strafe)));
-    if (flags & 0x6000) return;
-    at<uint8_t>(cmd, 0x14) = ClampChar(forward);
-    at<uint8_t>(cmd, 0x15) = ClampChar(side);
-    at<uint8_t>(cmd, 0x16) = ClampChar(up);
-}
 
 // Key_Bind_f: "bind key command...": nothing with fewer than two arguments, nor for an unknown key
 // (Key_StringToKeynum 0x2B3490), nor with no command; else the rest of the arguments joined with spaces (the
@@ -1393,12 +773,6 @@ void Key_Bind_f() {
 }
 }  // namespace
 
-// the command in esi
-DECOMP_FUNC(002B3F40) {
-    decomp::CL_KeyMove(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(002C1C20) {
     decomp::Key_Bind_f();
     decomp::ReturnCdecl(ctx);
@@ -1422,10 +796,6 @@ constexpr uint32_t kConfigStrings = 0x009606B8;  // the 0x400 configstrings, scr
 
 uint32_t VmCall(std::initializer_list<uint32_t> args) {
     return CallReg(&X86Context::edx, title_global<uint32_t>(kCgvm), kVmCall, args);
-}
-
-void CopyWords(uint32_t dst, uint32_t src, uint32_t n) {
-    for (uint32_t i = 0; i < n; i++) at<uint32_t>(dst, i * 4) = at<uint32_t>(src, i * 4);
 }
 
 // the scale of the anim weight commands: [0x0092be90] (the frame msec) over the timescale cvar (0x0093fce4) times
@@ -1489,90 +859,10 @@ void SCR_AdjustFrom640(X86Context& ctx, uint32_t x, uint32_t y, uint32_t w, uint
 // CL_CGameCall8: the cgame's VM command 8 with a short argument (sign extended)
 uint32_t CL_CGameCall8(int16_t arg) { return VmCall({8, uint32_t(int32_t(arg))}); }
 
-// CL_AddReliableCommand: the command copied (at most 0x7f characters) into the next of the 64 reliable command
-// slots (0x80 bytes each from 0x0092f5fc; the sequence 0x0092f5f4)
-uint32_t CL_AddReliableCommand(uint32_t cmd) {
-    const uint32_t seq = title_global<uint32_t>(0x0092F5F4) + 1;
-    title_global<uint32_t>(0x0092F5F4) = seq;
-    const uint32_t dst = 0x0092F5FC + ((seq & 0x3F) << 7);
-    const uint32_t r = Call(0x001EED80, {dst, cmd, 0x7F});  // strncpy
-    at<uint8_t>(dst, 0x7F) = 0;
-    return r;
-}
-
-// CL_KeyState: the fraction of the frame (0x0092f130 ms) a key button was held: its held milliseconds (taken and
-// cleared), plus, while it is still down, the time since its down time (now 0x00947710; all of it when the down
-// time is 0), the down time moved to now; clamped to [0x0083eafc, 0x0083eb20] (0 and 1). xmm0 (and xmm1) as the
-// game's code leaves them
-void CL_KeyState(X86Context& ctx, uint32_t b) {
-    int32_t msec = at<int32_t>(b, 0x0C);
-    at<int32_t>(b, 0x0C) = 0;
-    if (at<uint32_t>(b, 0x10) != 0) {
-        const uint32_t down = at<uint32_t>(b, 0x08), now = title_global<uint32_t>(0x00947710);
-        if (down == 0) msec = int32_t(now);
-        else msec = Wrap(uint32_t(msec) + (now - down));
-        at<uint32_t>(b, 0x08) = now;
-    }
-    const int32_t frame = title_global<int32_t>(0x0092F130);
-    double f = double(frame);
-    if (frame < 0) f = X87(f + double(g(0x0083EB2C)));
-    const double q = X87(double(msec) / f);
-    for (int j = 0; j < 4; j++) ctx.xmm[0].u[j] = 0;
-    if (double(g(0x0083EAFC)) > q) return;
-    const float v = float(q);
-    ctx.xmm[1].u[0] = Bits(v);
-    ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
-    const float one = g(0x0083EB20);
-    ctx.xmm[0].u[0] = Bits(v > one ? one : v);
-}
-
 // CL_ClearConfigstrings: every configstring set to "", then the cgame's VM told (command 0x14)
 uint32_t CL_ClearConfigstrings() {
     for (uint32_t s = kConfigStrings; s < kConfigStrings + 0x1000; s += 4) CallReg(&X86Context::ecx, s, 0x0011DD20, {kEmpty});
     return VmCall({0x14});
-}
-
-// CL_GetSnapshot (the number in ecx, out in edx): only the current snapshot (0x0096016c) while it is valid
-// (0x009622d0) and its entities not yet overwritten (0x00961738 against 0x00962814, 0x800): its server time, flags,
-// entity count and 0x520 bytes of player state and data copied out; a number past the current one is an error
-uint32_t CL_GetSnapshot(int32_t num, uint32_t out) {
-    int32_t cur = title_global<int32_t>(0x0096016C);
-    if (num > cur) {
-        Call(kComError, {1, 0x00835310});
-        cur = title_global<int32_t>(0x0096016C);
-    }
-    if (Wrap(uint32_t(cur) - uint32_t(num)) >= 1 || title_global<uint32_t>(0x009622D0) == 0) return 0;
-    if (Wrap(title_global<uint32_t>(0x00961738) - title_global<uint32_t>(0x00962814)) >= 0x800) return 0;
-    at<uint32_t>(out, 0) = title_global<uint32_t>(0x009622D4);
-    at<uint32_t>(out, 0x538) = title_global<uint32_t>(0x00962818);
-    at<uint32_t>(out, 4) = title_global<uint32_t>(0x009622D8);
-    CopyWords(out + 0x10, 0x009622F0, 0x148);
-    return 1;
-}
-
-// CL_GetUserCmd (the number in eax, out in edx): one of the last 64 user commands (0x2c bytes each from 0x009617ac;
-// the newest 0x009622ac) copied out; 0 for one too old or not positive; a number past the newest is an error
-uint32_t CL_GetUserCmd(int32_t num, uint32_t out) {
-    int32_t cur = title_global<int32_t>(0x009622AC);
-    if (num > cur) {
-        Call(kComError, {1, 0x00835374, uint32_t(num), uint32_t(cur)});
-        cur = title_global<int32_t>(0x009622AC);
-    }
-    if (num <= Wrap(uint32_t(cur) - 0x40) || num <= 0) return 0;
-    CopyWords(out, 0x009617AC + (uint32_t(num) & 0x3F) * 0x2C, 0x0B);
-    return 1;
-}
-
-// CL_ShutdownCGame: the cgame-running flag (8 in 0x0092bdf4) cleared; a running cgame VM told to shut down
-// (command 1), its 0x8c bytes cleared, 0x0095f514 and the VM pointer zeroed. eax as the game's code leaves it
-uint32_t CL_ShutdownCGame(uint32_t eax) {
-    title_global<uint32_t>(0x0092BDF4) &= 0xFFFFFFF7u;
-    if (title_global<uint32_t>(kCgvm) == 0) return eax;
-    VmCall({1});
-    eax = Call(0x002971A0, {title_global<uint32_t>(kCgvm), 0, 0x8C});
-    title_global<uint32_t>(0x0095F514) = 0;
-    title_global<uint32_t>(kCgvm) = 0;
-    return eax;
 }
 
 // CL_DecAnimWeight_f: the anim weight cvar (0x00929b0c) lowered by a frame's step, not below 0 (a timescale of 0
@@ -1643,36 +933,8 @@ DECOMP_FUNC(002AB710) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(002AB8D0) {
-    ctx.eax = decomp::CL_AddReliableCommand(Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the button in eax (kept there); the result in xmm0
-DECOMP_FUNC(002ABED0) {
-    decomp::CL_KeyState(ctx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(002AC450) {
     ctx.eax = decomp::CL_ClearConfigstrings();
-    decomp::ReturnCdecl(ctx);
-}
-
-// the snapshot number in ecx, out in edx
-DECOMP_FUNC(002AC510) {
-    ctx.eax = decomp::CL_GetSnapshot(int32_t(ctx.ecx), ctx.edx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the command number in eax, out in edx
-DECOMP_FUNC(002AC630) {
-    ctx.eax = decomp::CL_GetUserCmd(int32_t(ctx.eax), ctx.edx);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(002B4910) {
-    ctx.eax = decomp::CL_ShutdownCGame(ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -2105,8 +1367,6 @@ constexpr uint32_t kDeveloper = 0x0093FCD8;  // the developer cvar
 
 uint32_t Vtable(uint32_t object) { return at<uint32_t>(object, 0); }
 
-void SetPaused() { Call(kCvarSet2, {kClPaused, kOne_cl_scr, 1}); }
-
 // a call that leaves eax, ecx and edx as the callee leaves them (the caller reads them on); the regs set first
 uint32_t CallLeave(uint32_t fn, std::initializer_list<RegArg> regs, std::initializer_list<uint32_t> args) {
     X86Context& c = *t_ctx;
@@ -2144,39 +1404,14 @@ void TailJump(uint32_t fn) {
 // with 0
 void CL_TogglePause(uint32_t menu) {
     title_global<uint8_t>(0x0095F919) = 1;
-    SetPaused();
     const uint32_t overlay = at<uint32_t>(at<uint32_t>(title_global<uint32_t>(kFrontEnd), 4), 0);
     CallEax(0x002B6BE0, title_global<uint32_t>(0x0095F4C4), {});
-    SetPaused();
     at<uint8_t>(overlay, 0x40) = title_global<uint8_t>(0x008DCE69);
     const uint32_t object = at<uint32_t>(at<uint32_t>(title_global<uint32_t>(kFrontEnd), 4), 0);
     const uint32_t vt = Vtable(object);
     CallRegs(at<uint32_t>(vt, 0x88), {{&X86Context::ecx, object}, {&X86Context::edx, vt}}, {0, 1});
     const uint32_t mvt = Vtable(menu);
     CallRegs(at<uint32_t>(mvt, 0x0C), {{&X86Context::ecx, menu}, {&X86Context::eax, mvt}}, {0});
-}
-
-// CL_PauseForDialog: a dialog (ecx) opened, the game kept running or not (dl). A dialog of mode (+0xc) below 0 takes
-// the developer setting in bit 0 of its flags (+0x20); a paused dialog that is not of mode 1 sets bit 1 for mode 0 and
-// clears it otherwise. Its +0xc is called with "paused"; then, unless developer is set or a level runs (0x95f8f8) with
-// the flag 0x95f918, cl_paused is set
-void CL_PauseForDialog(uint32_t dialog, uint8_t keep_running) {
-    const int32_t mode = at<int32_t>(dialog, 0x0C);
-    if (mode < 0) {
-        uint8_t f = at<uint8_t>(dialog, 0x20);
-        f = at<uint32_t>(title_global<uint32_t>(kDeveloper), 0x20) != 0 ? uint8_t(f | 1) : uint8_t(f & 0xFE);
-        at<uint8_t>(dialog, 0x20) = f;
-    }
-    if (keep_running == 0 && mode != 1) {
-        uint8_t f = at<uint8_t>(dialog, 0x20);
-        f = mode == 0 ? uint8_t(f | 2) : uint8_t(f & 0xFD);
-        at<uint8_t>(dialog, 0x20) = f;
-    }
-    const uint32_t vt = Vtable(dialog);
-    CallRegs(at<uint32_t>(vt, 0x0C), {{&X86Context::ecx, dialog}, {&X86Context::eax, vt}}, {keep_running == 0 ? 1u : 0u});
-    if (at<uint32_t>(title_global<uint32_t>(kDeveloper), 0x20) != 0) return;
-    if (title_global<uint32_t>(0x0095F8F8) != 0 && title_global<uint8_t>(0x0095F918) != 0) return;
-    SetPaused();
 }
 
 // SCR_UpdateLoadingDots: the loading screen (esi): every 11th call (+0x40 counts) the next of its three dots (+0x3c,
@@ -2239,12 +1474,6 @@ DECOMP_FUNC(0032DDE0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the dialog in ecx, keep running in dl
-DECOMP_FUNC(0032DEC0) {
-    decomp::CL_PauseForDialog(ctx.ecx, uint8_t(ctx.edx));
-    decomp::ReturnCdecl(ctx);
-}
-
 // the screen in esi
 DECOMP_FUNC(0033AC10) {
     decomp::SCR_UpdateLoadingDots(ctx.esi);
@@ -2271,11 +1500,6 @@ namespace decomp {
 namespace {
 
 using namespace decomp::regs;
-
-// CL_Disconnect_f (002AB7B0): the disconnect command: does nothing in single player
-void CL_Disconnect_f(X86Context& c) {
-    return Ret(c);
-}
 
 // CL_UpdateGrenadeButton (002D58B0): the grenade key read; after the hold time, the selected grenade weapon chosen
 // and cl_greadeButtonDown set, else cl_altFireButtonDown with the alt fire flag
@@ -2326,7 +1550,6 @@ loc_002D5943:
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002AB7B0) { decomp::CL_Disconnect_f(ctx); }
 DECOMP_FUNC(002D58B0) { decomp::CL_UpdateGrenadeButton(ctx); }
 
 // ---- from eng_small5.cpp ----
@@ -2425,207 +1648,6 @@ void CL_ParseServerString(X86Context& c) {
     }
     c.edi = Pop(c);
     c.esi = Pop(c);
-    return Ret(c);
-}
-
-// CL_SetPair (002AB7A0): 0x92BE90 and 0x92BE94 set to eax and ecx (in: EAX, ECX)
-void CL_SetPair(X86Context& c) {
-    W32(0x92BE90u, c.eax);
-    W32(0x92BE94u, c.ecx);
-    return Ret(c);
-}
-
-// Key_GetBindingName (002AB960): the name of key eax from 0x93425C, "" for -1 (in: EAX)
-void Key_GetBindingName(X86Context& c) {
-    if (c.eax == 0xFFFFFFFFu) {
-        c.eax = 0x82DFEBu;
-        return Ret(c);
-    }
-    c.eax = R32(c.eax * 8 + 0x93425Cu);
-    return Ret(c);
-}
-
-// Key_GetBindingFlags (002ABA80): the low two bits (signed) of key eax's flags at 0x934258, 0 for -1 (in: EAX)
-void Key_GetBindingFlags(X86Context& c) {
-    if (c.eax == 0xFFFFFFFFu) {
-        c.eax = 0u;
-        return Ret(c);
-    }
-    c.eax = R32(c.eax * 8 + 0x934258u);
-    c.eax = c.eax << 30u;
-    c.eax = uint32_t(int32_t(c.eax) >> 30u);
-    return Ret(c);
-}
-
-// CL_NotLoading (002ABB10): 0 when the client state is 3 or 4, else 1
-void CL_NotLoading(X86Context& c) {
-    c.eax = R32(0x92BDF0u);
-    if (c.eax == 0x3u) goto loc_002ABB25;
-    if (c.eax == 0x4u) goto loc_002ABB25;
-    c.eax = 0x1u;
-    return Ret(c);
-loc_002ABB25:
-    c.eax = 0u;
-    return Ret(c);
-}
-
-// CL_SetPendingView (002ABC00): when 0x947704's +0x20 is set: 0x9622B0 set to 1 and the two arguments and edx kept
-// (in: EDX)
-void CL_SetPendingView(X86Context& c) {
-    c.eax = R32(0x947704u);
-    c.ecx = R32(c.eax + 0x20u);
-    if (c.ecx != 0) {
-        c.ecx = R32(c.esp + 0x4u);
-        c.eax = R32(c.esp + 0x8u);
-        W32(0x9622B0u, 0x1u);
-        W32(0x9622B4u, c.ecx);
-        W32(0x9622B8u, c.edx);
-        W32(0x9622BCu, c.eax);
-    }
-    return Ret(c);
-}
-
-// CL_SetLocalSlot (002ABDD0): slot eax (0..5, an error otherwise) of 0x961750 set to ecx (in: EAX)
-void CL_SetLocalSlot(X86Context& c) {
-    if (int32_t(c.eax) >= 0) {
-        if (int32_t(c.eax) < int32_t(0x6u)) goto loc_002ABDE9;
-    }
-    Push(c, c.eax);
-    Push(c, 0x835170u);
-    Push(c, 0x1u);
-    CallAt(c, 0x002938F0, 0x002ABDE6);
-    c.esp = c.esp + 0xCu;
-loc_002ABDE9:
-    W32(c.eax * 4 + 0x961750u, c.ecx);
-    return Ret(c);
-}
-
-// CL_AddDeltas (002ABE00): ecx added to the current slot (0x96174C) of 0x96173C and the argument to its 0x961744
-// (in: ECX)
-void CL_AddDeltas(X86Context& c) {
-    c.eax = R32(0x96174Cu);
-    W32(c.eax * 4 + 0x96173Cu, R32(c.eax * 4 + 0x96173Cu) + c.ecx);
-    c.eax = R32(0x96174Cu);
-    c.ecx = R32(c.eax * 4 + 0x961744u);
-    c.edx = R32(c.esp + 0x4u);
-    c.ecx = c.ecx + c.edx;
-    W32(c.eax * 4 + 0x961744u, c.ecx);
-    return Ret(c);
-}
-
-// ColorFromIndex (002AC0C0): the colour of digit al (0..7, else white) from 0x82EA48 into ecx (in: EAX, ECX)
-void ColorFromIndex(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    SetLow8(c.eax, (c.eax & 0xFF) - 0x30u);
-    ua = (c.eax & 0xFF); ub = 0xAu;
-    c.eax = (c.eax & 0xFF);
-    if (ua >= ub) {
-        c.eax = 0x7u;
-    }
-    c.eax = (c.eax & 0xFF);
-    if (c.eax < 0x8u) {
-        c.eax = c.eax << 4u;
-        c.edx = R32(c.eax + 0x82EA48u);
-        W32(c.ecx, c.edx);
-        c.edx = R32(c.eax + 0x82EA4Cu);
-        W32(c.ecx + 0x4u, c.edx);
-        c.edx = R32(c.eax + 0x82EA50u);
-        W32(c.ecx + 0x8u, c.edx);
-        c.eax = R32(c.eax + 0x82EA54u);
-        W32(c.ecx + 0xCu, c.eax);
-        return Ret(c);
-    }
-    LoadSS(c, 0, R32(0x83EB20u));
-    W32(c.ecx, c.xmm[0].u[0]);
-    W32(c.ecx + 0x4u, c.xmm[0].u[0]);
-    W32(c.ecx + 0x8u, c.xmm[0].u[0]);
-    W32(c.ecx + 0xCu, c.xmm[0].u[0]);
-    return Ret(c);
-}
-
-// CL_ResetServerTime (002AC180): in state 2: the server time 0x92F094 copied to 0x9606B0 and 0x9606B4 (an error when
-// 0x960160 is 0)
-void CL_ResetServerTime(X86Context& c) {
-    if (R32(0x92BDF0u) == 0x2u) {
-        c.eax = R32(0x960160u);
-        if (c.eax == 0) {
-            Push(c, 0x8351DCu);
-            Push(c, 0x1u);
-            CallAt(c, 0x002938F0, 0x002AC19E);
-            c.esp = c.esp + 0x8u;
-        }
-        c.eax = R32(0x92F094u);
-        W32(0x9606B0u, c.eax);
-        W32(0x9606B4u, c.eax);
-    }
-    return Ret(c);
-}
-
-// CL_SetStateActiveTime (002AC1C0): the client state set to 2 and the server time copied to 0x9606B0 and 0x9606B4
-void CL_SetStateActiveTime(X86Context& c) {
-    c.eax = R32(0x92F094u);
-    W32(0x92BDF0u, 0x2u);
-    W32(0x9606B0u, c.eax);
-    W32(0x9606B4u, c.eax);
-    return Ret(c);
-}
-
-// CL_SetViewParams (002AC4A0): the five floats xmm0 and four arguments stored at 0x961784 (in: XMM0)
-void CL_SetViewParams(X86Context& c) {
-    W32(0x961784u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.esp + 0x4u));
-    W32(0x961788u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.esp + 0x8u));
-    W32(0x96178Cu, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.esp + 0xCu));
-    W32(0x961790u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.esp + 0x10u));
-    W32(0x961794u, c.xmm[0].u[0]);
-    return Ret(c);
-}
-
-// CL_SetBlurParams (002AC4F0): 0x961768, 0x96176C and 0x961774 set to eax, ecx and xmm0 (in: EAX, ECX, XMM0)
-void CL_SetBlurParams(X86Context& c) {
-    W32(0x961768u, c.eax);
-    W32(0x96176Cu, c.ecx);
-    W32(0x961774u, c.xmm[0].u[0]);
-    return Ret(c);
-}
-
-// CL_GetPair (002AC590): 0x96016C into ecx's word and 0x960168 into the argument's (in: ECX)
-void CL_GetPair(X86Context& c) {
-    c.eax = R32(0x96016Cu);
-    W32(c.ecx, c.eax);
-    c.edx = R32(0x960168u);
-    c.eax = R32(c.esp + 0x4u);
-    W32(c.eax, c.edx);
-    return Ret(c);
-}
-
-// CL_SetViewOrigin (002AC5D0): the vector at eax copied to 0x961798 (in: EAX)
-void CL_SetViewOrigin(X86Context& c) {
-    LoadSS(c, 0, R32(c.eax));
-    W32(0x961798u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.eax + 0x4u));
-    W32(0x96179Cu, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.eax + 0x8u));
-    W32(0x9617A0u, c.xmm[0].u[0]);
-    return Ret(c);
-}
-
-// CL_SetBlurValues (002AC600): the two blur values 0x961778 and 0x96177C set from xmm0 and the argument (in: XMM0)
-void CL_SetBlurValues(X86Context& c) {
-    W32(0x961778u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.esp + 0x4u));
-    W32(0x96177Cu, c.xmm[0].u[0]);
-    return Ret(c);
-}
-
-// CL_ClearFlag20 (002ACAF0): bit 5 of +0x2C of the first word of 0x92EFF4 cleared
-void CL_ClearFlag20(X86Context& c) {
-    c.eax = R32(0x92EFF4u);
-    c.eax = R32(c.eax);
-    W32(c.eax + 0x2Cu, R32(c.eax + 0x2Cu) & 0xFFFFFFDFu);
     return Ret(c);
 }
 
@@ -2728,42 +1750,6 @@ loc_002B3338:
     return Ret(c);
 }
 
-// IN_ForwardUp (002B4610): IN_KeyUp of the button 0x934038
-void IN_ForwardUp(X86Context& c) {
-    Push(c, c.esi);
-    c.esi = 0x934038u;
-    CallAt(c, 0x002ABF50, 0x002B461B);
-    c.esi = Pop(c);
-    return Ret(c);
-}
-
-// IN_ForwardDown (002B4620): IN_KeyDown of the button 0x934038
-void IN_ForwardDown(X86Context& c) {
-    Push(c, c.esi);
-    c.esi = 0x934038u;
-    CallAt(c, 0x002ABFE0, 0x002B462B);
-    c.esi = Pop(c);
-    return Ret(c);
-}
-
-// IN_BackUp (002B4630): IN_KeyUp of the button 0x934188
-void IN_BackUp(X86Context& c) {
-    Push(c, c.esi);
-    c.esi = 0x934188u;
-    CallAt(c, 0x002ABF50, 0x002B463B);
-    c.esi = Pop(c);
-    return Ret(c);
-}
-
-// IN_BackDown (002B4640): IN_KeyDown of the button 0x934188
-void IN_BackDown(X86Context& c) {
-    Push(c, c.esi);
-    c.esi = 0x934188u;
-    CallAt(c, 0x002ABFE0, 0x002B464B);
-    c.esi = Pop(c);
-    return Ret(c);
-}
-
 // CL_GetConfigString (002BB770): configstring eax (0..1023) copied into edi (esi bytes); 0 and empty when it is
 // unset (in: EAX, ESI, EDI)
 void CL_GetConfigString(X86Context& c) {
@@ -2810,31 +1796,11 @@ DECOMP_FUNC(002AAC70) { decomp::CL_GetMoveScale(ctx); }
 DECOMP_FUNC(002AB3B0) { decomp::CL_IsState2(ctx); }
 DECOMP_FUNC(002AB3F0) { decomp::SCR_AdjustFrom640_eng_small5(ctx); }
 DECOMP_FUNC(002AB500) { decomp::CL_ParseServerString(ctx); }
-DECOMP_FUNC(002AB7A0) { decomp::CL_SetPair(ctx); }
-DECOMP_FUNC(002AB960) { decomp::Key_GetBindingName(ctx); }
-DECOMP_FUNC(002ABA80) { decomp::Key_GetBindingFlags(ctx); }
-DECOMP_FUNC(002ABB10) { decomp::CL_NotLoading(ctx); }
-DECOMP_FUNC(002ABC00) { decomp::CL_SetPendingView(ctx); }
-DECOMP_FUNC(002ABDD0) { decomp::CL_SetLocalSlot(ctx); }
-DECOMP_FUNC(002ABE00) { decomp::CL_AddDeltas(ctx); }
-DECOMP_FUNC(002AC0C0) { decomp::ColorFromIndex(ctx); }
-DECOMP_FUNC(002AC180) { decomp::CL_ResetServerTime(ctx); }
-DECOMP_FUNC(002AC1C0) { decomp::CL_SetStateActiveTime(ctx); }
-DECOMP_FUNC(002AC4A0) { decomp::CL_SetViewParams(ctx); }
-DECOMP_FUNC(002AC4F0) { decomp::CL_SetBlurParams(ctx); }
-DECOMP_FUNC(002AC590) { decomp::CL_GetPair(ctx); }
-DECOMP_FUNC(002AC5D0) { decomp::CL_SetViewOrigin(ctx); }
-DECOMP_FUNC(002AC600) { decomp::CL_SetBlurValues(ctx); }
-DECOMP_FUNC(002ACAF0) { decomp::CL_ClearFlag20(ctx); }
 DECOMP_FUNC(002AF6E0) { decomp::CL_SetPendingView2(ctx); }
 DECOMP_FUNC(002B2830) { decomp::Key_GetBindingBuffer(ctx); }
 DECOMP_FUNC(002B2860) { decomp::Key_KeynumToStringBuffer(ctx); }
 DECOMP_FUNC(002B3270) { decomp::CL_AddVdrCommand(ctx); }
 DECOMP_FUNC(002B3300) { decomp::CL_ForwardCommandToServer(ctx); }
-DECOMP_FUNC(002B4610) { decomp::IN_ForwardUp(ctx); }
-DECOMP_FUNC(002B4620) { decomp::IN_ForwardDown(ctx); }
-DECOMP_FUNC(002B4630) { decomp::IN_BackUp(ctx); }
-DECOMP_FUNC(002B4640) { decomp::IN_BackDown(ctx); }
 DECOMP_FUNC(002BB770) { decomp::CL_GetConfigString(ctx); }
 DECOMP_FUNC(002BB910) { decomp::CL_GetConfigStringPtr(ctx); }
 
@@ -2853,70 +1819,9 @@ namespace {
 constexpr uint32_t kDialogMgr = 0x0095F900;  // the dialog manager
 constexpr uint32_t kInGame = 0x0095F8F8;     // the front end runs over a game (the pause menus)
 
-uint32_t VCall(uint32_t object, uint32_t slot, std::initializer_list<uint32_t> args = {}) {
-    return CallReg(&X86Context::ecx, object, at<uint32_t>(at<uint32_t>(object, 0), slot), args);
-}
 }  // namespace
 
-// CL_UpdatePauseOverlay: the pause overlay's update with the frame time: a closing overlay (+0x44 bit 3) closes the
-// dialogs (+0xc of the dialog manager, -1) and, unless the manager is busy (+0x20 bit 0), unpauses (0x2B6BA0 with
-// 0x95F4C4) and sets cl_paused (0x82CA00) to "0"; the manager's bit 2 cleared. Its four pictures shown (+0x34, 1)
-// once its fade (+0x40) is exactly 0 while open (bit 2); a fade below 0 runs up by the time. Its slide (+0x3c) runs
-// up to 0 (bit 0) or down to +0x38 (bit 1) by the time / 0x83EB94 * 0x83EC9C, the background's alpha (+0xc vtable
-// +0x8c, with +0x34) set from it. Its two texts (+0x28, +0x2c) black over a game (0x95F8F8), else white; the second
-// set by a tail call with the colour in the time's own argument slot
-void CL_UpdatePauseOverlay(uint32_t self, uint32_t arg_slot) {
-    if ((at<uint8_t>(self, 0x44) >> 3) & 1) {
-        const uint32_t mgr = title_global<uint32_t>(kDialogMgr);
-        VCall(mgr, 0xC, {0xFFFFFFFF});
-        if (!(at<uint8_t>(mgr, 0x20) & 1)) {
-            CallEax(0x002B6BA0, title_global<uint32_t>(0x0095F4C4), {});
-            Call(0x0029C030, {0x0082CA00, 0x0082E098, 1});
-        }
-        at<uint8_t>(mgr, 0x20) &= 0xFB;
-    }
-    if (at<float>(self, 0x40) == 0.0f && ((at<uint8_t>(self, 0x44) >> 2) & 1)) {
-        for (uint32_t k = 0; k < 4; k++) VCall(at<uint32_t>(self, k * 4), 0x34, {1});
-    }
-    const float dt = kernel::G<float>(arg_slot);
-    if (0.0f > at<float>(self, 0x40)) at<float>(self, 0x40) = at<float>(self, 0x40) + dt;
-    const uint8_t flags = at<uint8_t>(self, 0x44);
-    const bool open = (flags >> 2) & 1;
-    bool fade = false;
-    if (open && (flags & 1) && 0.0f > at<float>(self, 0x3C)) {
-        float step = dt / g(0x0083EB94);
-        step = step * g(0x0083EC9C);
-        const float v = step + at<float>(self, 0x3C);
-        at<float>(self, 0x3C) = v;
-        if (v > 0.0f) at<float>(self, 0x3C) = 0.0f;
-        fade = true;
-    } else if (open && ((flags >> 1) & 1) && at<float>(self, 0x3C) > at<float>(self, 0x38)) {
-        float step = dt / g(0x0083EB94);
-        step = step * g(0x0083EC9C);
-        const float v = at<float>(self, 0x3C) - step;
-        at<float>(self, 0x3C) = v;
-        if (at<float>(self, 0x38) > v) at<uint32_t>(self, 0x3C) = at<uint32_t>(self, 0x38);
-        fade = true;
-    }
-    if (fade) {
-        float alpha = at<float>(self, 0x3C) / at<float>(self, 0x38);
-        alpha = alpha * g(0x0083EF98);
-        alpha = alpha + g(0x0083EF94);
-        kernel::G<float>(arg_slot) = alpha;
-        VCall(at<uint32_t>(self, 0xC), 0x8C, {at<uint32_t>(self, 0x34), Bits(alpha)});
-    }
-    const uint32_t color = title_global<uint32_t>(kInGame) != 0 ? 0xFF000000u : 0xFFFFFFFFu;
-    kernel::W32(arg_slot, color);
-    VCall(at<uint32_t>(self, 0x28), 0x90, {color});
-    VCall(at<uint32_t>(self, 0x2C), 0x90, {color});
-}
 }  // namespace
-
-// the overlay in esi, the frame time on the stack; the tail call's thiscall pops the argument (as ret 4)
-DECOMP_FUNC(0032DF90) {
-    decomp::CL_UpdatePauseOverlay(ctx.esi, ctx.esp + 4);
-    ctx.esp += 4 + 4;
-}
 
 // ---- from g_loop_small4.cpp ----
 // Small actor, ragdoll, renderer, game entity, path node, localisation and module helpers with loops or calls through tables in 0x200000-0x2F3FFF, decompiled from drafts of tools/decomp/draft.py.
@@ -2959,68 +1864,9 @@ loc_002AE88E:
     return Ret(c);
 }
 
-// Persistent_SetValue (002B49A0): a persistent value set, added or erased (in: ECX, EDX, EBX)
-void Persistent_SetValue(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    c.esp = c.esp - 0xCu;
-    Push(c, c.ebp);
-    c.ebp = R32(c.esp + 0x14u);
-    c.eax = R32(c.ebp);
-    Push(c, c.esi);
-    Push(c, c.edi);
-    c.edi = c.ecx;
-    c.ecx = R32(c.edi + 0x568u);
-    c.edi = c.edi + 0x560u;
-    W32(c.esp + 0x10u, c.eax);
-    c.eax = R32(c.edi);
-    c.ecx = c.ecx + c.ecx * 2;
-    c.esi = c.eax;
-    c.ecx = c.esi + c.ecx * 4;
-    ua = c.eax; ub = c.ecx;
-    W32(c.esp + 0xCu, c.edx);
-    W32(c.esp + 0x14u, c.ebx);
-    if (ua == ub) goto loc_002B49F2;
-loc_002B49D5:
-    if (R32(c.eax) != c.edx) {
-        c.eax = c.eax + 0xCu;
-        if (c.eax != c.ecx) goto loc_002B49D5;
-        goto loc_002B49F2;
-    }
-    c.ecx = R32(c.eax + 0x8u);
-    c.edx = c.ecx + c.ecx * 2;
-    c.ecx = c.eax + c.edx * 4;
-    Push(c, c.ecx);
-    Push(c, c.edi);
-    CallAt(c, 0x0001EFD0, 0x002B49F2);
-loc_002B49F2:
-    c.edx = c.esp + 0xCu;
-    Push(c, c.edx);
-    CallAt(c, 0x0001EF30, 0x002B49FC);
-    c.esi = 0x1u;
-    if (c.ebx <= c.esi) goto loc_002B4A27;
-    c.eax = 0u;
-    W32(c.esp + 0xCu, c.eax);
-    W32(c.esp + 0x14u, c.eax);
-loc_002B4A10:
-    c.eax = R32(c.ebp + c.esi * 4);
-    c.ecx = c.esp + 0xCu;
-    Push(c, c.ecx);
-    W32(c.esp + 0x14u, c.eax);
-    CallAt(c, 0x0001EF30, 0x002B4A22);
-    c.esi = c.esi + 1u;
-    if (c.esi < c.ebx) goto loc_002B4A10;
-loc_002B4A27:
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebp = Pop(c);
-    c.esp = c.esp + 0xCu;
-    return Ret(c, 0x4);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(002AE840) { decomp::Rumble_InitState(ctx); }
-DECOMP_FUNC(002B49A0) { decomp::Persistent_SetValue(ctx); }
-
 // ---- from g_small5.cpp ----
 // Small actor, physics, vehicle, renderer, effects and game entity helpers in 0x200000-0x26FFFF,
 // decompiled from drafts of tools/decomp/draft.py.
@@ -3036,22 +1882,6 @@ namespace decomp {
 namespace {
 
 using namespace decomp::regs;
-
-// Pad_GetActiveField20 (00220D00): field +0x20 of the active pad object (0x95F8FC)
-void Pad_GetActiveField20(X86Context& c) {
-    c.eax = R32(0x95F8FCu);
-    c.ecx = R32(c.eax + 0x4u);
-    c.eax = R32(c.ecx + 0x20u);
-    return Ret(c);
-}
-
-// Pad_GetOtherField50 (00220D40): field +0x50 of the other pad object (0x95F8F8)
-void Pad_GetOtherField50(X86Context& c) {
-    c.eax = R32(0x95F8F8u);
-    c.ecx = R32(c.eax + 0x4u);
-    c.eax = R32(c.ecx + 0x50u);
-    return Ret(c);
-}
 
 // Rumble_Clear (00221050): a rumble record (ecx) cleared: two vectors, its flag byte, mode 2 and its two counters
 // (in: ECX)
@@ -3104,8 +1934,6 @@ void LiveTask_Destruct(X86Context& c) {
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(00220D00) { decomp::Pad_GetActiveField20(ctx); }
-DECOMP_FUNC(00220D40) { decomp::Pad_GetOtherField50(ctx); }
 DECOMP_FUNC(00221050) { decomp::Rumble_Clear(ctx); }
 DECOMP_FUNC(00221150) { decomp::Pad_GetState(ctx); }
 DECOMP_FUNC(002226B0) { decomp::Live_Call2931C0Ret1(ctx); }
@@ -3125,20 +1953,6 @@ namespace decomp {
 namespace {
 
 using namespace decomp::regs;
-
-// CL_AnalogStickLeanUp_f (002ABE60)
-void CL_AnalogStickLeanUp_f(X86Context& c) {
-    c.eax = R32(0x929C2Cu);
-    W32(c.eax + 0x20u, 0x0u);
-    return Ret(c);
-}
-
-// CL_AnalogStickLeanDown_f (002ABE70)
-void CL_AnalogStickLeanDown_f(X86Context& c) {
-    c.eax = R32(0x929C2Cu);
-    W32(c.eax + 0x20u, 0x1u);
-    return Ret(c);
-}
 
 // CL_ScaledMilliseconds (002B3250): refimport: Sys_Milliseconds() scaled by the cvar at 0x0093fce4 (CALL in its
 // first 5 bytes).
@@ -3277,8 +2091,6 @@ void CL_UpdateLoadingProgress(X86Context& c) {
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002ABE60) { decomp::CL_AnalogStickLeanUp_f(ctx); }
-DECOMP_FUNC(002ABE70) { decomp::CL_AnalogStickLeanDown_f(ctx); }
 DECOMP_FUNC(002B3250) { decomp::CL_ScaledMilliseconds(ctx); }
 DECOMP_FUNC(002BB820) { decomp::CL_ActivateReloadUp_f(ctx); }
 DECOMP_FUNC(002BB840) { decomp::CL_ActivateReloadDown_f(ctx); }
@@ -3604,36 +2416,6 @@ namespace {
 
 using namespace decomp::regs;
 
-// Live_EmptyUnused_220D90 (00220D90)
-void Live_EmptyUnused_220D90(X86Context& c) {
-    return Ret(c);
-}
-
-// Live_EmptyUnused_220DA0 (00220DA0)
-void Live_EmptyUnused_220DA0(X86Context& c) {
-    return Ret(c);
-}
-
-// Live_EmptyUnused_220DB0 (00220DB0)
-void Live_EmptyUnused_220DB0(X86Context& c) {
-    return Ret(c);
-}
-
-// Live_EmptyUnused_220F20 (00220F20)
-void Live_EmptyUnused_220F20(X86Context& c) {
-    return Ret(c);
-}
-
-// Live_EmptyUnused_220F30 (00220F30)
-void Live_EmptyUnused_220F30(X86Context& c) {
-    return Ret(c);
-}
-
-// Live_EmptyUnused_220F60 (00220F60)
-void Live_EmptyUnused_220F60(X86Context& c) {
-    return Ret(c);
-}
-
 // Pad_EmptyUnused_221170 (00221170)
 void Pad_EmptyUnused_221170(X86Context& c) {
     return Ret(c);
@@ -3704,39 +2486,9 @@ void CL_EmptyUnused_2AB540(X86Context& c) {
     return Ret(c);
 }
 
-// CL_EmptyUnused_2AB550 (002AB550)
-void CL_EmptyUnused_2AB550(X86Context& c) {
-    return Ret(c);
-}
-
-// CL_EmptyUnused_2AB700 (002AB700)
-void CL_EmptyUnused_2AB700(X86Context& c) {
-    return Ret(c);
-}
-
-// CL_EmptyUnused_2AB790 (002AB790)
-void CL_EmptyUnused_2AB790(X86Context& c) {
-    return Ret(c);
-}
-
-// CL_EmptyUnused_2ABAD0 (002ABAD0)
-void CL_EmptyUnused_2ABAD0(X86Context& c) {
-    return Ret(c);
-}
-
-// CL_EmptyUnused_2ABAE0 (002ABAE0)
-void CL_EmptyUnused_2ABAE0(X86Context& c) {
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 
-DECOMP_FUNC(00220D90) { decomp::Live_EmptyUnused_220D90(ctx); }
-DECOMP_FUNC(00220DA0) { decomp::Live_EmptyUnused_220DA0(ctx); }
-DECOMP_FUNC(00220DB0) { decomp::Live_EmptyUnused_220DB0(ctx); }
-DECOMP_FUNC(00220F20) { decomp::Live_EmptyUnused_220F20(ctx); }
-DECOMP_FUNC(00220F30) { decomp::Live_EmptyUnused_220F30(ctx); }
-DECOMP_FUNC(00220F60) { decomp::Live_EmptyUnused_220F60(ctx); }
 DECOMP_FUNC(00221170) { decomp::Pad_EmptyUnused_221170(ctx); }
 DECOMP_FUNC(00221180) { decomp::Pad_EmptyUnused_221180(ctx); }
 DECOMP_FUNC(002211A0) { decomp::Live_EmptyUnused_2211A0(ctx); }
@@ -3751,12 +2503,6 @@ DECOMP_FUNC(002AB3A0) { decomp::CL_EmptyUnused_2AB3A0(ctx); }
 DECOMP_FUNC(002AB3D0) { decomp::CL_EmptyUnused_2AB3D0(ctx); }
 DECOMP_FUNC(002AB3E0) { decomp::CL_EmptyUnused_2AB3E0(ctx); }
 DECOMP_FUNC(002AB540) { decomp::CL_EmptyUnused_2AB540(ctx); }
-DECOMP_FUNC(002AB550) { decomp::CL_EmptyUnused_2AB550(ctx); }
-DECOMP_FUNC(002AB700) { decomp::CL_EmptyUnused_2AB700(ctx); }
-DECOMP_FUNC(002AB790) { decomp::CL_EmptyUnused_2AB790(ctx); }
-DECOMP_FUNC(002ABAD0) { decomp::CL_EmptyUnused_2ABAD0(ctx); }
-DECOMP_FUNC(002ABAE0) { decomp::CL_EmptyUnused_2ABAE0(ctx); }
-
 // ---- from a3_r12.cpp ----
 // Run-on parts and small renderer, client game, stream, effects command, network and server functions (batch r12),
 // decompiled from drafts of tools/decomp/draft.py.
@@ -4098,116 +2844,6 @@ namespace {
 
 using namespace decomp::regs;
 
-// Field_CharEvent (002C77D0): Q3's Field_CharEvent for the field (eax) and character (ebx): ctrl-v nothing, ctrl-c
-// clears, backspace, ctrl-a and ctrl-e move, printable characters inserted or overstruck (0x92858C), 255 at most
-// (in: EAX, ECX, EBX)
-void Field_CharEvent(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    Push(c, c.ebp);
-    Push(c, c.esi);
-    c.esi = c.eax;
-    Push(c, c.edi);
-    c.edi = c.esi + 0x1Cu;
-    c.eax = c.edi;
-    c.edx = c.eax + 0x1u;
-    c.ecx = c.ecx;
-loc_002C77E0:
-    SetLow8(c.ecx, uint32_t(R8(c.eax)));
-    c.eax = c.eax + 1u;
-    if ((c.ecx & 0xFF) != 0) goto loc_002C77E0;
-    c.eax = c.eax - c.edx;
-    ua = c.ebx; ub = 0x16u;
-    c.ebp = c.eax;
-    if (ua == ub) goto loc_002C78C4;
-    if (c.ebx == 0x3u) {
-        c.eax = 0u;
-        c.ecx = 0x40u;
-        x86_rep_stos(c, kernel::g_base, 4);
-        W32(c.esi, c.eax);
-        W32(c.esi + 0x4u, c.eax);
-        W32(c.esi + 0x8u, 0x100u);
-        CallAt(c, 0x002C1E00, 0x002C7813);
-        c.edi = Pop(c);
-        c.esi = Pop(c);
-        c.ebp = Pop(c);
-        return Ret(c);
-    }
-    if (c.ebx == 0x8u) {
-        c.eax = R32(c.esi);
-        if (int32_t(c.eax) <= 0) goto loc_002C78C4;
-        c.ebp = c.ebp - c.eax;
-        c.ebp = c.ebp + 1u;
-        Push(c, c.ebp);
-        c.ecx = c.eax + c.esi * 1 + 0x1Cu;
-        Push(c, c.ecx);
-        c.edx = c.eax + c.esi * 1 + 0x1Bu;
-        Push(c, c.edx);
-        CallAt(c, 0x001EF0C0, 0x002C7839);
-        c.eax = R32(c.esi);
-        c.esp = c.esp + 0xCu;
-        c.eax = c.eax - 1u;
-        W32(c.esi, c.eax);
-        CallAt(c, 0x002C1E00, 0x002C7846);
-        c.edi = Pop(c);
-        c.esi = Pop(c);
-        c.ebp = Pop(c);
-        return Ret(c);
-    }
-    if (c.ebx == 0x1u) {
-        c.edi = Pop(c);
-        W32(c.esi, 0x0u);
-        W32(c.esi + 0x4u, 0x0u);
-        c.esi = Pop(c);
-        c.ebp = Pop(c);
-        return Ret(c);
-    }
-    if (c.ebx == 0x5u) {
-        W32(c.esi, c.ebp);
-        CallAt(c, 0x002C1E00, 0x002C786C);
-        c.edi = Pop(c);
-        c.esi = Pop(c);
-        c.ebp = Pop(c);
-        return Ret(c);
-    }
-    if (int32_t(c.ebx) < int32_t(0x20u)) goto loc_002C78C9;
-    c.eax = R32(0x92858Cu);
-    if (c.eax != 0) {
-        c.eax = R32(c.esi);
-        if (c.eax == 0xFFu) goto loc_002C78C9;
-        W8(c.eax + c.esi * 1 + 0x1Cu, uint8_t((c.ebx & 0xFF)));
-        goto loc_002C78B5;
-    }
-    if (c.ebp == 0xFFu) goto loc_002C78C9;
-    c.eax = R32(c.esi);
-    c.ecx = c.ebp;
-    c.ecx = c.ecx - c.eax;
-    c.ecx = c.ecx + 1u;
-    Push(c, c.ecx);
-    c.edx = c.eax + c.esi * 1 + 0x1Cu;
-    Push(c, c.edx);
-    c.eax = c.eax + c.esi * 1 + 0x1Du;
-    Push(c, c.eax);
-    CallAt(c, 0x001EF0C0, 0x002C78AC);
-    c.ecx = R32(c.esi);
-    c.esp = c.esp + 0xCu;
-    W8(c.ecx + c.esi * 1 + 0x1Cu, uint8_t((c.ebx & 0xFF)));
-loc_002C78B5:
-    c.eax = R32(c.esi);
-    c.eax = c.eax + 1u;
-    c.ebp = c.ebp + 1u;
-    ua = c.eax; ub = c.ebp;
-    W32(c.esi, c.eax);
-    if (ua != ub) goto loc_002C78C4;
-    W8(c.eax + c.esi * 1 + 0x1Cu, uint8_t(0x0u));
-loc_002C78C4:
-    CallAt(c, 0x002C1E00, 0x002C78C9);
-loc_002C78C9:
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebp = Pop(c);
-    return Ret(c);
-}
-
 // CL_ClearState (002CD020): Q3's CL_ClearState: every sound and channel stopped, every set config string emptied, cl
 // and clc cleared
 void CL_ClearState(X86Context& c) {
@@ -4329,7 +2965,6 @@ loc_002F0AAC:
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002C77D0) { decomp::Field_CharEvent(ctx); }
 DECOMP_FUNC(002CD020) { decomp::CL_ClearState(ctx); }
 DECOMP_FUNC(002F0A50) { decomp::CL_StartHunkUsers(ctx); }
 
@@ -4454,78 +3089,6 @@ void CL_CopyGameState28_2AB380(X86Context& c) {
 // CL_SetUIStarted (002AB3C0): the UI started flag (0x933EE4) set
 void CL_SetUIStarted(X86Context& c) {
     W32(0x933EE4u, 0x1u);
-    return Ret(c);
-}
-
-// CL_SetGlobal92BDF8 (002AB900): 0x92BDF8 set to 1
-void CL_SetGlobal92BDF8(X86Context& c) {
-    W32(0x92BDF8u, 0x1u);
-    return Ret(c);
-}
-
-// CL_SetGlobal92BDFC (002AB910): 0x92BDFC set to 1
-void CL_SetGlobal92BDFC(X86Context& c) {
-    W32(0x92BDFCu, 0x1u);
-    return Ret(c);
-}
-
-// Key_SetOverstrikeMode (002ABAA0): the key overstrike mode (0x92858C) set from eax (in: EAX)
-void Key_SetOverstrikeMode(X86Context& c) {
-    W32(0x92858Cu, c.eax);
-    return Ret(c);
-}
-
-// Key_GetOverstrikeMode (002ABAB0): the key overstrike mode (0x92858C)
-void Key_GetOverstrikeMode(X86Context& c) {
-    c.eax = R32(0x92858Cu);
-    return Ret(c);
-}
-
-// CL_ReturnZero_2ABAC0 (002ABAC0): returns 0
-void CL_ReturnZero_2ABAC0(X86Context& c) {
-    c.eax = 0u;
-    return Ret(c);
-}
-
-// IN_ClearKeyButtons (002ABAF0): the key buttons (0xB4 words at 0x933EE8) cleared
-void IN_ClearKeyButtons(X86Context& c) {
-    Push(c, c.edi);
-    c.ecx = 0xB4u;
-    c.eax = 0u;
-    c.edi = 0x933EE8u;
-    x86_rep_stos(c, kernel::g_base, 4);
-    c.edi = Pop(c);
-    return Ret(c);
-}
-
-// CL_SetGlobal961770 (002AC490): eax stored at 0x961770 (in: EAX)
-void CL_SetGlobal961770(X86Context& c) {
-    W32(0x961770u, c.eax);
-    return Ret(c);
-}
-
-// CL_GetGlobal9622AC (002AC620): the word at 0x9622AC
-void CL_GetGlobal9622AC(X86Context& c) {
-    c.eax = R32(0x9622ACu);
-    return Ret(c);
-}
-
-// CL_CopyGameState28_2AC680 (002AC680): the 0x28 words at 0x92BEB8 copied to eax (in: EAX)
-void CL_CopyGameState28_2AC680(X86Context& c) {
-    Push(c, c.esi);
-    Push(c, c.edi);
-    c.ecx = 0x28u;
-    c.esi = 0x92BEB8u;
-    c.edi = c.eax;
-    x86_rep_movs(c, kernel::g_base, 4);
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    return Ret(c);
-}
-
-// CL_ReturnOne_2AC7D0 (002AC7D0): returns 1
-void CL_ReturnOne_2AC7D0(X86Context& c) {
-    c.eax = 0x1u;
     return Ret(c);
 }
 
@@ -4809,16 +3372,6 @@ DECOMP_FUNC(002AB350) { decomp::CL_SetGlobal92BDF4(ctx); }
 DECOMP_FUNC(002AB360) { decomp::CL_GetGlobal92BDF4(ctx); }
 DECOMP_FUNC(002AB380) { decomp::CL_CopyGameState28_2AB380(ctx); }
 DECOMP_FUNC(002AB3C0) { decomp::CL_SetUIStarted(ctx); }
-DECOMP_FUNC(002AB900) { decomp::CL_SetGlobal92BDF8(ctx); }
-DECOMP_FUNC(002AB910) { decomp::CL_SetGlobal92BDFC(ctx); }
-DECOMP_FUNC(002ABAA0) { decomp::Key_SetOverstrikeMode(ctx); }
-DECOMP_FUNC(002ABAB0) { decomp::Key_GetOverstrikeMode(ctx); }
-DECOMP_FUNC(002ABAC0) { decomp::CL_ReturnZero_2ABAC0(ctx); }
-DECOMP_FUNC(002ABAF0) { decomp::IN_ClearKeyButtons(ctx); }
-DECOMP_FUNC(002AC490) { decomp::CL_SetGlobal961770(ctx); }
-DECOMP_FUNC(002AC620) { decomp::CL_GetGlobal9622AC(ctx); }
-DECOMP_FUNC(002AC680) { decomp::CL_CopyGameState28_2AC680(ctx); }
-DECOMP_FUNC(002AC7D0) { decomp::CL_ReturnOne_2AC7D0(ctx); }
 DECOMP_FUNC(002ACB70) { decomp::CL_GetTable928368(ctx); }
 DECOMP_FUNC(002ACB80) { decomp::CL_GetTable935128(ctx); }
 DECOMP_FUNC(002ACBA0) { decomp::CL_GetTable935338(ctx); }
@@ -4853,18 +3406,6 @@ namespace decomp {
 namespace {
 
 using namespace decomp::regs;
-
-// Live_ReturnFalse_220F40 (00220F40): returns false (al 0)
-void Live_ReturnFalse_220F40(X86Context& c) {
-    SetLow8(c.eax, 0u);
-    return Ret(c);
-}
-
-// Live_ReturnFalse_220F50 (00220F50): returns false (al 0)
-void Live_ReturnFalse_220F50(X86Context& c) {
-    SetLow8(c.eax, 0u);
-    return Ret(c);
-}
 
 // Live_CopyNetAddress (00221010): a network address record copied from eax to ecx: the three words at +4, the byte
 // at +0x30, the words at +0x34..+0x3C and the 32 words at +0x10 (in: EAX, ECX)
@@ -5365,8 +3906,6 @@ void Live_CreateStreamReader2(X86Context& c) {
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(00220F40) { decomp::Live_ReturnFalse_220F40(ctx); }
-DECOMP_FUNC(00220F50) { decomp::Live_ReturnFalse_220F50(ctx); }
 DECOMP_FUNC(00221010) { decomp::Live_CopyNetAddress(ctx); }
 DECOMP_FUNC(00221090) { decomp::Live_StartPlayerQuery(ctx); }
 DECOMP_FUNC(002211B0) { decomp::Live_ReturnZero_2211B0(ctx); }

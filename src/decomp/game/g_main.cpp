@@ -116,153 +116,6 @@ void G_EntityList_Add(X86Context& c) {
     return Ret(c);
 }
 
-// LookAtKiller (00253440): (attacker in EAX, inflictor in ECX, self in ESI): Q3's LookAtKiller (+0x104 of the
-// client).
-void LookAtKiller(X86Context& c) {
-    c.esp = c.esp - 0xCu;
-    if (c.eax == 0) goto loc_00253480;
-    if (c.eax == c.esi) goto loc_00253480;
-    LoadSS(c, 0, R32(c.eax + 0x140u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esi + 0x140u);
-    W32(c.esp, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.eax + 0x144u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esi + 0x144u);
-    W32(c.esp + 0x4u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.eax + 0x148u));
-    goto loc_002534BB;
-loc_00253480:
-    if (c.ecx == 0) goto loc_002534E5;
-    if (c.ecx == c.esi) goto loc_002534E5;
-    LoadSS(c, 0, R32(c.ecx + 0x140u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esi + 0x140u);
-    W32(c.esp, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.ecx + 0x144u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esi + 0x144u);
-    W32(c.esp + 0x4u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.ecx + 0x148u));
-loc_002534BB:
-    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esi + 0x148u);
-    c.ecx = c.esp;
-    W32(c.esp + 0x8u, c.xmm[0].u[0]);
-    CallAt(c, 0x002A1830, 0x002534D1);
-    c.ecx = R32(c.esi + 0x23Cu);
-    c.eax = uint32_t(sse_cvtt(c.xmm[0].f[0]));
-    W32(c.ecx + 0x104u, c.eax);
-    c.esp = c.esp + 0xCu;
-    return Ret(c);
-loc_002534E5:
-    c.eax = R32(c.esi + 0x23Cu);
-    c.edx = uint32_t(sse_cvtt(F(c.esi + 0x154u)));
-    W32(c.eax + 0x104u, c.edx);
-    c.esp = c.esp + 0xCu;
-    return Ret(c);
-}
-
-// Die_trigger_damage (00253E30): trigger_damage's die callback: Activate_trigger_damage, health reset to 32000
-// without a total.
-void Die_trigger_damage(X86Context& c) {
-    c.eax = R32(c.esp + 0x14u);
-    c.ecx = R32(c.esp + 0xCu);
-    Push(c, c.esi);
-    c.esi = R32(c.esp + 0x8u);
-    Push(c, c.edi);
-    c.edi = R32(c.esp + 0x18u);
-    Push(c, c.eax);
-    Push(c, c.ecx);
-    CallAt(c, 0x002522A0, 0x00253E49);
-    c.eax = R32(c.esi + 0x370u);
-    c.esp = c.esp + 0x8u;
-    if (c.eax == 0) {
-        W32(c.esi + 0x350u, 0x7D00u);
-    }
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    return Ret(c);
-}
-
-// Pain_trigger_damage (00253E70): trigger_damage's pain callback, as Die_trigger_damage.
-void Pain_trigger_damage(X86Context& c) {
-    c.eax = R32(c.esp + 0x14u);
-    c.ecx = R32(c.esp + 0x8u);
-    Push(c, c.esi);
-    c.esi = R32(c.esp + 0x8u);
-    Push(c, c.edi);
-    c.edi = R32(c.esp + 0x14u);
-    Push(c, c.eax);
-    Push(c, c.ecx);
-    CallAt(c, 0x002522A0, 0x00253E89);
-    c.eax = R32(c.esi + 0x370u);
-    c.esp = c.esp + 0x8u;
-    if (c.eax == 0) {
-        W32(c.esi + 0x350u, 0x7D00u);
-    }
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    return Ret(c);
-}
-
-// Use_trigger_damage (00253EB0): trigger_damage's use callback: activates with the full damage total.
-void Use_trigger_damage(X86Context& c) {
-    c.eax = R32(c.esp + 0x8u);
-    Push(c, c.esi);
-    c.esi = R32(c.esp + 0x8u);
-    Push(c, c.edi);
-    c.edi = R32(c.esi + 0x370u);
-    Push(c, 0xFFFFFFFFu);
-    c.edi = c.edi + 1u;
-    Push(c, c.eax);
-    CallAt(c, 0x002522A0, 0x00253EC9);
-    c.esp = c.esp + 0x8u;
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    return Ret(c);
-}
-
-// SP_script_origin (00255580): spawn for script_origin.
-void SP_script_origin(X86Context& c) {
-    Push(c, c.esi);
-    c.esi = R32(c.esp + 0x8u);
-    Push(c, c.edi);
-    CallAt(c, 0x0024C3B0, 0x0025558B);
-    c.edi = c.esi;
-    W32(c.esi + 0x134u, 0x0u);
-    CallAt(c, 0x002D7FE0, 0x0025559C);
-    c.eax = R32(c.esi + 0xA8u);
-    if (c.eax != 0) {
-        c.eax = R32(c.esi + 0x10u);
-        c.eax = c.eax | 0x80u;
-        c.edi = Pop(c);
-        W32(c.esi + 0x10u, c.eax);
-        c.esi = Pop(c);
-        return Ret(c);
-    }
-    c.eax = R32(c.esi + 0xD4u);
-    c.eax = c.eax | 0x1u;
-    c.edi = Pop(c);
-    W32(c.esi + 0xD4u, c.eax);
-    c.esi = Pop(c);
-    return Ret(c);
-}
-
-// SP_script_brushmodel (002555D0): spawn for script_brushmodel.
-void SP_script_brushmodel(X86Context& c) {
-    Push(c, c.esi);
-    c.esi = R32(c.esp + 0x8u);
-    Push(c, c.edi);
-    c.eax = c.esi;
-    CallAt(c, 0x002D87A0, 0x002555DD);
-    CallAt(c, 0x0024C3B0, 0x002555E2);
-    c.edi = c.esi;
-    W32(c.esi + 0x134u, 0x1u);
-    CallAt(c, 0x002D7FE0, 0x002555F3);
-    if ((uint32_t(R8(c.esi + 0x2A0u)) & 0x1u) != 0) {
-        W32(c.esi + 0x2A4u, R32(c.esi + 0x2A4u) | 0x3000u);
-    }
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    return Ret(c);
-}
-
 // G_SetEntityAnimTree (0025DF60): (anims in EAX, entity in EDI): a new anim tree (+0x254) for other anims (none:
 // cleared), the DObj updated, the old tree queued for freeing.
 void G_SetEntityAnimTree(X86Context& c) {
@@ -338,12 +191,6 @@ void G_ReloadLevel(X86Context& c) {
 DECOMP_FUNC(0024E740) { decomp::Pickup_ClipsForAllWeapons(ctx); }
 DECOMP_FUNC(0024EEC0) { decomp::TeleportPlayer(ctx); }
 DECOMP_FUNC(0024F060) { decomp::G_EntityList_Add(ctx); }
-DECOMP_FUNC(00253440) { decomp::LookAtKiller(ctx); }
-DECOMP_FUNC(00253E30) { decomp::Die_trigger_damage(ctx); }
-DECOMP_FUNC(00253E70) { decomp::Pain_trigger_damage(ctx); }
-DECOMP_FUNC(00253EB0) { decomp::Use_trigger_damage(ctx); }
-DECOMP_FUNC(00255580) { decomp::SP_script_origin(ctx); }
-DECOMP_FUNC(002555D0) { decomp::SP_script_brushmodel(ctx); }
 DECOMP_FUNC(0025DF60) { decomp::G_SetEntityAnimTree(ctx); }
 DECOMP_FUNC(00263B80) { decomp::G_ReloadLevel(ctx); }
 
@@ -358,26 +205,7 @@ namespace {
 constexpr uint32_t kFree = 0x000428D0;      // the game's operator delete (cdecl)
 }  // namespace
 
-// releases an anim object (edi) with its slot index (esi): 0x0023cea0, then back to its pool (0x0028bfc0, the pool
-// of slot esi below 0x63 at 0x0095f638 +0x38) or, when that refuses or there is no slot, freed; eax as the last
-// call leaves it
-uint32_t AnimObject_Release(uint32_t object, uint32_t slot, uint32_t eax) {
-    if (object == 0) return eax;
-    eax = CallRegs(0x0023CEA0, {{&X86Context::edi, object}, {&X86Context::esi, slot}}, {object});
-    if (slot != 0xFFFFFFFFu) {
-        const uint32_t pool = (int32_t(slot) >= 0 && int32_t(slot) < 0x63) ? at<uint32_t>(title_global<uint32_t>(0x0095F638), 0x38 + slot * 4) : 0;
-        eax = CallRegs(0x0028BFC0, {{&X86Context::ecx, pool}, {&X86Context::edi, object}, {&X86Context::esi, slot}}, {object});
-        if (eax & 0xFF) return eax;
-    }
-    return CallRegs(kFree, {{&X86Context::edi, object}, {&X86Context::esi, slot}}, {object});
-}
 }  // namespace
-
-// the object in edi, its slot in esi
-DECOMP_FUNC(000231B0) {
-    ctx.eax = decomp::AnimObject_Release(ctx.edi, ctx.esi, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from bg_pmove.cpp ----
 // Player movement (Pmove), shared by the game and the client's prediction: pm at 0x0092eff4 (+0 the player state,
@@ -1093,124 +921,10 @@ void G_ClearCheckpoint(X86Context& c) {
     return Ret(c);
 }
 
-// G_DObjCreateForEnt (002E3670): an entity's DObj allocated, built and created; the entity queued for removal when
-// there is no memory (in: EDI)
-void G_DObjCreateForEnt(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    c.eax = R32(c.edi + 0x22Cu);
-    if (c.eax != 0) goto loc_002E36E9;
-    c.eax = R32(c.edi + 0x220u);
-    ua = c.eax; ub = 0xFFFFFFFFu;
-    Push(c, c.esi);
-    if (ua == ub) goto loc_002E36AF;
-    if (int32_t(c.eax) < 0) goto loc_002E369B;
-    if (int32_t(c.eax) >= int32_t(0x63u)) goto loc_002E369B;
-    c.ecx = R32(0x95F638u);
-    c.eax = R32(c.ecx + c.eax * 4 + 0x38u);
-    goto loc_002E369D;
-loc_002E369B:
-    c.eax = 0u;
-loc_002E369D:
-    Push(c, 0xA0u);
-    Push(c, 0x10u);
-    c.ecx = c.eax;
-    CallAt(c, 0x0028C0F0, 0x002E36AB);
-    if (c.eax != 0) goto loc_002E36BE;
-loc_002E36AF:
-    Push(c, 0xA0u);
-    Push(c, 0x10u);
-    CallAt(c, 0x00042C50, 0x002E36BB);
-    c.esp = c.esp + 0x8u;
-loc_002E36BE:
-    c.esi = c.eax;
-    if (c.esi != 0) {
-        c.eax = R32(c.edi + 0x220u);
-        CallAt(c, 0x0023AFF0, 0x002E36CF);
-        goto loc_002E36D3;
-    }
-    c.eax = 0u;
-loc_002E36D3:
-    W32(c.edi + 0x22Cu, c.eax);
-    c.eax = R32(c.edi + 0x224u);
-    Push(c, c.eax);
-    CallAt(c, 0x0024CB10, 0x002E36E5);
-    c.esp = c.esp + 0x4u;
-    c.esi = Pop(c);
-loc_002E36E9:
-    c.edx = R32(c.edi + 0x22Cu);
-    c.eax = R32(c.esp + 0x8u);
-    c.ecx = R32(c.esp + 0x10u);
-    Push(c, c.edx);
-    c.edx = R32(c.esp + 0x8u);
-    Push(c, c.eax);
-    c.eax = R32(c.esp + 0x14u);
-    CallAt(c, 0x00245FF0, 0x002E3706);
-    c.ecx = R32(c.edi + 0x22Cu);
-    c.esp = c.esp + 0x8u;
-    W32(c.ecx + 0x88u, c.edi);
-    return Ret(c, 0x10);
-}
-
-// G_EntLinkToWithOffset (002E44B0): an entity linked to another's tag, with an origin and angle offset turned into an
-// axis (in: EAX, EDX, ECX)
-void G_EntLinkToWithOffset(X86Context& c) {
-    c.esp = c.esp - 0xCu;
-    Push(c, c.esi);
-    Push(c, c.eax);
-    c.eax = R32(c.esp + 0x18u);
-    c.esi = c.edx;
-    Push(c, c.ecx);
-    Push(c, c.esi);
-    CallAt(c, 0x002DF740, 0x002E44C2);
-    c.esp = c.esp + 0xCu;
-    if (c.eax == 0) {
-        c.esi = Pop(c);
-        c.esp = c.esp + 0xCu;
-        return Ret(c);
-    }
-    c.edx = R32(c.esp + 0x1Cu);
-    Push(c, c.ebx);
-    Push(c, c.ebp);
-    c.ebp = R32(c.esi + 0x3CCu);
-    Push(c, c.edi);
-    c.ebx = c.ebp + 0x10u;
-    Push(c, c.ebx);
-    c.esi = c.ebx + 0x18u;
-    Push(c, c.edx);
-    c.edi = c.esp + 0x18u;
-    CallAt(c, 0x002A2AF0, 0x002E44EC);
-    c.xmm[0] = X86Xmm{};
-    c.eax = R32(c.esp + 0x2Cu);
-    c.xmm[1] = c.xmm[0];
-    c.xmm[1].f[0] = c.xmm[1].f[0] - F(c.esp + 0x18u);
-    W32(c.ebx + 0xCu, c.xmm[1].u[0]);
-    c.xmm[1] = c.xmm[0];
-    c.xmm[1].f[0] = c.xmm[1].f[0] - F(c.esp + 0x1Cu);
-    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esp + 0x20u);
-    W32(c.ebx + 0x10u, c.xmm[1].u[0]);
-    W32(c.ebx + 0x14u, c.xmm[0].u[0]);
-    c.ecx = R32(c.eax);
-    W32(c.ebp + 0x34u, c.ecx);
-    c.edx = R32(c.eax + 0x4u);
-    c.esp = c.esp + 0x8u;
-    W32(c.ebp + 0x38u, c.edx);
-    c.eax = R32(c.eax + 0x8u);
-    c.edi = Pop(c);
-    W32(c.ebp + 0x3Cu, c.eax);
-    c.ebp = Pop(c);
-    c.ebx = Pop(c);
-    c.eax = 0x1u;
-    c.esi = Pop(c);
-    c.esp = c.esp + 0xCu;
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(002BE510) { decomp::G_EntUpdateLinkTag(ctx); }
 DECOMP_FUNC(002CDBC0) { decomp::G_ClearCheckpoint(ctx); }
-DECOMP_FUNC(002E3670) { decomp::G_DObjCreateForEnt(ctx); }
-DECOMP_FUNC(002E44B0) { decomp::G_EntLinkToWithOffset(ctx); }
-
 // ---- from eng_small5.cpp ----
 // Small engine helpers (messages, parsing, keys, client, script, animation and text) in 0x2A0000-0x2F3FFF,
 // decompiled from drafts of tools/decomp/draft.py.
@@ -1226,53 +940,6 @@ namespace decomp {
 namespace {
 
 using namespace decomp::regs;
-
-// G_EntityDrawnThisFrame (002A8010): 1 when the entity's model (+0x250) was stamped this frame (+0xFC against
-// 0x985414), else 0 (in: EAX)
-void G_EntityDrawnThisFrame(X86Context& c) {
-    c.eax = R32(c.eax + 0x250u);
-    if (c.eax != 0) {
-        c.edx = R32(c.eax + 0xFCu);
-        c.eax = R32(0x985414u);
-        c.ecx = 0u;
-        SetLow8(c.ecx, (c.edx == c.eax) ? 1u : 0u);
-        SetLow8(c.eax, (c.ecx & 0xFF));
-        return Ret(c);
-    }
-    SetLow8(c.eax, 0u);
-    return Ret(c);
-}
-
-// G_TeamsDiffer (002A8040): 1 when neither sentient's team (+0x244, its +4) is 3 and the two differ, else 0 (in:
-// EAX, EDX)
-void G_TeamsDiffer(X86Context& c) {
-    c.ecx = R32(c.eax + 0x244u);
-    c.eax = R32(c.ecx + 0x4u);
-    if (c.eax == 0x3u) goto loc_002A8066;
-    c.ecx = R32(c.edx + 0x244u);
-    c.ecx = R32(c.ecx + 0x4u);
-    if (c.ecx == 0x3u) goto loc_002A8066;
-    c.edx = 0u;
-    SetLow8(c.edx, (c.eax != c.ecx) ? 1u : 0u);
-    SetLow8(c.eax, (c.edx & 0xFF));
-    return Ret(c);
-loc_002A8066:
-    SetLow8(c.eax, 0u);
-    return Ret(c);
-}
-
-// G_EntityTypeName (002A8070): the name of the entity's type (first byte, below 0x11) from 0x8D5090, else a warning
-// text (in: EAX)
-void G_EntityTypeName(X86Context& c) {
-    SetLow8(c.eax, uint32_t(R8(c.eax)));
-    if ((c.eax & 0xFF) < 0x11u) {
-        c.ecx = (c.eax & 0xFF);
-        c.eax = R32(c.ecx * 4 + 0x8D5090u);
-        return Ret(c);
-    }
-    c.eax = 0x832838u;
-    return Ret(c);
-}
 
 // G_IsLinkedTo (002A8150): 1 when the entity's link (+0x3CC) points at the argument, else 0 (in: EAX)
 void G_IsLinkedTo(X86Context& c) {
@@ -1431,28 +1098,6 @@ void AxisInvTransformPoint(X86Context& c) {
     return Ret(c);
 }
 
-// G_ClearField34C (002AC700): +0x34C of eax set to 0.0 and 1 returned in al (in: EAX)
-void G_ClearField34C(X86Context& c) {
-    c.xmm[0] = X86Xmm{};
-    W32(c.eax + 0x34Cu, c.xmm[0].u[0]);
-    SetLow8(c.eax, 0x1u);
-    return Ret(c);
-}
-
-// G_IsBelowRank (002AC710): 1 when the rank byte of eax's +0xC8 (0 when out of range) in ecx's table (+0x44, +0x40)
-// is below the argument's +0x594, else 0 (ret 4) (in: EAX, ECX)
-void G_IsBelowRank(X86Context& c) {
-    c.eax = R32(c.eax + 0xC8u);
-    if (c.eax >= R32(c.ecx + 0x40u)) {
-        c.eax = 0u;
-    }
-    c.ecx = R32(c.ecx + 0x44u);
-    c.edx = uint32_t(R8(c.ecx + c.eax * 1));
-    c.eax = R32(c.esp + 0x4u);
-    SetLow8(c.eax, (int32_t(c.edx) < int32_t(R32(c.eax + 0x594u))) ? 1u : 0u);
-    return Ret(c, 0x4);
-}
-
 // G_AddEventToClient (002AE9D0): for a client (+0x23C) and a set ecx: the event byte cl and the argument byte into
 // the ring of four (+0xC8, +0xD8; counter +0xC4) (in: EAX, ECX)
 void G_AddEventToClient(X86Context& c) {
@@ -1595,9 +1240,6 @@ void G_RunNotifyCallbacks(X86Context& c) {
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002A8010) { decomp::G_EntityDrawnThisFrame(ctx); }
-DECOMP_FUNC(002A8040) { decomp::G_TeamsDiffer(ctx); }
-DECOMP_FUNC(002A8070) { decomp::G_EntityTypeName(ctx); }
 DECOMP_FUNC(002A8150) { decomp::G_IsLinkedTo(ctx); }
 DECOMP_FUNC(002A8200) { decomp::G_CopySoundParams(ctx); }
 DECOMP_FUNC(002A8220) { decomp::G_SetSoundParam18ForSlot(ctx); }
@@ -1607,8 +1249,6 @@ DECOMP_FUNC(002A8300) { decomp::G_GetSoundParam00Reg(ctx); }
 DECOMP_FUNC(002A8DD0) { decomp::ToggleByte1A4(ctx); }
 DECOMP_FUNC(002A8EE0) { decomp::AxisMultiplyVec(ctx); }
 DECOMP_FUNC(002A8F60) { decomp::AxisInvTransformPoint(ctx); }
-DECOMP_FUNC(002AC700) { decomp::G_ClearField34C(ctx); }
-DECOMP_FUNC(002AC710) { decomp::G_IsBelowRank(ctx); }
 DECOMP_FUNC(002AE9D0) { decomp::G_AddEventToClient(ctx); }
 DECOMP_FUNC(002AEBD0) { decomp::G_SetSoundParam18Reg(ctx); }
 DECOMP_FUNC(002AEC80) { decomp::G_ResetSoundParamsReg(ctx); }
@@ -1634,23 +1274,10 @@ DECOMP_FUNC(002B75A0) { decomp::G_RunNotifyCallbacks(ctx); }
 namespace decomp {
 namespace {
 
-uint32_t R32_fe_small(uint32_t a) { return kernel::R32(a); }
-
-// XModel_GetLodParts (eax the model): +0x220, or when it is -1 the default model's (+0x34 of 0x95f638)
-void XModel_GetLodParts(X86Context& c) {
-    c.eax = R32_fe_small(c.eax + 0x220);
-    if (c.eax == 0xFFFFFFFFu) {
-        c.ecx = R32_fe_small(0x0095F638);
-        c.eax = R32_fe_small(c.ecx + 0x34);
-    }
-    c.esp += 4;
-}
 }  // namespace
 }  // namespace
 
 using namespace decomp;
-DECOMP_FUNC(000142A0) { XModel_GetLodParts(ctx); }
-
 // ---- from g_ents_small.cpp ----
 // Small game entity and renderer command helpers: trigger touch and use callbacks passed on, damage forwarded to an
 // owner, artillery and hurt thinks, turret idle and use checks, anim tree handles, string table and screenshot
@@ -1812,85 +1439,6 @@ void hurt_think(X86Context& c) {
     Ret(c);
 }
 
-// G_SyncRegisteredItems: 0x985414 the level time; on into 0x250010 when 0x986004 is set
-void G_SyncRegisteredItems(X86Context& c) {
-    c.eax = R32(kLevelTime);
-    W32(0x00985414, c.eax);
-    c.eax = R32(0x00986004);
-    if (c.eax != 0) return Jump(c, 0x00250010);
-    Ret(c);
-}
-
-// Die_ForwardToOwner (self, inflictor, attacker, damage, mod, weapon, dir, hitloc, ...): Pain_ForwardToOwner
-// (0x250b70) with the self, attacker, inflictor, the self's origin (+0x140), the damage and two later arguments
-void Die_ForwardToOwner(X86Context& c) {
-    c.eax = R32(c.esp + 0x24);
-    c.ecx = R32(c.esp + 0x20);
-    c.edx = R32(c.esp + 0x14);
-    Push(c, c.eax);
-    c.eax = R32(c.esp + 8);
-    Push(c, c.ecx);
-    Push(c, c.edx);
-    c.edx = R32(c.esp + 0x1C);
-    c.ecx = c.eax + 0x140;
-    Push(c, c.ecx);
-    c.ecx = R32(c.esp + 0x1C);
-    Push(c, c.edx);
-    Push(c, c.ecx);
-    Push(c, c.eax);
-    CallAt(c, 0x00250B70, 0x0025172A);
-    c.esp += 0x1C;
-    Ret(c);
-}
-
-// Touch_TriggerNotify (self, other): 0x250cf0 (eax self) with the other
-void Touch_TriggerNotify(X86Context& c) {
-    c.eax = R32(c.esp + 8);
-    Push(c, c.eax);
-    c.eax = R32(c.esp + 8);
-    CallAt(c, 0x00250CF0, 0x0025229E);
-    c.ecx = Pop(c);
-    Ret(c);
-}
-
-// Touch_FriendlyChain (self, other): 0x2c0480 (ecx the other's sentient +0x244) with the path nodes (0x95f4f4) and
-// the self's +0x26c, then the trigger notify (0x250cf0)
-void Touch_FriendlyChain(X86Context& c) {
-    c.ecx = R32(0x0095F4F4);
-    Push(c, c.esi);
-    c.esi = R32(c.esp + 8);
-    Push(c, c.edi);
-    c.edi = R32(c.esp + 0x10);
-    c.eax = c.esi + 0x26C;
-    Push(c, c.eax);
-    Push(c, c.ecx);
-    c.ecx = R32(c.edi + 0x244);
-    CallAt(c, 0x002C0480, 0x002524B3);
-    Push(c, c.edi);
-    c.eax = c.esi;
-    CallAt(c, 0x00250CF0, 0x002524BB);
-    c.esp += 4;
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    Ret(c);
-}
-
-// Touch_Multi (self, other): the trigger notify (0x250cf0), then multi_trigger (0x249a40: esi self, eax other)
-void Touch_Multi(X86Context& c) {
-    Push(c, c.esi);
-    c.esi = R32(c.esp + 8);
-    Push(c, c.edi);
-    c.edi = R32(c.esp + 0x10);
-    Push(c, c.edi);
-    c.eax = c.esi;
-    CallAt(c, 0x00250CF0, 0x002524E2);
-    c.esp += 4;
-    c.eax = c.edi;
-    CallAt(c, 0x00249A40, 0x002524EC);
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    Ret(c);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(0024A050) { decomp::G_AnimTreeAlloc(ctx); }
@@ -1901,12 +1449,6 @@ DECOMP_FUNC(0024B860) { decomp::AnimTree_RootHandle(ctx); }
 DECOMP_FUNC(0024C800) { decomp::Artillery_Drop(ctx); }
 DECOMP_FUNC(0024DC10) { decomp::G_PlayerCanUseTurret(ctx); }
 DECOMP_FUNC(0024F520) { decomp::hurt_think(ctx); }
-DECOMP_FUNC(002512B0) { decomp::G_SyncRegisteredItems(ctx); }
-DECOMP_FUNC(00251700) { decomp::Die_ForwardToOwner(ctx); }
-DECOMP_FUNC(00252290) { decomp::Touch_TriggerNotify(ctx); }
-DECOMP_FUNC(00252490) { decomp::Touch_FriendlyChain(ctx); }
-DECOMP_FUNC(002524D0) { decomp::Touch_Multi(ctx); }
-
 // ---- from g_freeent.cpp ----
 // G_FreeEntityContents (0x2EDA30): everything an entity holds released before its slot is freed.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
@@ -2819,36 +2361,6 @@ loc_002511AC:
     return Ret(c);
 }
 
-// G_InitAnimTrees (00251240): the anim trees set up and the anim scripts initialised
-void G_InitAnimTrees(X86Context& c) {
-    c.eax = R32(0x95F49Cu);
-    Push(c, c.esi);
-    CallAt(c, R32(c.eax + 0x868u), 0x0025124C);
-    c.ecx = R32(0x95F524u);
-    c.edx = R32(c.ecx + 0x4u);
-    c.eax = R32(c.edx);
-    W32(0x927098u, c.eax);
-    CallAt(c, 0x0024A070, 0x00251261);
-    CallAt(c, 0x0024ABB0, 0x00251266);
-    c.ecx = R32(c.esp + 0x8u);
-    Push(c, c.ecx);
-    Push(c, 0x24A050u);
-    CallAt(c, 0x002FE200, 0x00251275);
-    Push(c, 0x83A894u);
-    CallAt(c, 0x002F5790, 0x0025127F);
-    c.esi = c.eax;
-    c.esp = c.esp + 0xCu;
-    if (c.esi == 0) {
-        Push(c, 0x83A894u);
-        Push(c, 0x83A8A4u);
-        CallAt(c, 0x00248AF0, 0x00251297);
-        c.esp = c.esp + 0x8u;
-    }
-    W32(0x987A90u, c.esi);
-    c.esi = Pop(c);
-    return Ret(c);
-}
-
 // G_ShutdownGame (002513C0): the game shut down: entities, anim trees, vehicle defs and memory freed
 void G_ShutdownGame(X86Context& c) {
     c.eax = R32(0x95F534u);
@@ -3197,107 +2709,6 @@ loc_0028BBBD:
     return Ret(c, 0x4);
 }
 
-// MemContext_FindOwner (0028C380): (stack context, EBX owner): the first object of the context's list owned by EBX,
-// else 0 (ret 4) (in: EBX)
-void MemContext_FindOwner(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    c.eax = R32(c.esp + 0x4u);
-    c.edx = R32(c.eax + 0x1CCu);
-    ua = c.edx; ub = 0xFFFFFFFFu;
-    Push(c, c.ebp);
-    Push(c, c.esi);
-    Push(c, c.edi);
-    if (ua == ub) goto loc_0028C3C9;
-loc_0028C392:
-    c.ecx = R32(c.esp + 0x10u);
-    c.edx = R32(c.ecx + c.edx * 4 + 0x4u);
-    c.esi = R32(c.edx + 0x10u);
-    c.ecx = 0u;
-    if (int32_t(c.esi) == 0) goto loc_0028C3C1;
-    c.edi = c.esi;
-loc_0028C3A5:
-    ua = c.ecx; ub = c.edi;
-    c.eax = c.ecx;
-    if (ua >= ub) {
-        c.eax = 0u;
-    }
-    c.ebp = R32(c.edx + 0x14u);
-    c.eax = R32(c.ebp + c.eax * 4);
-    c.ebp = R32(c.eax + 0x24u);
-    if (R32(c.ebp + 0x28u) == c.ebx) goto loc_0028C3CB;
-    c.ecx = c.ecx + 1u;
-    if (c.ecx < c.esi) goto loc_0028C3A5;
-loc_0028C3C1:
-    c.edx = R32(c.edx + 0x3Cu);
-    if (c.edx != 0xFFFFFFFFu) goto loc_0028C392;
-loc_0028C3C9:
-    c.eax = 0u;
-loc_0028C3CB:
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebp = Pop(c);
-    return Ret(c, 0x4);
-}
-
-// Ent_HasBlockingPart (002AFC00): (ESI entity): whether any of its parts is set, when the level asks for it (in: ESI,
-// EDX)
-void Ent_HasBlockingPart(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    c.eax = R32(c.esi + 0x194u);
-    if (c.eax == 0) goto loc_002AFC7D;
-    c.ecx = R32(0x95F4E0u);
-    ua = uint32_t(R8(c.ecx)); ub = 0x0u;
-    Push(c, c.edi);
-    if (ua == ub) goto loc_002AFC57;
-    SetLow8(c.edx, uint32_t(R8(c.ecx + 0x390u)));
-    if ((c.edx & 0xFF) == 0) goto loc_002AFC57;
-    c.edx = R32(c.eax);
-    c.ecx = 0u;
-    if (int32_t(c.edx) == 0) goto loc_002AFC7C;
-loc_002AFC28:
-    ua = c.ecx; ub = R32(c.eax);
-    c.edx = c.ecx;
-    if (ua >= ub) {
-        c.edx = 0u;
-    }
-    c.edi = R32(c.eax + 0x4u);
-    if (uint32_t(R8(c.edx + c.edi * 1)) == 0x1u) {
-        ua = c.ecx; ub = R32(c.eax);
-        c.edx = c.ecx;
-        if (ua >= ub) {
-            c.edx = 0u;
-        }
-        c.eax = R32(c.eax + 0x4u);
-        W8(c.edx + c.eax * 1, uint8_t(0x0u));
-    }
-    c.eax = R32(c.esi + 0x194u);
-    c.edx = R32(c.eax);
-    c.ecx = c.ecx + 1u;
-    if (c.ecx < c.edx) goto loc_002AFC28;
-    c.edi = Pop(c);
-    return Ret(c);
-loc_002AFC57:
-    c.edx = R32(c.eax);
-    c.ecx = 0u;
-    if (int32_t(c.edx) == 0) goto loc_002AFC7C;
-loc_002AFC60:
-    ua = c.ecx; ub = R32(c.eax);
-    c.edx = c.ecx;
-    if (ua >= ub) {
-        c.edx = 0u;
-    }
-    c.eax = R32(c.eax + 0x4u);
-    W8(c.edx + c.eax * 1, uint8_t(0x0u));
-    c.eax = R32(c.esi + 0x194u);
-    c.edx = R32(c.eax);
-    c.ecx = c.ecx + 1u;
-    if (c.ecx < c.edx) goto loc_002AFC60;
-loc_002AFC7C:
-    c.edi = Pop(c);
-loc_002AFC7D:
-    return Ret(c);
-}
-
 // G_EntUnlink (002B7900): an entity unlinked from the one it is linked to and its link freed (in: EAX)
 void G_EntUnlink(X86Context& c) {
     uint32_t ua = 0, ub = 0;
@@ -3498,98 +2909,6 @@ loc_002E8BDC:
     return Ret(c);
 }
 
-// G_EntDetachAll (002E91F0): every model attached to an entity detached
-void G_EntDetachAll(X86Context& c) {
-    Push(c, c.ebp);
-    c.ebp = R32(c.esp + 0x8u);
-    Push(c, c.esi);
-    Push(c, c.edi);
-    c.esi = c.ebp + 0x3DCu;
-    c.edi = 0x7u;
-loc_002E9202:
-    c.ecx = c.esi;
-    W32(c.esi - 0x4u, 0x0u);
-    CallAt(c, 0x0011D660, 0x002E9210);
-    c.esi = c.esi + 0x8u;
-    c.edi = c.edi - 1u;
-    if (c.edi != 0) goto loc_002E9202;
-    Push(c, c.ebp);
-    W8(c.ebp + 0x299u, uint8_t(0x0u));
-    CallAt(c, 0x002E8BE0, 0x002E9223);
-    c.esp = c.esp + 0x4u;
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebp = Pop(c);
-    return Ret(c);
-}
-
-// G_EntDetach (002E9370): a model detached from an entity by name and tag (in: ECX, EDI)
-void G_EntDetach(X86Context& c) {
-    c.esp = c.esp - 0x24u;
-    if (c.ecx != 0xFFFFFFFFu) goto loc_002E938B;
-    c.ecx = R32(c.edi + 0x220u);
-    if (c.ecx != 0xFFFFFFFFu) goto loc_002E938B;
-    c.eax = R32(0x95F638u);
-    c.ecx = R32(c.eax + 0x34u);
-loc_002E938B:
-    Push(c, c.esi);
-    c.esi = 0u;
-    c.eax = c.edi + 0x3D8u;
-loc_002E9394:
-    if (R32(c.eax) != 0x0u) {
-        c.esi = c.esi + 1u;
-        c.eax = c.eax + 0x8u;
-        if (int32_t(c.esi) < int32_t(0x7u)) goto loc_002E9394;
-        c.eax = 0u;
-        c.esi = Pop(c);
-        c.esp = c.esp + 0x24u;
-        return Ret(c);
-    }
-    c.edx = R32(0x95F6ACu);
-    c.eax = R32(c.esp + 0x2Cu);
-    Push(c, c.ecx);
-    c.ecx = c.esp + 0x8u;
-    Push(c, c.ecx);
-    Push(c, c.edx);
-    CallAt(c, 0x00241F40, 0x002E93BF);
-    c.ecx = R32(c.esp + 0x30u);
-    c.eax = R32(c.esp + 0x4u);
-    Push(c, c.ecx);
-    Push(c, 0x1Fu);
-    c.edx = c.esp + 0xCu;
-    W32(c.edi + c.esi * 8 + 0x3D8u, c.eax);
-    Push(c, c.edx);
-    c.eax = c.esp + 0x14u;
-    Push(c, c.eax);
-    CallAt(c, 0x000442E0, 0x002E93E0);
-    SetLow8(c.ecx, uint32_t(R8(c.esp + 0x14u)));
-    c.edx = c.esp + 0x18u;
-    Push(c, c.edx);
-    W8(c.esp + 0x3Bu, uint8_t((c.ecx & 0xFF)));
-    CallAt(c, 0x001FA3B2, 0x002E93F2);
-    c.esp = c.esp + 0x14u;
-    c.eax = c.esp + 0x8u;
-    Push(c, c.eax);
-    c.ecx = c.edi + c.esi * 8 + 0x3DCu;
-    CallAt(c, 0x0011DD20, 0x002E9406);
-    c.eax = R32(c.esp + 0x34u);
-    if (c.eax != 0) {
-        SetLow8(c.eax, uint32_t(R8(c.edi + 0x299u)));
-        SetLow8(c.edx, 0x1u);
-        c.ecx = c.esi;
-        SetLow8(c.edx, (c.edx & 0xFF) << (c.ecx & 31));
-        SetLow8(c.eax, (c.eax & 0xFF) | (c.edx & 0xFF));
-        W8(c.edi + 0x299u, uint8_t((c.eax & 0xFF)));
-    }
-    Push(c, c.edi);
-    CallAt(c, 0x002E8BE0, 0x002E9428);
-    c.esp = c.esp + 0x4u;
-    c.eax = 0x1u;
-    c.esi = Pop(c);
-    c.esp = c.esp + 0x24u;
-    return Ret(c);
-}
-
 // G_SpawnEntitiesFromString (002EE4D0): the level's entities spawned: worldspawn, vehicle nodes and the rest
 void G_SpawnEntitiesFromString(X86Context& c) {
     uint32_t ua = 0, ub = 0;
@@ -3658,7 +2977,6 @@ DECOMP_FUNC(0024CB10) { decomp::G_QueueEntityRemove(ctx); }
 DECOMP_FUNC(0024E980) { decomp::G_ParseSkillFields(ctx); }
 DECOMP_FUNC(0024FE10) { decomp::G_FreeAnimTrees(ctx); }
 DECOMP_FUNC(00251140) { decomp::G_FindSpawnFunc(ctx); }
-DECOMP_FUNC(00251240) { decomp::G_InitAnimTrees(ctx); }
 DECOMP_FUNC(002513C0) { decomp::G_ShutdownGame(ctx); }
 DECOMP_FUNC(0025B4D0) { decomp::G_DObjAdvanceAnimsUntilDone(ctx); }
 DECOMP_FUNC(00262040) { decomp::Door_StartRotate(ctx); }
@@ -3667,15 +2985,11 @@ DECOMP_FUNC(00262BA0) { decomp::MatchTeam(ctx); }
 DECOMP_FUNC(00262D70) { decomp::SP_turret(ctx); }
 DECOMP_FUNC(00269CB0) { decomp::G_CallSpawnByClassname(ctx); }
 DECOMP_FUNC(0028BB50) { decomp::MemContext_FreeSlot(ctx); }
-DECOMP_FUNC(0028C380) { decomp::MemContext_FindOwner(ctx); }
-DECOMP_FUNC(002AFC00) { decomp::Ent_HasBlockingPart(ctx); }
 DECOMP_FUNC(002B7900) { decomp::G_EntUnlink(ctx); }
 DECOMP_FUNC(002C3870) { decomp::G_FreeAllEntities(ctx); }
 DECOMP_FUNC(002C38C0) { decomp::G_FreeZoneEntities(ctx); }
 DECOMP_FUNC(002C3960) { decomp::G_RelinkLinkedEntities(ctx); }
 DECOMP_FUNC(002E8BB0) { decomp::G_FreeAllDObjs(ctx); }
-DECOMP_FUNC(002E91F0) { decomp::G_EntDetachAll(ctx); }
-DECOMP_FUNC(002E9370) { decomp::G_EntDetach(ctx); }
 DECOMP_FUNC(002EE4D0) { decomp::G_SpawnEntitiesFromString(ctx); }
 
 // ---- from g_mid_small4.cpp ----
@@ -3783,192 +3097,6 @@ loc_0020EACC:
     c.esi = Pop(c);
     c.ebx = Pop(c);
     c.esp = c.esp + 0x2ABCu;
-    return Ret(c);
-}
-
-// VehNode_FillUnsetValue0c (00247E60): each vehicle node without its value (+0xC) given the next set one's (in: EDI)
-void VehNode_FillUnsetValue0c(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    float fa = 0, fb = 0;
-    c.xmm[0] = X86Xmm{};
-    c.edi = uint32_t(int32_t(int16_t((c.edi & 0xFFFF))));
-    c.ecx = R32(c.edi * 4 + 0x95C228u);
-    LoadSS(c, 1, R32(c.ecx + 0xCu));
-    if (c.xmm[1].f[0] >= c.xmm[0].f[0]) {
-        c.xmm[0] = c.xmm[1];
-        return Ret(c);
-    }
-    c.eax = R32(c.ecx + 0x3Cu);
-    LoadSS(c, 2, R32(0x83EB34u));
-    c.eax = c.eax << 4u;
-    c.eax = uint32_t(int32_t(c.eax) >> 18u);
-    ua = c.eax;
-    Push(c, c.esi);
-    c.esi = R32(0x94D4D8u);
-    c.xmm[3] = c.xmm[0];
-    c.xmm[1] = c.xmm[0];
-    c.xmm[4] = c.xmm[2];
-    if (int32_t(ua) < 0) goto loc_00247EEE;
-    c.eax = R32(c.eax * 4 + 0x95C228u);
-    c.edx = 0u;
-    if (int32_t(c.esi) <= 0) goto loc_00247EEE;
-    Push(c, c.ebx);
-    c.edi = c.edi;
-loc_00247EB0:
-    LoadSS(c, 5, R32(c.eax + 0x38u));
-    c.xmm[5].f[0] = c.xmm[5].f[0] + c.xmm[1].f[0];
-    c.xmm[1] = c.xmm[5];
-    LoadSS(c, 5, R32(c.eax + 0xCu));
-    c.edx = c.edx + 1u;
-    if (!(c.xmm[5].f[0] > c.xmm[0].f[0])) {
-        c.eax = R32(c.eax + 0x3Cu);
-        c.eax = c.eax << 4u;
-        c.eax = uint32_t(int32_t(c.eax) >> 18u);
-        if (int32_t(c.eax) < 0) goto loc_00247EED;
-        if (c.eax == c.edi) goto loc_00247EED;
-        c.eax = R32(c.eax * 4 + 0x95C228u);
-        c.ebx = uint32_t(int32_t(int16_t((c.edx & 0xFFFF))));
-        if (int32_t(c.ebx) < int32_t(c.esi)) goto loc_00247EB0;
-        goto loc_00247EED;
-    }
-    LoadSS(c, 4, R32(c.eax + 0xCu));
-loc_00247EED:
-    c.ebx = Pop(c);
-loc_00247EEE:
-    c.edx = 0u;
-    if (int32_t(c.esi) <= 0) goto loc_00247F31;
-loc_00247EF4:
-    LoadSS(c, 5, R32(c.ecx + 0xCu));
-    c.edx = c.edx + 1u;
-    if (!(c.xmm[5].f[0] > c.xmm[0].f[0])) {
-        c.eax = R32(c.ecx + 0x3Cu);
-        c.eax = c.eax << 18u;
-        c.eax = uint32_t(int32_t(c.eax) >> 18u);
-        if (int32_t(c.eax) < 0) goto loc_00247F31;
-        if (c.eax == c.edi) goto loc_00247F31;
-        LoadSS(c, 5, R32(c.ecx + 0x38u));
-        c.ecx = R32(c.eax * 4 + 0x95C228u);
-        c.eax = uint32_t(int32_t(int16_t((c.edx & 0xFFFF))));
-        ua = c.eax; ub = c.esi;
-        c.xmm[5].f[0] = c.xmm[5].f[0] + c.xmm[3].f[0];
-        c.xmm[3] = c.xmm[5];
-        if (int32_t(ua) < int32_t(ub)) goto loc_00247EF4;
-        goto loc_00247F31;
-    }
-    LoadSS(c, 2, R32(c.ecx + 0xCu));
-loc_00247F31:
-    fa = c.xmm[0].f[0]; fb = c.xmm[4].f[0];
-    c.esi = Pop(c);
-    if (fa > fb) {
-        if (c.xmm[0].f[0] > c.xmm[2].f[0]) goto loc_00247F65;
-        c.xmm[0] = c.xmm[2];
-        return Ret(c);
-    }
-    if (c.xmm[0].f[0] > c.xmm[2].f[0]) {
-        c.xmm[0] = c.xmm[4];
-        return Ret(c);
-    }
-    c.xmm[3].f[0] = c.xmm[3].f[0] + c.xmm[1].f[0];
-    if (c.xmm[0].f[0] >= c.xmm[3].f[0]) goto loc_00247F65;
-    c.xmm[0] = c.xmm[1];
-    c.xmm[0].f[0] = c.xmm[0].f[0] / c.xmm[3].f[0];
-    c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[4].f[0];
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[2].f[0];
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[4].f[0];
-loc_00247F65:
-    return Ret(c);
-}
-
-// VehNode_FillUnsetValue08 (00247F70): each vehicle node without its value (+0x8) given the next set one's (in: EDI)
-void VehNode_FillUnsetValue08(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    float fa = 0, fb = 0;
-    c.xmm[0] = X86Xmm{};
-    c.edi = uint32_t(int32_t(int16_t((c.edi & 0xFFFF))));
-    c.ecx = R32(c.edi * 4 + 0x95C228u);
-    LoadSS(c, 1, R32(c.ecx + 0x8u));
-    if (c.xmm[1].f[0] >= c.xmm[0].f[0]) {
-        c.xmm[0] = c.xmm[1];
-        return Ret(c);
-    }
-    c.eax = R32(c.ecx + 0x3Cu);
-    LoadSS(c, 2, R32(0x83EB34u));
-    c.eax = c.eax << 4u;
-    c.eax = uint32_t(int32_t(c.eax) >> 18u);
-    ua = c.eax;
-    Push(c, c.esi);
-    c.esi = R32(0x94D4D8u);
-    c.xmm[3] = c.xmm[0];
-    c.xmm[1] = c.xmm[0];
-    c.xmm[4] = c.xmm[2];
-    if (int32_t(ua) < 0) goto loc_00247FFE;
-    c.eax = R32(c.eax * 4 + 0x95C228u);
-    c.edx = 0u;
-    if (int32_t(c.esi) <= 0) goto loc_00247FFE;
-    Push(c, c.ebx);
-    c.edi = c.edi;
-loc_00247FC0:
-    LoadSS(c, 5, R32(c.eax + 0x38u));
-    c.xmm[5].f[0] = c.xmm[5].f[0] + c.xmm[1].f[0];
-    c.xmm[1] = c.xmm[5];
-    LoadSS(c, 5, R32(c.eax + 0x8u));
-    c.edx = c.edx + 1u;
-    if (!(c.xmm[5].f[0] >= c.xmm[0].f[0])) {
-        c.eax = R32(c.eax + 0x3Cu);
-        c.eax = c.eax << 4u;
-        c.eax = uint32_t(int32_t(c.eax) >> 18u);
-        if (int32_t(c.eax) < 0) goto loc_00247FFD;
-        if (c.eax == c.edi) goto loc_00247FFD;
-        c.eax = R32(c.eax * 4 + 0x95C228u);
-        c.ebx = uint32_t(int32_t(int16_t((c.edx & 0xFFFF))));
-        if (int32_t(c.ebx) < int32_t(c.esi)) goto loc_00247FC0;
-        goto loc_00247FFD;
-    }
-    LoadSS(c, 4, R32(c.eax + 0x8u));
-loc_00247FFD:
-    c.ebx = Pop(c);
-loc_00247FFE:
-    c.edx = 0u;
-    if (int32_t(c.esi) <= 0) goto loc_00248041;
-loc_00248004:
-    LoadSS(c, 5, R32(c.ecx + 0x8u));
-    c.edx = c.edx + 1u;
-    if (!(c.xmm[5].f[0] >= c.xmm[0].f[0])) {
-        c.eax = R32(c.ecx + 0x3Cu);
-        c.eax = c.eax << 18u;
-        c.eax = uint32_t(int32_t(c.eax) >> 18u);
-        if (int32_t(c.eax) < 0) goto loc_00248041;
-        if (c.eax == c.edi) goto loc_00248041;
-        LoadSS(c, 5, R32(c.ecx + 0x38u));
-        c.ecx = R32(c.eax * 4 + 0x95C228u);
-        c.eax = uint32_t(int32_t(int16_t((c.edx & 0xFFFF))));
-        ua = c.eax; ub = c.esi;
-        c.xmm[5].f[0] = c.xmm[5].f[0] + c.xmm[3].f[0];
-        c.xmm[3] = c.xmm[5];
-        if (int32_t(ua) < int32_t(ub)) goto loc_00248004;
-        goto loc_00248041;
-    }
-    LoadSS(c, 2, R32(c.ecx + 0x8u));
-loc_00248041:
-    fa = c.xmm[0].f[0]; fb = c.xmm[4].f[0];
-    c.esi = Pop(c);
-    if (fa > fb) {
-        if (c.xmm[0].f[0] > c.xmm[2].f[0]) goto loc_00248075;
-        c.xmm[0] = c.xmm[2];
-        return Ret(c);
-    }
-    if (c.xmm[0].f[0] > c.xmm[2].f[0]) {
-        c.xmm[0] = c.xmm[4];
-        return Ret(c);
-    }
-    c.xmm[3].f[0] = c.xmm[3].f[0] + c.xmm[1].f[0];
-    if (c.xmm[0].f[0] >= c.xmm[3].f[0]) goto loc_00248075;
-    c.xmm[0] = c.xmm[1];
-    c.xmm[0].f[0] = c.xmm[0].f[0] / c.xmm[3].f[0];
-    c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[4].f[0];
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[2].f[0];
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[4].f[0];
-loc_00248075:
     return Ret(c);
 }
 
@@ -4735,109 +3863,6 @@ loc_00250331:
     return Ret(c);
 }
 
-// G_ProcessCheckpointTriggers (00251F90): the checkpoint triggers the player touches processed (in: EDI)
-void G_ProcessCheckpointTriggers(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    c.esp = c.esp - 0x8u;
-    c.eax = R32(0x98706Cu);
-    c.edx = 0u;
-    ua = c.eax; ub = c.edx;
-    W32(c.esp, c.edx);
-    if (int32_t(ua) <= int32_t(ub)) goto loc_002520E1;
-    Push(c, c.ebx);
-    Push(c, c.ebp);
-    Push(c, c.esi);
-    Push(c, c.edi);
-    c.esi = 0x98606Cu;
-    c.edi = c.edi;
-loc_00251FB0:
-    c.ecx = R32(c.esi);
-    c.eax = c.ecx;
-    c.eax = c.eax & 0xFFFu;
-    ua = c.eax; ub = 0x540u;
-    c.ebp = c.esi;
-    if (int32_t(ua) >= int32_t(ub)) goto loc_0025208C;
-    c.edi = R32(c.eax * 8 + 0x97A96Cu);
-    c.ecx = c.ecx >> 12u;
-    if (c.ecx != c.edi) goto loc_0025208C;
-    c.edi = R32(c.eax * 8 + 0x97A968u);
-    if (c.edi == 0) goto loc_0025208C;
-    c.eax = R32(c.edi + 0xC4u);
-    if (c.eax != R32(c.esi + 0x8u)) goto loc_0025208C;
-    c.ecx = R32(c.esi + 0x4u);
-    c.eax = c.ecx;
-    c.eax = c.eax & 0xFFFu;
-    if (int32_t(c.eax) >= int32_t(0x540u)) goto loc_0025208C;
-    c.ebx = R32(c.eax * 8 + 0x97A96Cu);
-    c.ecx = c.ecx >> 12u;
-    if (c.ecx != c.ebx) goto loc_0025208C;
-    c.ebx = R32(c.eax * 8 + 0x97A968u);
-    ua = c.ebx;
-    W32(c.esp + 0x14u, c.ebx);
-    if (ua == 0) goto loc_0025208C;
-    c.ecx = R32(c.ebx + 0xC4u);
-    if (c.ecx != R32(c.esi + 0xCu)) goto loc_0025208C;
-    c.edx = c.edi + 0x264u;
-    Push(c, 0x8353B8u);
-    Push(c, c.edx);
-    CallAt(c, 0x0011D7C0, 0x00252044);
-    c.esp = c.esp + 0x8u;
-    if ((c.eax & 0xFF) == 0) goto loc_0025206D;
-    c.eax = R32(c.edi + 0x26Cu);
-    if (c.eax != 0) {
-        c.eax = c.eax + 0x6u;
-        goto loc_0025205C;
-    }
-    c.eax = 0u;
-loc_0025205C:
-    c.ebx = R32(0x95F4E0u);
-    Push(c, 0x0u);
-    CallAt(c, 0x002CD750, 0x00252069);
-    c.ebx = R32(c.esp + 0x14u);
-loc_0025206D:
-    c.edx = R32(0x97A818u);
-    c.eax = R32(c.ebx + 0x224u);
-    c.ecx = c.esp + 0x14u;
-    Push(c, c.ecx);
-    Push(c, c.edx);
-    W32(c.esp + 0x1Cu, c.eax);
-    CallAt(c, 0x000265A0, 0x00252088);
-    c.edx = R32(c.esp + 0x10u);
-loc_0025208C:
-    c.eax = R32(0x98706Cu);
-    c.eax = c.eax - 1u;
-    W32(0x98706Cu, c.eax);
-    c.eax = c.eax << 4u;
-    c.eax = c.eax + 0x98606Cu;
-    c.ecx = R32(c.eax);
-    W32(c.ebp, c.ecx);
-    c.ecx = R32(c.eax + 0x4u);
-    W32(c.ebp + 0x4u, c.ecx);
-    c.ecx = R32(c.eax + 0x8u);
-    W32(c.ebp + 0x8u, c.ecx);
-    c.eax = R32(c.eax + 0xCu);
-    c.edx = c.edx - 1u;
-    c.esi = c.esi - 0x10u;
-    W32(c.ebp + 0xCu, c.eax);
-    c.eax = R32(0x98706Cu);
-    c.edx = c.edx + 1u;
-    c.esi = c.esi + 0x10u;
-    ua = c.edx; ub = c.eax;
-    W32(c.esp + 0x10u, c.edx);
-    if (int32_t(ua) < int32_t(ub)) goto loc_00251FB0;
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebp = Pop(c);
-    W32(0x98706Cu, 0x0u);
-    c.ebx = Pop(c);
-    c.esp = c.esp + 0x8u;
-    return Ret(c);
-loc_002520E1:
-    W32(0x98706Cu, c.edx);
-    c.esp = c.esp + 0x8u;
-    return Ret(c);
-}
-
 // G_RegisterCvars (002530A0): the game's cvars registered from the table
 void G_RegisterCvars(X86Context& c) {
     c.eax = R32(0x8DAE40u);
@@ -4919,249 +3944,6 @@ loc_0025310E:
     c.ebx = 0x948538u;
     CallAt(c, 0x00296EC0, 0x002531A8);
     c.edi = Pop(c);
-    c.ebx = Pop(c);
-    return Ret(c);
-}
-
-// G_UpdateMoverLink (002545E0): a mover's linked entities moved with it (in: ECX, EAX)
-void G_UpdateMoverLink(X86Context& c) {
-    Push(c, c.ebp);
-    c.ebp = c.esp;
-    c.esp = c.esp & 0xFFFFFFF0u;
-    c.esp = c.esp - 0x18u;
-    c.xmm[2] = X86Xmm{};
-    Push(c, c.esi);
-    Push(c, c.edi);
-    c.edi = R32(c.ebp + 0x8u);
-    c.esi = R32(c.edi);
-    if (c.esi == 0x9u) {
-        if (c.xmm[1].f[0] > c.xmm[2].f[0]) {
-            c.edx = R32(0x98540Cu);
-            LoadSS(c, 0, R32(0x83EB9Cu));
-            W32(c.edi + 0x4u, c.edx);
-            c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];
-            c.edx = uint32_t(sse_cvtt(c.xmm[1].f[0]));
-            W32(c.edi + 0x8u, c.edx);
-            c.esi = R32(c.ecx);
-            W32(c.edi + 0xCu, c.esi);
-            c.esi = R32(c.ecx + 0x4u);
-            W32(c.edi + 0x10u, c.esi);
-            c.esi = R32(c.ecx + 0x8u);
-            W32(c.edi + 0x14u, c.esi);
-            LoadSS(c, 1, R32(c.eax));
-            c.xmm[1].f[0] = c.xmm[1].f[0] - F(c.ecx);
-            LoadSS(c, 2, R32(c.eax + 0x4u));
-            LoadSS(c, 3, R32(c.eax + 0x8u));
-            c.xmm[2].f[0] = c.xmm[2].f[0] - F(c.ecx + 0x4u);
-            c.xmm[3].f[0] = c.xmm[3].f[0] - F(c.ecx + 0x8u);
-            c.xmm[4].f[0] = float(int32_t(c.edx));
-            c.xmm[0].f[0] = c.xmm[0].f[0] / c.xmm[4].f[0];
-            c.xmm[4] = c.xmm[0];
-            c.xmm[4].f[0] = c.xmm[4].f[0] * c.xmm[1].f[0];
-            c.xmm[1] = c.xmm[0];
-            c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[2].f[0];
-            c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[3].f[0];
-            W32(c.edi + 0x18u, c.xmm[4].u[0]);
-            W32(c.edi + 0x20u, c.xmm[0].u[0]);
-            W32(c.edi, 0x3u);
-            W32(c.edi + 0x1Cu, c.xmm[1].u[0]);
-            c.eax = 0u;
-            c.edi = Pop(c);
-            c.esi = Pop(c);
-            c.esp = c.ebp;
-            c.ebp = Pop(c);
-            return Ret(c);
-        }
-        if (c.xmm[2].f[0] >= c.xmm[1].f[0]) goto loc_00254693;
-    }
-    if (c.esi != 0x3u) goto loc_00254741;
-loc_00254693:
-    LoadSS(c, 0, R32(c.ebp + 0x10u));
-    if (!(c.xmm[0].f[0] > c.xmm[2].f[0])) goto loc_00254741;
-    c.ecx = R32(0x98540Cu);
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB9Cu);
-    W32(c.edi + 0x4u, c.ecx);
-    c.ecx = uint32_t(sse_cvtt(c.xmm[0].f[0]));
-    W32(c.edi + 0x8u, c.ecx);
-    c.ecx = R32(c.eax);
-    W32(c.edi + 0xCu, c.ecx);
-    c.ecx = R32(c.eax + 0x4u);
-    W32(c.edi + 0x10u, c.ecx);
-    c.ecx = R32(c.eax + 0x8u);
-    W32(c.edi + 0x14u, c.ecx);
-    LoadSS(c, 0, R32(c.edx));
-    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.eax);
-    W32(c.esp + 0x10u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.edx + 0x4u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.eax + 0x4u);
-    W32(c.esp + 0x14u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.edx + 0x8u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.eax + 0x8u);
-    c.esi = c.esp + 0x10u;
-    W32(c.esp + 0x18u, c.xmm[0].u[0]);
-    CallAt(c, 0x00297770, 0x00254701);
-    LoadSS(c, 3, R32(c.ebp + 0xCu));
-    LoadSS(c, 0, R32(c.esp + 0x10u));
-    LoadSS(c, 1, R32(c.esp + 0x14u));
-    LoadSS(c, 2, R32(c.esp + 0x18u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[3].f[0];
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[3].f[0];
-    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[3].f[0];
-    W32(c.edi + 0x18u, c.xmm[0].u[0]);
-    W32(c.edi + 0x20u, c.xmm[2].u[0]);
-    W32(c.edi, 0xAu);
-    W32(c.edi + 0x1Cu, c.xmm[1].u[0]);
-    c.eax = 0u;
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.esp = c.ebp;
-    c.ebp = Pop(c);
-    return Ret(c);
-loc_00254741:
-    if (c.esi == 0x5u) {
-        LoadSS(c, 0, R32(c.edi + 0xCu));
-        c.eax = R32(0x98540Cu);
-        W32(c.esp + 0x10u, c.xmm[0].u[0]);
-        LoadSS(c, 0, R32(c.edi + 0x10u));
-        W32(c.esp + 0x14u, c.xmm[0].u[0]);
-        LoadSS(c, 0, R32(c.edi + 0x14u));
-        c.ecx = c.esp + 0x10u;
-        W32(c.esp + 0x18u, c.xmm[0].u[0]);
-        CallAt(c, 0x002D62C0, 0x00254775);
-        LoadSS(c, 0, R32(c.esp + 0x10u));
-        W32(c.edi + 0xCu, c.xmm[0].u[0]);
-        LoadSS(c, 0, R32(c.esp + 0x14u));
-        W32(c.edi + 0x10u, c.xmm[0].u[0]);
-        LoadSS(c, 0, R32(c.esp + 0x18u));
-        W32(c.edi + 0x14u, c.xmm[0].u[0]);
-        goto loc_002547A9;
-    }
-    c.eax = R32(c.edx);
-    W32(c.edi + 0xCu, c.eax);
-    c.ecx = R32(c.edx + 0x4u);
-    W32(c.edi + 0x10u, c.ecx);
-    c.edx = R32(c.edx + 0x8u);
-    W32(c.edi + 0x14u, c.edx);
-loc_002547A9:
-    c.eax = R32(0x98540Cu);
-    W32(c.edi + 0x4u, c.eax);
-    W32(c.edi, 0x0u);
-    c.edi = Pop(c);
-    c.eax = 0x1u;
-    c.esi = Pop(c);
-    c.esp = c.ebp;
-    c.ebp = Pop(c);
-    return Ret(c);
-}
-
-// Reached_ScriptMover (00255610): a script mover has reached its end: stopped and notified
-void Reached_ScriptMover(X86Context& c) {
-    uint32_t ua = 0;
-    Push(c, c.ebx);
-    Push(c, c.ebp);
-    Push(c, c.esi);
-    c.esi = R32(c.esp + 0x10u);
-    c.eax = R32(c.esi + 0x14u);
-    ua = c.eax;
-    Push(c, c.edi);
-    c.edi = c.esi + 0x14u;
-    if (ua == 0) goto loc_00255697;
-    c.eax = R32(c.esi + 0x1Cu);
-    c.edx = R32(c.esi + 0x18u);
-    c.ecx = R32(0x98540Cu);
-    c.eax = c.eax + c.edx;
-    if (int32_t(c.eax) > int32_t(c.ecx)) goto loc_00255697;
-    c.ebp = R32(c.esi + 0x38Cu);
-    LoadSS(c, 0, R32(c.esi + 0x2FCu));
-    LoadSS(c, 1, R32(c.esi + 0x384u));
-    c.ecx = c.esi + 0x2C0u;
-    Push(c, c.ebp);
-    Push(c, c.ecx);
-    W32(c.esp, c.xmm[0].u[0]);
-    c.edx = c.esi + 0x2E0u;
-    c.eax = c.esi + 0x2D0u;
-    Push(c, c.edi);
-    c.ebx = c.esi + 0x140u;
-    CallAt(c, 0x002545E0, 0x0025566F);
-    c.ebp = c.eax;
-    c.eax = R32(0x98540Cu);
-    c.esp = c.esp + 0xCu;
-    c.ecx = c.ebx;
-    CallAt(c, 0x002D62C0, 0x00255680);
-    c.edi = c.esi;
-    CallAt(c, 0x002D7FE0, 0x00255687);
-    if (c.ebp == 0) goto loc_00255697;
-    c.ecx = R32(0x97A72Cu);
-    Push(c, c.ecx);
-    CallAt(c, 0x002B75C0, 0x00255697);
-loc_00255697:
-    c.eax = R32(c.esi + 0x38u);
-    ua = c.eax;
-    c.edi = c.esi + 0x38u;
-    if (ua == 0) goto loc_002557BB;
-    c.edx = R32(c.esi + 0x40u);
-    c.ecx = R32(c.esi + 0x3Cu);
-    c.eax = R32(0x98540Cu);
-    c.edx = c.edx + c.ecx;
-    if (int32_t(c.edx) > int32_t(c.eax)) goto loc_002557BB;
-    c.ebp = R32(c.esi + 0x388u);
-    LoadSS(c, 0, R32(c.esi + 0x300u));
-    LoadSS(c, 1, R32(c.esi + 0x2F4u));
-    c.ecx = c.esi + 0x310u;
-    Push(c, c.ebp);
-    Push(c, c.ecx);
-    W32(c.esp, c.xmm[0].u[0]);
-    c.edx = c.esi + 0x3A0u;
-    c.eax = c.esi + 0x390u;
-    Push(c, c.edi);
-    c.ebx = c.esi + 0x150u;
-    CallAt(c, 0x002545E0, 0x002556F5);
-    c.ebp = c.eax;
-    c.eax = R32(0x98540Cu);
-    c.esp = c.esp + 0xCu;
-    c.ecx = c.ebx;
-    CallAt(c, 0x002D62C0, 0x00255706);
-    c.edi = c.esi;
-    CallAt(c, 0x002D7FE0, 0x0025570D);
-    if (c.ebp == 0) goto loc_002557BB;
-    LoadSS(c, 0, R32(c.ebx));
-    LoadSS(c, 1, R32(0x83EBD8u));
-    LoadSS(c, 2, R32(0x83EBD4u));
-    LoadSS(c, 3, R32(0x83EB60u));
-    LoadSS(c, 4, R32(0x83EBCCu));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[1].f[0];
-    c.eax = uint32_t(sse_cvtt(c.xmm[0].f[0]));
-    c.eax = c.eax & 0xFFFFu;
-    c.xmm[0].f[0] = float(int32_t(c.eax));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[2].f[0];
-    if (c.xmm[0].f[0] > c.xmm[3].f[0]) {
-        c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[4].f[0];
-    }
-    W32(c.ebx, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.esi + 0x154u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[1].f[0];
-    c.ecx = uint32_t(sse_cvtt(c.xmm[0].f[0]));
-    c.ecx = c.ecx & 0xFFFFu;
-    c.xmm[0].f[0] = float(int32_t(c.ecx));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[2].f[0];
-    W32(c.esi + 0x154u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.esi + 0x158u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[1].f[0];
-    c.edx = uint32_t(sse_cvtt(c.xmm[0].f[0]));
-    c.edx = c.edx & 0xFFFFu;
-    c.xmm[0].f[0] = float(int32_t(c.edx));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[2].f[0];
-    if (c.xmm[0].f[0] > c.xmm[3].f[0]) {
-        c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[4].f[0];
-    }
-    W32(c.esi + 0x158u, c.xmm[0].u[0]);
-    c.eax = R32(0x97A77Cu);
-    Push(c, c.eax);
-    CallAt(c, 0x002B75C0, 0x002557BB);
-loc_002557BB:
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebp = Pop(c);
     c.ebx = Pop(c);
     return Ret(c);
 }
@@ -6264,224 +5046,9 @@ loc_002DE0B5:
     return Ret(c);
 }
 
-// G_GeneralLink (002E6490): an entity linked into the world by its bounds (in: EAX)
-void G_GeneralLink(X86Context& c) {
-    c.esp = c.esp - 0x6Cu;
-    Push(c, c.edi);
-    c.edi = c.eax;
-    c.eax = c.esp + 0x40u;
-    Push(c, c.eax);
-    c.eax = c.edi;
-    CallAt(c, 0x002DF3E0, 0x002E64A2);
-    c.eax = R32(c.edi + 0x3CCu);
-    c.eax = c.eax + 0x10u;
-    Push(c, c.eax);
-    c.edx = c.esp + 0x18u;
-    c.eax = c.esp + 0x48u;
-    CallAt(c, 0x002954A0, 0x002E64B9);
-    LoadSS(c, 0, R32(c.esp + 0x3Cu));
-    W32(c.edi + 0x140u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.esp + 0x40u));
-    W32(c.edi + 0x144u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.esp + 0x44u));
-    W32(c.edi + 0x148u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.edi + 0x150u));
-    W32(c.esp + 0xCu, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.edi + 0x154u));
-    W32(c.esp + 0x10u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.edi + 0x158u));
-    c.esp = c.esp + 0x8u;
-    c.eax = c.esp + 0x4u;
-    c.ecx = c.edx;
-    W32(c.esp + 0xCu, c.xmm[0].u[0]);
-    CallAt(c, 0x002A27F0, 0x002E651B);
-    LoadSS(c, 0, R32(c.esp + 0x4u));
-    W32(c.edi + 0x150u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.esp + 0x8u));
-    W32(c.edi + 0x154u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.esp + 0xCu));
-    W32(c.edi + 0x158u, c.xmm[0].u[0]);
-    c.ecx = R32(c.edi + 0x140u);
-    c.xmm[0] = X86Xmm{};
-    W32(c.edi + 0x20u, c.ecx);
-    c.edx = R32(c.edi + 0x144u);
-    W32(c.edi + 0x24u, c.edx);
-    c.eax = R32(c.edi + 0x148u);
-    W32(c.edi + 0x28u, c.eax);
-    W32(c.edi + 0x34u, c.xmm[0].u[0]);
-    W32(c.edi + 0x30u, c.xmm[0].u[0]);
-    W32(c.edi + 0x2Cu, c.xmm[0].u[0]);
-    c.eax = 0u;
-    W32(c.edi + 0x14u, c.eax);
-    W32(c.edi + 0x18u, c.eax);
-    W32(c.edi + 0x1Cu, c.eax);
-    c.ecx = R32(c.edi + 0x140u);
-    W32(c.edi + 0x140u, c.ecx);
-    c.edx = R32(c.edi + 0x144u);
-    W32(c.edi + 0x144u, c.edx);
-    c.ecx = R32(c.edi + 0x148u);
-    W32(c.edi + 0x148u, c.ecx);
-    c.edx = R32(c.edi + 0x150u);
-    W32(c.edi + 0x44u, c.edx);
-    c.ecx = R32(c.edi + 0x154u);
-    W32(c.edi + 0x48u, c.ecx);
-    c.edx = R32(c.edi + 0x158u);
-    W32(c.edi + 0x50u, c.xmm[0].u[0]);
-    W32(c.edi + 0x4Cu, c.edx);
-    W32(c.edi + 0x38u, c.eax);
-    W32(c.edi + 0x3Cu, c.eax);
-    W32(c.edi + 0x40u, c.eax);
-    W32(c.edi + 0x58u, c.xmm[0].u[0]);
-    W32(c.edi + 0x54u, c.xmm[0].u[0]);
-    c.eax = R32(c.edi + 0x150u);
-    W32(c.edi + 0x150u, c.eax);
-    c.ecx = R32(c.edi + 0x154u);
-    W32(c.edi + 0x154u, c.ecx);
-    c.edx = R32(c.edi + 0x158u);
-    W32(c.edi + 0x158u, c.edx);
-    c.eax = R32(c.edi + 0x140u);
-    W32(c.edi + 0x2Cu, c.eax);
-    c.ecx = R32(c.edi + 0x144u);
-    W32(c.edi + 0x30u, c.ecx);
-    c.edx = R32(c.edi + 0x148u);
-    W32(c.edi + 0x34u, c.edx);
-    c.eax = R32(c.edi + 0x150u);
-    W32(c.edi + 0x50u, c.eax);
-    c.ecx = R32(c.edi + 0x154u);
-    W32(c.edi + 0x54u, c.ecx);
-    c.edx = R32(c.edi + 0x158u);
-    c.eax = 0x1u;
-    W32(c.edi + 0x58u, c.edx);
-    W32(c.edi + 0x14u, c.eax);
-    W32(c.edi + 0x38u, c.eax);
-    CallAt(c, 0x002D7FE0, 0x002E663E);
-    c.edi = Pop(c);
-    c.esp = c.esp + 0x6Cu;
-    return Ret(c);
-}
-
-// G_EntAttach (002E9230): a model attached to an entity at a tag
-void G_EntAttach(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    c.eax = R32(c.esp + 0xCu);
-    ua = c.eax;
-    Push(c, c.ebx);
-    c.ebx = R32(c.esp + 0xCu);
-    Push(c, c.ebp);
-    c.ebp = R32(c.esp + 0xCu);
-    if (ua == 0) goto loc_002E9364;
-    if (uint32_t(R8(c.eax)) == 0x0u) goto loc_002E9364;
-    Push(c, 0x7u);
-    Push(c, 0x832870u);
-    Push(c, c.ebx);
-    CallAt(c, 0x001F1486, 0x002E925C);
-    c.esp = c.esp + 0xCu;
-    if (c.eax == 0) {
-        c.ebx = c.ebx + 0x7u;
-    }
-    Push(c, c.esi);
-    Push(c, c.edi);
-    c.esi = 0u;
-    c.edi = c.ebp + 0x3DCu;
-loc_002E9270:
-    c.eax = R32(c.edi);
-    if (c.eax == 0) goto loc_002E92AD;
-    c.eax = c.eax + 0x6u;
-    if (c.eax == 0) goto loc_002E92AD;
-    if (uint32_t(R8(c.eax)) == 0x0u) goto loc_002E92AD;
-    c.ecx = R32(c.edi - 0x4u);
-    if (c.ecx == 0) goto loc_002E92AD;
-    c.ecx = R32(c.esp + 0x1Cu);
-    Push(c, c.ecx);
-    Push(c, c.eax);
-    CallAt(c, 0x001F1443, 0x002E9292);
-    c.esp = c.esp + 0x8u;
-    if (c.eax != 0) goto loc_002E92AD;
-    c.eax = R32(c.edi - 0x4u);
-    c.edx = R32(c.eax + 0x48u);
-    Push(c, c.ebx);
-    Push(c, c.edx);
-    CallAt(c, 0x001F1443, 0x002E92A6);
-    c.esp = c.esp + 0x8u;
-    if (c.eax == 0) goto loc_002E92BD;
-loc_002E92AD:
-    c.esi = c.esi + 1u;
-    c.edi = c.edi + 0x8u;
-    if (int32_t(c.esi) < int32_t(0x7u)) goto loc_002E9270;
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebp = Pop(c);
-    c.eax = 0u;
-    c.ebx = Pop(c);
-    return Ret(c);
-loc_002E92BD:
-    c.edi = c.ebp + c.esi * 8 + 0x3D8u;
-    c.ecx = c.ebp + c.esi * 8 + 0x3DCu;
-    W32(c.edi, 0x0u);
-    CallAt(c, 0x0011D660, 0x002E92D6);
-    if (int32_t(c.esi) >= int32_t(0x6u)) goto loc_002E9324;
-    c.ebx = c.esi + 0x1u;
-    c.edi = c.edi;
-loc_002E92E0:
-    c.eax = R32(c.edi + 0x8u);
-    c.ecx = c.edi + 0xCu;
-    Push(c, c.ecx);
-    c.ecx = c.edi + 0x4u;
-    W32(c.edi, c.eax);
-    CallAt(c, 0x0011D600, 0x002E92F1);
-    SetLow8(c.eax, uint32_t(R8(c.ebp + 0x299u)));
-    c.ecx = c.ebx;
-    c.edx = 0x1u;
-    c.edx = c.edx << (c.ecx & 31);
-    c.ecx = c.esi;
-    ua = (c.eax & 0xFF); ub = (c.edx & 0xFF);
-    SetLow8(c.edx, 0x1u);
-    if ((ua & ub) != 0) {
-        SetLow8(c.edx, (c.edx & 0xFF) << (c.ecx & 31));
-        SetLow8(c.edx, (c.edx & 0xFF) | (c.eax & 0xFF));
-        goto loc_002E9314;
-    }
-    SetLow8(c.edx, (c.edx & 0xFF) << (c.ecx & 31));
-    SetLow8(c.edx, ~(c.edx & 0xFF));
-    SetLow8(c.edx, (c.edx & 0xFF) & (c.eax & 0xFF));
-loc_002E9314:
-    c.esi = c.esi + 1u;
-    c.edi = c.edi + 0x8u;
-    c.ebx = c.ebx + 1u;
-    ua = c.ebx; ub = 0x7u;
-    W8(c.ebp + 0x299u, uint8_t((c.edx & 0xFF)));
-    if (int32_t(ua) < int32_t(ub)) goto loc_002E92E0;
-loc_002E9324:
-    c.ecx = c.ebp + c.esi * 8 + 0x3DCu;
-    W32(c.ebp + c.esi * 8 + 0x3D8u, 0x0u);
-    CallAt(c, 0x0011D660, 0x002E933B);
-    SetLow8(c.edx, uint32_t(R8(c.ebp + 0x299u)));
-    SetLow8(c.eax, 0x1u);
-    c.ecx = c.esi;
-    SetLow8(c.eax, (c.eax & 0xFF) << (c.ecx & 31));
-    Push(c, c.ebp);
-    SetLow8(c.eax, ~(c.eax & 0xFF));
-    SetLow8(c.edx, (c.edx & 0xFF) & (c.eax & 0xFF));
-    W8(c.ebp + 0x299u, uint8_t((c.edx & 0xFF)));
-    CallAt(c, 0x002E8BE0, 0x002E9357);
-    c.esp = c.esp + 0x4u;
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebp = Pop(c);
-    c.eax = 0x1u;
-    c.ebx = Pop(c);
-    return Ret(c);
-loc_002E9364:
-    c.ebp = Pop(c);
-    c.eax = 0u;
-    c.ebx = Pop(c);
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(0020E9A0) { decomp::G_DropActorsToFloorAtInit(ctx); }
-DECOMP_FUNC(00247E60) { decomp::VehNode_FillUnsetValue0c(ctx); }
-DECOMP_FUNC(00247F70) { decomp::VehNode_FillUnsetValue08(ctx); }
 DECOMP_FUNC(00249160) { decomp::G_ParseSpawnVarsField(ctx); }
 DECOMP_FUNC(0024B1A0) { decomp::G_SpawnStructField(ctx); }
 DECOMP_FUNC(0024B350) { decomp::VehPath_GetNodeAngles(ctx); }
@@ -6489,10 +5056,7 @@ DECOMP_FUNC(0024C3B0) { decomp::InitScriptMover(ctx); }
 DECOMP_FUNC(0024CBD0) { decomp::G_FindTeams(ctx); }
 DECOMP_FUNC(0024E7A0) { decomp::Add_Ammo(ctx); }
 DECOMP_FUNC(00250170) { decomp::G_ApplyDamage(ctx); }
-DECOMP_FUNC(00251F90) { decomp::G_ProcessCheckpointTriggers(ctx); }
 DECOMP_FUNC(002530A0) { decomp::G_RegisterCvars(ctx); }
-DECOMP_FUNC(002545E0) { decomp::G_UpdateMoverLink(ctx); }
-DECOMP_FUNC(00255610) { decomp::Reached_ScriptMover(ctx); }
 DECOMP_FUNC(0025F650) { decomp::G_FreeLevelEntities(ctx); }
 DECOMP_FUNC(0025FB20) { decomp::LaunchItem(ctx); }
 DECOMP_FUNC(00260220) { decomp::G_CallSpawn(ctx); }
@@ -6502,9 +5066,6 @@ DECOMP_FUNC(0026F6D0) { decomp::G_RunMover(ctx); }
 DECOMP_FUNC(002744E0) { decomp::G_RunEntity(ctx); }
 DECOMP_FUNC(002C0480) { decomp::G_FriendlyChainNode(ctx); }
 DECOMP_FUNC(002DDF80) { decomp::G_SetPoseFromPhysics(ctx); }
-DECOMP_FUNC(002E6490) { decomp::G_GeneralLink(ctx); }
-DECOMP_FUNC(002E9230) { decomp::G_EntAttach(ctx); }
-
 // ---- from g_misc_lists.cpp ----
 // Small game-side helpers: a node list purged of its finished nodes, an entity's physics body let go, the player's
 // view state copied out, a value taken out of an entity list, the corpse queue resized to its cvar, an object
@@ -6702,35 +5263,12 @@ void G_NotifyWithOwnHandle(uint32_t ent, uint32_t notify) {
     Call(0x000265A0, {notify, ctx.esp});
 }
 
-// G_EntityRunNotifyCallbacks: each of the block's six {notify, handler} pairs (+8) for the notify runs its handler
-// (0x002f5d60: the value in eax, the handler in esi, the entity in ecx), then the parent block's (+0x38) with no
-// value; whether any ran in al (the rest of eax as the game leaves it)
-uint32_t G_EntityRunNotifyCallbacks(uint32_t block, uint32_t ent, uint32_t notify, uint32_t value) {
-    uint8_t ran = 0;
-    for (uint32_t i = 0; i < 6; i++) {
-        const uint32_t pair = block + 0x0C + i * 8;
-        if (at<uint32_t>(pair, uint32_t(-4)) != notify) continue;
-        CallRegs(0x002F5D60, {{&X86Context::eax, value}, {&X86Context::ecx, ent}, {&X86Context::esi, at<uint32_t>(pair, 0)},
-                              {&X86Context::edi, pair}, {&X86Context::ebp, ent}}, {});
-        ran = 1;
-    }
-    const uint32_t parent = at<uint32_t>(block, 0x38);
-    if (parent == 0) return ran;
-    const uint32_t eax = CallRegs(0x002B6DE0, {{&X86Context::ecx, parent}, {&X86Context::ebp, ent}}, {ent, notify, 0});
-    return (eax & ~0xFFu) | uint8_t(ran | uint8_t(eax));
-}
 }  // namespace
 
 // the entity in eax, the notified entity in edi, the notify on the stack
 DECOMP_FUNC(0024F570) {
     decomp::G_NotifyWithOwnHandle(ctx.eax, decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
-}
-
-// the block in ecx, then the entity, the notify and the value on the stack (ret 0xc)
-DECOMP_FUNC(002B6DE0) {
-    ctx.eax = decomp::G_EntityRunNotifyCallbacks(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
-    ctx.esp += 4 + 0x0C;
 }
 
 // ---- from g_script.cpp ----
@@ -6810,76 +5348,6 @@ loc_0022D5CB:
     c.esi = Pop(c);
     c.esp = c.ebp;
     c.ebp = Pop(c);
-    return Ret(c);
-}
-
-// SpawnVars_Copy (00248080): (ESI to, EDI from): two script strings assigned, the fields copied and the bit fields of
-// the word at +0x3C merged (in: EDI, ESI)
-void SpawnVars_Copy(X86Context& c) {
-    Push(c, c.edi);
-    c.ecx = c.esi;
-    CallAt(c, 0x0011D600, 0x00248088);
-    c.eax = c.edi + 0x4u;
-    Push(c, c.eax);
-    c.ecx = c.esi + 0x4u;
-    CallAt(c, 0x0011D600, 0x00248094);
-    c.ecx = R32(c.edi + 0x3Cu);
-    c.edx = R32(c.esi + 0x3Cu);
-    c.ecx = c.ecx << 2u;
-    c.ecx = uint32_t(int32_t(c.ecx) >> 2u);
-    c.ecx = c.ecx ^ c.edx;
-    c.ecx = c.ecx & 0x30000000u;
-    c.edx = c.edx ^ c.ecx;
-    W32(c.esi + 0x3Cu, c.edx);
-    c.edx = R32(c.edi + 0x8u);
-    W32(c.esi + 0x8u, c.edx);
-    c.eax = R32(c.edi + 0xCu);
-    W32(c.esi + 0xCu, c.eax);
-    c.ecx = R32(c.edi + 0x14u);
-    W32(c.esi + 0x14u, c.ecx);
-    c.edx = R32(c.edi + 0x18u);
-    W32(c.esi + 0x18u, c.edx);
-    c.eax = R32(c.edi + 0x1Cu);
-    W32(c.esi + 0x1Cu, c.eax);
-    c.ecx = R32(c.edi + 0x20u);
-    W32(c.esi + 0x20u, c.ecx);
-    c.edx = R32(c.edi + 0x24u);
-    W32(c.esi + 0x24u, c.edx);
-    c.eax = R32(c.edi + 0x28u);
-    W32(c.esi + 0x28u, c.eax);
-    c.ecx = R32(c.edi + 0x2Cu);
-    W32(c.esi + 0x2Cu, c.ecx);
-    c.edx = R32(c.edi + 0x30u);
-    W32(c.esi + 0x30u, c.edx);
-    c.eax = R32(c.edi + 0x34u);
-    W32(c.esi + 0x34u, c.eax);
-    c.ecx = R32(c.edi + 0x38u);
-    c.eax = R32(c.esi + 0x3Cu);
-    W32(c.esi + 0x38u, c.ecx);
-    c.edx = R32(c.edi + 0x3Cu);
-    c.edx = c.edx << 18u;
-    c.edx = uint32_t(int32_t(c.edx) >> 18u);
-    c.edx = c.edx ^ c.eax;
-    c.edx = c.edx & 0x3FFFu;
-    c.eax = c.eax ^ c.edx;
-    W32(c.esi + 0x3Cu, c.eax);
-    c.ecx = R32(c.edi + 0x3Cu);
-    c.ecx = c.ecx << 4u;
-    c.ecx = uint32_t(int32_t(c.ecx) >> 4u);
-    c.ecx = c.ecx ^ c.eax;
-    c.ecx = c.ecx & 0xFFFC000u;
-    c.ecx = c.ecx ^ c.eax;
-    W32(c.esi + 0x3Cu, c.ecx);
-    return Ret(c);
-}
-
-// G_EmptyStub_248410 (00248410): does nothing
-void G_EmptyStub_248410(X86Context& c) {
-    return Ret(c);
-}
-
-// Ent_Callback348Stub2 (00248A30): an empty entity callback
-void Ent_Callback348Stub2(X86Context& c) {
     return Ret(c);
 }
 
@@ -6977,370 +5445,6 @@ void G_AnimHasFlag1(X86Context& c) {
     SetLow8(c.eax, 0u);
     c.eax = (c.eax & 0xFF);
     c.edi = Pop(c);
-    return Ret(c);
-}
-
-// G_StartMissionEndFade (002512D0): the mission end fade: server commands to the client and the cvars set
-void G_StartMissionEndFade(X86Context& c) {
-    c.eax = R32(0x97A75Cu);
-    Push(c, c.esi);
-    Push(c, c.edi);
-    Push(c, c.eax);
-    c.edi = 0x260u;
-    c.esi = 0x97A8C0u;
-    CallAt(c, 0x0024D700, 0x002512E7);
-    c.ecx = R32(c.eax + 0x350u);
-    if (int32_t(c.ecx) <= 0) goto loc_002513B4;
-    c.eax = R32(0x95BF9Cu);
-    if (c.eax != 0) goto loc_002513B4;
-    c.ecx = R32(0x985EC8u);
-    c.edx = R32(0x98540Cu);
-    c.ecx = c.ecx + 0x2EEu;
-    Push(c, c.ecx);
-    c.edx = c.edx + 0xFAu;
-    Push(c, c.edx);
-    Push(c, 0x83B37Cu);
-    CallAt(c, 0x002A93D0, 0x00251326);
-    c.esp = c.esp + 0x8u;
-    c.ecx = c.esp;
-    W32(c.ecx, 0x0u);
-    CallAt(c, 0x002BFFD0, 0x00251336);
-    c.eax = R32(0x985EC8u);
-    c.eax = c.eax + 0x3E8u;
-    Push(c, c.eax);
-    Push(c, 0x83BDB4u);
-    CallAt(c, 0x002A93D0, 0x0025134B);
-    c.esp = c.esp + 0x8u;
-    c.ecx = c.esp;
-    W32(c.ecx, 0x0u);
-    CallAt(c, 0x002BFFD0, 0x0025135B);
-    c.ecx = R32(0x985EC8u);
-    c.edx = R32(0x98540Cu);
-    c.eax = c.edx + c.ecx * 1 + 0x3E8u;
-    Push(c, 0x4u);
-    Push(c, 0x8325B8u);
-    W32(0x985E28u, c.eax);
-    CallAt(c, 0x002A93D0, 0x0025137F);
-    Push(c, 0x1u);
-    Push(c, c.eax);
-    Push(c, 0x82C89Cu);
-    CallAt(c, 0x0029C030, 0x0025138C);
-    c.eax = R32(0x985EB4u);
-    c.esp = c.esp + 0x18u;
-    if (c.eax == 0) goto loc_002513B4;
-    Push(c, 0x10u);
-    Push(c, 0x8325B8u);
-    CallAt(c, 0x002A93D0, 0x002513A4);
-    Push(c, 0x1u);
-    Push(c, c.eax);
-    Push(c, 0x82C89Cu);
-    CallAt(c, 0x0029C030, 0x002513B1);
-    c.esp = c.esp + 0x14u;
-loc_002513B4:
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    return Ret(c);
-}
-
-// G_StopAllSounds (00251440): all sounds stopped (EBX the level's sound state)
-void G_StopAllSounds(X86Context& c) {
-    Push(c, c.ebx);
-    c.ebx = R32(0x95F4C4u);
-    CallAt(c, 0x002C8D60, 0x0025144C);
-    c.ebx = Pop(c);
-    return Ret(c);
-}
-
-// Activate_trigger_damage (002522A0): a damage trigger hit: the means of death checked, the trigger fired, a random
-// delay (in: ESI, EDI)
-void Activate_trigger_damage(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    c.eax = R32(c.esi + 0x328u);
-    ua = c.eax;
-    Push(c, c.ebx);
-    c.ebx = R32(c.esp + 0xCu);
-    Push(c, c.ebp);
-    c.ebp = R32(c.esp + 0xCu);
-    if (ua != 0) {
-        if (R32(c.esi + 0x32Cu) != 0x1Cu) goto loc_002523C6;
-    }
-    c.eax = R32(c.esi + 0x3B4u);
-    if (int32_t(c.eax) > 0) {
-        if (int32_t(c.edi) < int32_t(c.eax)) goto loc_002523C6;
-    }
-    c.eax = c.ebx;
-    c.ecx = c.esi;
-    CallAt(c, 0x002481D0, 0x002522DC);
-    if (c.eax == 0) goto loc_002523C6;
-    c.eax = R32(c.esi + 0x350u);
-    c.eax = c.eax - c.edi;
-    W32(c.esi + 0x350u, c.eax);
-    c.ecx = c.eax;
-    c.eax = R32(c.esi + 0x370u);
-    if (c.eax != 0) {
-        c.edx = 0x7D00u;
-        c.edx = c.edx - c.ecx;
-        if (int32_t(c.edx) < int32_t(c.eax)) goto loc_002523C6;
-    }
-    ua = c.ebx; ub = 0xFFFFFFFFu;
-    W32(c.esi + 0x378u, c.ebp);
-    if (ua != ub) {
-        Push(c, c.ebp);
-        c.eax = c.esi;
-        CallAt(c, 0x00250CF0, 0x00252320);
-        c.esp = c.esp + 0x4u;
-    }
-    if (R32(c.esi + 0x32Cu) != 0x1Cu) {
-        LoadSS(c, 0, R32(c.esi + 0x384u));
-        if (c.xmm[0].f[0] > F(0x83EAFCu)) {
-            W32(c.esi + 0x32Cu, 0x12u);
-            CallAt(c, 0x001EFCC0, 0x00252350);
-            c.ecx = R32(0x98540Cu);
-            c.xmm[0].f[0] = float(int32_t(c.eax));
-            c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83ECF8u);
-            c.xmm[0].f[0] = c.xmm[0].f[0] - F(0x83EB20u);
-            c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esi + 0x388u);
-            c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esi + 0x384u);
-            c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EC74u);
-            c.eax = uint32_t(sse_cvtt(c.xmm[0].f[0]));
-            c.ecx = c.ecx - c.eax;
-            c.ebp = Pop(c);
-            W32(c.esi + 0x328u, c.ecx);
-            W32(c.esi + 0x350u, 0x7D00u);
-            c.ebx = Pop(c);
-            return Ret(c);
-        }
-        W32(c.esi + 0x338u, 0x0u);
-        c.edx = R32(0x98540Cu);
-        c.edx = c.edx + 1u;
-        W32(c.esi + 0x328u, c.edx);
-        W32(c.esi + 0x32Cu, 0xCu);
-    }
-    W32(c.esi + 0x350u, 0x7D00u);
-loc_002523C6:
-    c.ebp = Pop(c);
-    c.ebx = Pop(c);
-    return Ret(c);
-}
-
-// hurt_touch (002523D0): a hurt trigger touched: triggered and the damage dealt
-void hurt_touch(X86Context& c) {
-    Push(c, c.edi);
-    c.edi = R32(c.esp + 0xCu);
-    c.eax = R32(c.edi + 0x29Cu);
-    if (c.eax == 0) goto loc_00252480;
-    Push(c, c.esi);
-    c.esi = R32(c.esp + 0xCu);
-    if ((uint32_t(R8(c.esi + 0x2A0u)) & 0x2u) != 0) {
-        c.eax = R32(c.edi + 0x240u);
-        if (c.eax != 0) goto loc_0025247F;
-    }
-    c.eax = R32(c.esi + 0x2F0u);
-    if (int32_t(c.eax) > int32_t(R32(0x98540Cu))) goto loc_0025247F;
-    Push(c, c.edi);
-    c.eax = c.esi;
-    CallAt(c, 0x00250CF0, 0x00252415);
-    c.eax = R32(c.esi + 0x2A0u);
-    c.esp = c.esp + 0x4u;
-    if (((c.eax & 0xFF) & 0x10u) != 0) {
-        c.ecx = R32(0x98540Cu);
-        c.ecx = c.ecx + 0x3E8u;
-        W32(c.esi + 0x2F0u, c.ecx);
-        goto loc_00252445;
-    }
-    c.edx = R32(0x98540Cu);
-    c.edx = c.edx + 0x64u;
-    W32(c.esi + 0x2F0u, c.edx);
-loc_00252445:
-    Push(c, 0xFFFFFFFFu);
-    c.eax = uint32_t(int32_t(int8_t((c.eax & 0xFF))));
-    Push(c, 0x0u);
-    c.eax = c.eax & 0x8u;
-    Push(c, 0x16u);
-    c.eax = c.eax << 2u;
-    Push(c, c.eax);
-    c.eax = R32(c.esi + 0x358u);
-    Push(c, c.eax);
-    Push(c, 0x0u);
-    Push(c, c.esi);
-    Push(c, c.esi);
-    Push(c, c.edi);
-    c.eax = 0u;
-    CallAt(c, 0x00250340, 0x00252468);
-    SetLow8(c.eax, uint32_t(R8(c.esi + 0x2A0u)));
-    c.esp = c.esp + 0x24u;
-    if (((c.eax & 0xFF) & 0x20u) == 0) goto loc_0025247F;
-    W32(c.esi + 0x338u, 0x0u);
-loc_0025247F:
-    c.esi = Pop(c);
-loc_00252480:
-    c.edi = Pop(c);
-    return Ret(c);
-}
-
-// G_InitSkillCvars (00254E70): the skill cvars registered and set from the difficulty
-void G_InitSkillCvars(X86Context& c) {
-    Push(c, c.ebx);
-    c.ebx = R32(c.esp + 0x8u);
-    Push(c, c.esi);
-    Push(c, c.edi);
-    c.esi = 0u;
-    c.edi = 0u;
-    if (c.ebx != 0) {
-        c.esi = R32(0x950B3Cu);
-        Push(c, c.edi);
-        Push(c, 0x82E058u);
-        Push(c, 0x832FF8u);
-        CallAt(c, 0x0029C2D0, 0x00254E95);
-        c.edi = R32(c.eax + 0x20u);
-        c.esp = c.esp + 0xCu;
-    }
-    CallAt(c, 0x002530A0, 0x00254EA0);
-    if (c.ebx != 0) {
-        Push(c, c.ecx);
-        c.xmm[0].f[0] = float(int32_t(c.esi));
-        W32(c.esp, c.xmm[0].u[0]);
-        Push(c, 0x832FECu);
-        CallAt(c, 0x0029FDD0, 0x00254EB8);
-        c.xmm[0].f[0] = float(int32_t(c.edi));
-        W32(c.esp + 0x18u, c.xmm[0].u[0]);
-        c.eax = R32(c.esp + 0x18u);
-        Push(c, c.eax);
-        Push(c, 0x832FF8u);
-        W32(0x950B3Cu, c.esi);
-        CallAt(c, 0x0029FDD0, 0x00254ED7);
-        LoadSS(c, 0, R32(c.esp + 0x20u));
-        c.esp = c.esp + 0x10u;
-        W32(0x950CECu, c.edi);
-        W32(0x950CE8u, c.xmm[0].u[0]);
-    }
-    Push(c, 0x0u);
-    Push(c, 0x82DED4u);
-    CallAt(c, 0x002A93D0, 0x00254EFA);
-    c.ecx = R32(0x947F98u);
-    c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(0x2Cu));
-    c.edx = R32(c.ecx + 0x940A10u);
-    Push(c, 0x1u);
-    Push(c, c.eax);
-    Push(c, c.edx);
-    CallAt(c, 0x0029C030, 0x00254F12);
-    c.ebx = 0x947F98u;
-    CallAt(c, 0x00296EC0, 0x00254F1C);
-    c.eax = R32(0x94C230u);
-    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x2Cu));
-    c.ecx = R32(c.eax + 0x940A10u);
-    Push(c, 0x1u);
-    Push(c, 0x82E098u);
-    Push(c, c.ecx);
-    CallAt(c, 0x0029C030, 0x00254F37);
-    c.ebx = 0x94C230u;
-    CallAt(c, 0x00296EC0, 0x00254F41);
-    c.edx = R32(0x948778u);
-    c.edx = uint32_t(uint32_t(c.edx) * uint32_t(0x2Cu));
-    c.eax = R32(c.edx + 0x940A10u);
-    Push(c, 0x1u);
-    Push(c, 0x82E098u);
-    Push(c, c.eax);
-    CallAt(c, 0x0029C030, 0x00254F5D);
-    c.ebx = 0x948778u;
-    CallAt(c, 0x00296EC0, 0x00254F67);
-    c.ecx = R32(0x94A3B8u);
-    c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(0x2Cu));
-    c.edx = R32(c.ecx + 0x940A10u);
-    Push(c, 0x1u);
-    Push(c, 0x82E058u);
-    Push(c, c.edx);
-    CallAt(c, 0x0029C030, 0x00254F83);
-    c.esp = c.esp + 0x38u;
-    c.ebx = 0x94A3B8u;
-    CallAt(c, 0x00296EC0, 0x00254F90);
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebx = Pop(c);
-    return Ret(c);
-}
-
-// G_UpdateScriptedAnimEnd (00255050): a scripted anim's end: its anim tree made, the end checked and the goal weights
-// set, the tree freed (in: EDI)
-void G_UpdateScriptedAnimEnd(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    Push(c, c.esi);
-    c.esi = R32(c.edi + 0x3D4u);
-    if (c.esi == 0) goto loc_00255140;
-    c.eax = uint32_t(R8(c.edi));
-    ua = c.eax; ub = 0xBu;
-    c.eax = c.eax - 0xBu;
-    Push(c, c.ebx);
-    if (ua != ub) {
-        c.ebx = R32(c.edi + 0x254u);
-        goto loc_002550A2;
-    }
-    c.ebx = R32(c.edi + 0x240u);
-    c.eax = R32(c.ebx);
-    c.ecx = R32(c.eax + 0x254u);
-    if (c.ecx == 0) {
-        c.ecx = R32(0x987A90u);
-        Push(c, c.ecx);
-        Push(c, c.eax);
-        CallAt(c, 0x002C4A00, 0x0025508F);
-        c.edx = R32(c.ebx);
-        c.esp = c.esp + 0x8u;
-        W32(c.edx + 0x254u, c.eax);
-    }
-    c.eax = R32(c.ebx);
-    c.ebx = R32(c.eax + 0x254u);
-loc_002550A2:
-    if (c.ebx == 0) goto loc_0025512C;
-    if (uint32_t(R16(c.esi + 0x40u)) == 0x0u) goto loc_0025512C;
-    c.eax = R32(c.esi + 0x48u);
-    if (c.eax == 0) {
-        c.ebx = Pop(c);
-        W32(c.esi + 0x48u, 0x1u);
-        c.esi = Pop(c);
-        return Ret(c);
-    }
-    c.ecx = R32(c.esi + 0x40u);
-    Push(c, c.ecx);
-    c.ecx = c.ebx;
-    CallAt(c, 0x00249AE0, 0x002550CD);
-    c.esp = c.esp + 0x4u;
-    if (c.eax == 0) goto loc_0025513F;
-    c.eax = R32(c.edi + 0x2A4u);
-    Push(c, 0x0u);
-    Push(c, 0x0u);
-    Push(c, 0x0u);
-    Push(c, 0x3F800000u);
-    c.eax = c.eax & 0xFEFFFFFFu;
-    Push(c, 0x0u);
-    W32(c.edi + 0x2A4u, c.eax);
-    c.eax = uint32_t(R16(c.esi + 0x40u));
-    Push(c, 0x3F800000u);
-    Push(c, c.ebx);
-    CallAt(c, 0x002CF090, 0x00255101);
-    c.eax = uint32_t(R16(c.esi + 0x40u));
-    Push(c, 0x0u);
-    Push(c, 0x0u);
-    Push(c, 0x0u);
-    Push(c, 0x3F800000u);
-    Push(c, 0x0u);
-    Push(c, 0x0u);
-    Push(c, c.ebx);
-    CallAt(c, 0x002CF090, 0x0025511A);
-    c.esp = c.esp + 0x38u;
-    c.ebx = Pop(c);
-    W16(c.esi + 0x40u, uint16_t(0x0u));
-    W16(c.esi + 0x42u, uint16_t(0x0u));
-    c.esi = Pop(c);
-    return Ret(c);
-loc_0025512C:
-    Push(c, c.esi);
-    CallAt(c, 0x000428D0, 0x00255132);
-    c.esp = c.esp + 0x4u;
-    W32(c.edi + 0x3D4u, 0x0u);
-loc_0025513F:
-    c.ebx = Pop(c);
-loc_00255140:
-    c.esi = Pop(c);
     return Ret(c);
 }
 
@@ -7552,17 +5656,8 @@ loc_002697B3:
 }  // namespace
 }  // namespace
 DECOMP_FUNC(0022D580) { decomp::G_DObjGetTagLocalOrigin(ctx); }
-DECOMP_FUNC(00248080) { decomp::SpawnVars_Copy(ctx); }
-DECOMP_FUNC(00248410) { decomp::G_EmptyStub_248410(ctx); }
-DECOMP_FUNC(00248A30) { decomp::Ent_Callback348Stub2(ctx); }
 DECOMP_FUNC(00250A70) { decomp::G_SetFog(ctx); }
 DECOMP_FUNC(00250E00) { decomp::G_AnimHasFlag1(ctx); }
-DECOMP_FUNC(002512D0) { decomp::G_StartMissionEndFade(ctx); }
-DECOMP_FUNC(00251440) { decomp::G_StopAllSounds(ctx); }
-DECOMP_FUNC(002522A0) { decomp::Activate_trigger_damage(ctx); }
-DECOMP_FUNC(002523D0) { decomp::hurt_touch(ctx); }
-DECOMP_FUNC(00254E70) { decomp::G_InitSkillCvars(ctx); }
-DECOMP_FUNC(00255050) { decomp::G_UpdateScriptedAnimEnd(ctx); }
 DECOMP_FUNC(0025B530) { decomp::G_UpdatePlayerHeadEnt(ctx); }
 DECOMP_FUNC(0025CED0) { decomp::G_GetFlashTagMatrix(ctx); }
 DECOMP_FUNC(00269700) { decomp::G_PlayerMelee(ctx); }
@@ -7582,190 +5677,6 @@ namespace decomp {
 namespace {
 
 using namespace decomp::regs;
-
-// G_ClearSpawnRecord (00247BC0): the three shorts at eax and the sixteen words from +8 set to zero (in: EAX)
-void G_ClearSpawnRecord(X86Context& c) {
-    c.ecx = 0u;
-    W16(c.eax, uint16_t((c.ecx & 0xFFFF)));
-    W16(c.eax + 0x2u, uint16_t((c.ecx & 0xFFFF)));
-    W16(c.eax + 0x4u, uint16_t((c.ecx & 0xFFFF)));
-    c.eax = c.eax + 0x8u;
-    W32(c.eax, c.ecx);
-    W32(c.eax + 0x4u, c.ecx);
-    W32(c.eax + 0x8u, c.ecx);
-    W32(c.eax + 0xCu, c.ecx);
-    W32(c.eax + 0x10u, c.ecx);
-    W32(c.eax + 0x14u, c.ecx);
-    W32(c.eax + 0x18u, c.ecx);
-    W32(c.eax + 0x1Cu, c.ecx);
-    W32(c.eax + 0x20u, c.ecx);
-    W32(c.eax + 0x24u, c.ecx);
-    W32(c.eax + 0x28u, c.ecx);
-    W32(c.eax + 0x2Cu, c.ecx);
-    W32(c.eax + 0x30u, c.ecx);
-    W32(c.eax + 0x34u, c.ecx);
-    W32(c.eax + 0x38u, c.ecx);
-    W32(c.eax + 0x3Cu, c.ecx);
-    return Ret(c);
-}
-
-// G_FreeEntityStrings (00247C00): the four script strings at +0x38, +0x3C, +0x78 and +0x7C of esi released
-// (0x11D660) (in: ESI)
-void G_FreeEntityStrings(X86Context& c) {
-    c.ecx = c.esi + 0x38u;
-    CallAt(c, 0x0011D660, 0x00247C08);
-    c.ecx = c.esi + 0x3Cu;
-    CallAt(c, 0x0011D660, 0x00247C10);
-    c.ecx = c.esi + 0x78u;
-    CallAt(c, 0x0011D660, 0x00247C18);
-    c.ecx = c.esi + 0x7Cu;
-    return Jump(c, 0x0011D660);
-}
-
-// G_EntityLerpField0C (00247DE0): the entity's +0xC field, or when it has a linked entity (+0x3C, low 14 bits
-// signed) the field lerped toward the linked one's by the fraction at edx+4 (in: EDX)
-void G_EntityLerpField0C(X86Context& c) {
-    c.eax = uint32_t(int32_t(int16_t(uint32_t(R16(c.edx)))));
-    c.ecx = R32(c.eax * 4 + 0x95C228u);
-    c.eax = R32(c.ecx + 0x3Cu);
-    c.eax = c.eax << 18u;
-    c.eax = uint32_t(int32_t(c.eax) >> 18u);
-    if (int32_t(c.eax) < 0) {
-        LoadSS(c, 0, R32(c.ecx + 0xCu));
-        return Ret(c);
-    }
-    c.eax = R32(c.eax * 4 + 0x95C228u);
-    LoadSS(c, 0, R32(c.eax + 0xCu));
-    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.ecx + 0xCu);
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.edx + 0x4u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.ecx + 0xCu);
-    return Ret(c);
-}
-
-// G_EntityLerpField08 (00247E20): as G_EntityLerpField0C for the +8 field (in: EDX)
-void G_EntityLerpField08(X86Context& c) {
-    c.eax = uint32_t(int32_t(int16_t(uint32_t(R16(c.edx)))));
-    c.ecx = R32(c.eax * 4 + 0x95C228u);
-    c.eax = R32(c.ecx + 0x3Cu);
-    c.eax = c.eax << 18u;
-    c.eax = uint32_t(int32_t(c.eax) >> 18u);
-    if (int32_t(c.eax) < 0) {
-        LoadSS(c, 0, R32(c.ecx + 0x8u));
-        return Ret(c);
-    }
-    c.eax = R32(c.eax * 4 + 0x95C228u);
-    LoadSS(c, 0, R32(c.eax + 0x8u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.ecx + 0x8u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.edx + 0x4u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.ecx + 0x8u);
-    return Ret(c);
-}
-
-// G_ResetMover (00248130): the mover (esi): its two script strings released, its two speeds -1, its vectors cleared,
-// its angles limits pi, and its link bits reset (in: ESI)
-void G_ResetMover(X86Context& c) {
-    c.ecx = c.esi;
-    CallAt(c, 0x0011D660, 0x00248137);
-    c.ecx = c.esi + 0x4u;
-    CallAt(c, 0x0011D660, 0x0024813F);
-    c.edx = R32(c.esi + 0x3Cu);
-    LoadSS(c, 0, R32(0x83EB34u));
-    W32(c.esi + 0x8u, c.xmm[0].u[0]);
-    W32(c.esi + 0xCu, c.xmm[0].u[0]);
-    c.xmm[0] = X86Xmm{};
-    c.edx = c.edx & 0xCFFFFFFFu;
-    W32(c.esi + 0x3Cu, c.edx);
-    W32(c.esi + 0x1Cu, c.xmm[0].u[0]);
-    W32(c.esi + 0x18u, c.xmm[0].u[0]);
-    W32(c.esi + 0x14u, c.xmm[0].u[0]);
-    W32(c.esi + 0x28u, c.xmm[0].u[0]);
-    W32(c.esi + 0x24u, c.xmm[0].u[0]);
-    W32(c.esi + 0x20u, c.xmm[0].u[0]);
-    LoadSS(c, 1, R32(0x8DB094u));
-    W32(c.esi + 0x2Cu, c.xmm[1].u[0]);
-    LoadSS(c, 1, R32(0x8DB098u));
-    c.eax = c.edx;
-    W32(c.esi + 0x30u, c.xmm[1].u[0]);
-    LoadSS(c, 1, R32(0x8DB09Cu));
-    c.eax = c.eax | 0xFFFFFFFu;
-    W32(c.esi + 0x34u, c.xmm[1].u[0]);
-    W32(c.esi + 0x38u, c.xmm[0].u[0]);
-    W32(c.esi + 0x3Cu, c.eax);
-    return Ret(c);
-}
-
-// FloatBits (00248390): xmm0's bits returned in eax (in: XMM0)
-void FloatBits(X86Context& c) {
-    Push(c, c.ecx);
-    W32(c.esp, c.xmm[0].u[0]);
-    c.eax = R32(c.esp);
-    c.ecx = Pop(c);
-    return Ret(c);
-}
-
-// G_GetVehicleOwnerEnt (002486B0): the entity of the vehicle's (+0x248) owner number (+0x178) in the entity table
-// 0x950A28, 0 when there is no vehicle (in: EAX)
-void G_GetVehicleOwnerEnt(X86Context& c) {
-    c.eax = R32(c.eax + 0x248u);
-    if (c.eax != 0) {
-        c.ecx = uint32_t(int32_t(int16_t(uint32_t(R16(c.eax + 0x178u)))));
-        c.eax = R32(c.ecx * 4 + 0x950A28u);
-        return Ret(c);
-    }
-    c.eax = 0u;
-    return Ret(c);
-}
-
-// G_EntityByNum (002486D0): the entity of the signed short ax in the entity table 0x950A28 (in: EAX)
-void G_EntityByNum(X86Context& c) {
-    c.eax = uint32_t(int32_t(int16_t((c.eax & 0xFFFF))));
-    c.eax = R32(c.eax * 4 + 0x950A28u);
-    return Ret(c);
-}
-
-// G_SetDamageState8 (00248960): when ecx is not eax: +0x29C cleared, state +0x32C set to 8 and its time +0x328 to
-// level time plus 10 (in: ECX, EAX)
-void G_SetDamageState8(X86Context& c) {
-    if (c.ecx != c.eax) {
-        W32(c.eax + 0x29Cu, 0x0u);
-        W32(c.eax + 0x32Cu, 0x8u);
-        c.ecx = R32(0x98540Cu);
-        c.ecx = c.ecx + 0xAu;
-        W32(c.eax + 0x328u, c.ecx);
-    }
-    return Ret(c);
-}
-
-// G_SetEntityMoveState (00248990): the mover state (+0x24C) given ecx (+0xC) when it changed, with flag 8 of +2
-// cleared and its time +0x1C now (in: EAX, ECX)
-void G_SetEntityMoveState(X86Context& c) {
-    c.eax = R32(c.eax + 0x24Cu);
-    if (R32(c.eax + 0xCu) != c.ecx) {
-        W32(c.eax + 0xCu, c.ecx);
-        c.ecx = R32(0x98540Cu);
-        W8(c.eax + 0x2u, uint8_t(uint32_t(R8(c.eax + 0x2u)) & 0xF7u));
-        W32(c.eax + 0x1Cu, c.ecx);
-    }
-    return Ret(c);
-}
-
-// IsNonZero (002489B0): 1 when ecx is set, else 0 (in: ECX)
-void IsNonZero(X86Context& c) {
-    c.eax = 0u;
-    SetLow8(c.eax, (c.ecx != 0) ? 1u : 0u);
-    return Ret(c);
-}
-
-// G_AdvanceLevelTime (00248A80): the frame counter (0x985408) raised, the previous time (0x985410) kept and the
-// level time (0x98540C) advanced by ecx (in: ECX)
-void G_AdvanceLevelTime(X86Context& c) {
-    W32(0x985408u, R32(0x985408u) + 1u);
-    c.eax = R32(0x98540Cu);
-    W32(0x985410u, c.eax);
-    c.eax = c.eax + c.ecx;
-    W32(0x98540Cu, c.eax);
-    return Ret(c);
-}
 
 // G_DPrintfDiscard (00248AC0): the arguments formatted into a 1 KB stack buffer (0x1EEA95) and dropped
 void G_DPrintfDiscard(X86Context& c) {
@@ -8318,53 +6229,6 @@ void G_GetAnimName(X86Context& c) {
     return Ret(c);
 }
 
-// G_ClearChildGoalWeights (002524F0): AnimTree_ClearChildGoalWeights with the argument's low word in eax and ecx in
-// its slot (in: ECX)
-void G_ClearChildGoalWeights(X86Context& c) {
-    c.eax = uint32_t(R16(c.esp + 0x4u));
-    W32(c.esp + 0x4u, c.ecx);
-    return Jump(c, 0x002C9A90);
-}
-
-// G_ClearGoalWeightBlend (00252500): AnimTree_ClearGoalWeight_r with the blend time xmm0 (0 under 0.001), the
-// argument's low word and edx (in: XMM0)
-void G_ClearGoalWeightBlend(X86Context& c) {
-    float fa = 0, fb = 0;
-    Push(c, c.ecx);
-    LoadSS(c, 1, R32(0x83EB4Cu));
-    fa = c.xmm[1].f[0]; fb = c.xmm[0].f[0];
-    W32(c.esp, c.xmm[0].u[0]);
-    if (fa > fb) {
-        c.xmm[0] = X86Xmm{};
-        W32(c.esp, c.xmm[0].u[0]);
-    }
-    c.eax = R32(c.esp);
-    c.ecx = uint32_t(R16(c.esp + 0x8u));
-    Push(c, c.eax);
-    Push(c, c.ecx);
-    Push(c, c.edx);
-    CallAt(c, 0x002C3E60, 0x0025252B);
-    c.esp = c.esp + 0x10u;
-    return Ret(c);
-}
-
-// G_LinkOrVtos (002589B0): with no +0x3B8: on into vtos of the origin +0x140; else state +0x33C set to 2 and the
-// entity linked (in: EAX)
-void G_LinkOrVtos(X86Context& c) {
-    Push(c, c.edi);
-    c.edi = c.eax;
-    c.eax = R32(c.edi + 0x3B8u);
-    if (c.eax == 0) {
-        c.eax = c.edi + 0x140u;
-        c.edi = Pop(c);
-        return Jump(c, 0x002B78B0);
-    }
-    W32(c.edi + 0x33Cu, 0x2u);
-    CallAt(c, 0x002D7FE0, 0x002589D8);
-    c.edi = Pop(c);
-    return Ret(c);
-}
-
 // G_SetEntityAnimState (00258BD0): the two state bytes (+4, +5) from the arguments and +0xBC from xmm0, then the
 // entity linked (in: ECX, EAX, XMM0)
 void G_SetEntityAnimState(X86Context& c) {
@@ -8533,18 +6397,6 @@ void G_CapsuleTrace0(X86Context& c) {
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(00247BC0) { decomp::G_ClearSpawnRecord(ctx); }
-DECOMP_FUNC(00247C00) { decomp::G_FreeEntityStrings(ctx); }
-DECOMP_FUNC(00247DE0) { decomp::G_EntityLerpField0C(ctx); }
-DECOMP_FUNC(00247E20) { decomp::G_EntityLerpField08(ctx); }
-DECOMP_FUNC(00248130) { decomp::G_ResetMover(ctx); }
-DECOMP_FUNC(00248390) { decomp::FloatBits(ctx); }
-DECOMP_FUNC(002486B0) { decomp::G_GetVehicleOwnerEnt(ctx); }
-DECOMP_FUNC(002486D0) { decomp::G_EntityByNum(ctx); }
-DECOMP_FUNC(00248960) { decomp::G_SetDamageState8(ctx); }
-DECOMP_FUNC(00248990) { decomp::G_SetEntityMoveState(ctx); }
-DECOMP_FUNC(002489B0) { decomp::IsNonZero(ctx); }
-DECOMP_FUNC(00248A80) { decomp::G_AdvanceLevelTime(ctx); }
 DECOMP_FUNC(00248AC0) { decomp::G_DPrintfDiscard(ctx); }
 DECOMP_FUNC(00248B90) { decomp::G_ClearTrajectory(ctx); }
 DECOMP_FUNC(00248E50) { decomp::G_SetDamageState5(ctx); }
@@ -8574,9 +6426,6 @@ DECOMP_FUNC(0024D930) { decomp::G_ScrNotify(ctx); }
 DECOMP_FUNC(0024E180) { decomp::G_InitGenericHumanTree(ctx); }
 DECOMP_FUNC(0024F550) { decomp::G_ClearAnimGoalWeight(ctx); }
 DECOMP_FUNC(00250D90) { decomp::G_GetAnimName(ctx); }
-DECOMP_FUNC(002524F0) { decomp::G_ClearChildGoalWeights(ctx); }
-DECOMP_FUNC(00252500) { decomp::G_ClearGoalWeightBlend(ctx); }
-DECOMP_FUNC(002589B0) { decomp::G_LinkOrVtos(ctx); }
 DECOMP_FUNC(00258BD0) { decomp::G_SetEntityAnimState(ctx); }
 DECOMP_FUNC(00258CC0) { decomp::G_TeleportAndLink(ctx); }
 DECOMP_FUNC(00258FD0) { decomp::G_PlayerLeanOffset(ctx); }
@@ -8695,15 +6544,6 @@ uint32_t HandleEnt(uint32_t value) {
     return title_global<uint32_t>(kHandleSlots + slot * 8);
 }
 
-// a tangent through the game's C library (__CItan), as the game's x87 code takes it
-double CrtTan(double x) {
-    X86Context& ctx = *t_ctx;
-    x87_push(ctx, x);
-    Call(0x0033AF10, {});
-    const double result = X87_ST(0);
-    x87_pop(ctx);
-    return result;
-}
 }  // namespace
 
 // the entity a handle names: its slot in the low 12 bits (below 0x540) and that slot's generation above; 0 when the
@@ -8722,19 +6562,6 @@ void G_SetOrigin(uint32_t ent, uint32_t origin) { SetTrajectory(ent, origin, 0x2
 
 // the entity's angles the same way: angle trajectory (+0x44) and current angles (+0x150)
 void G_SetAngle(uint32_t ent, uint32_t angles) { SetTrajectory(ent, angles, 0x44, 0x150); }
-
-// a trigger's contents (+0x134) from its spawnflags (+0x2a0): 0x40000000 unless flag 8, and the flags 1, 2, 4 and 0x10
-// add their contents; returns the spawnflags (the game's ecx)
-uint32_t G_TriggerContentsFromSpawnflags(uint32_t ent) {
-    const uint32_t flags = at<uint32_t>(ent, 0x2A0);
-    at<uint32_t>(ent, 0x134) = 0;
-    if (!(flags & 0x08)) at<uint32_t>(ent, 0x134) = 0x40000000;
-    if (flags & 0x01) at<uint32_t>(ent, 0x134) |= 0x40000;
-    if (flags & 0x02) at<uint32_t>(ent, 0x134) |= 0x80000;
-    if (flags & 0x04) at<uint32_t>(ent, 0x134) |= 0x100000;
-    if (flags & 0x10) at<uint32_t>(ent, 0x134) |= 0x08;
-    return flags;
-}
 
 // the first entity of a list (+0x2aac count, +0x2ab0 entity pointers, null ones skipped) whose int field at offset
 // is value (a field of 0 never matches); 0 when none is
@@ -8814,9 +6641,6 @@ void Entity_YawToForward(uint32_t entity, uint32_t out) {
     at<float>(out, 8) = 0.0f;
 }
 
-// a trigger's think: its wait is over (+0x328 cleared)
-void multi_wait(uint32_t ent) { at<uint32_t>(ent, 0x328) = 0; }
-
 // the entities whose int field at offset is value: their numbers (+0x224) into out, and how many; with no out, the
 // first one's number (its client, +0x248, marked at +0x200 first), or 0
 uint32_t G_FindEntsByField(uint32_t out, uint32_t offset, uint32_t value) {
@@ -8857,25 +6681,6 @@ uint32_t G_RegisterWeapon(uint32_t weapon, uint32_t precache) {
 
 // info_notnull and info_notnull_big: the entity stays where it is
 void SP_info_notnull(uint32_t ent) { StayInPlace(ent); }
-
-// sound_blend: type 8, no contents, stationary trajectories, flag 0x20 at +0xd4
-void SP_sound_blend(uint32_t ent) {
-    at<uint32_t>(ent, 0x134) = 0;
-    at<uint32_t>(ent, 0x14) = 0;
-    at<uint32_t>(ent, 0x38) = 0;
-    at<uint8_t>(ent, 0x04) = 0;
-    at<uint8_t>(ent, 0x05) = 0;
-    const uint32_t flags = at<uint32_t>(ent, 0xD4);
-    at<uint8_t>(ent, 0x00) = 8;
-    at<float>(ent, 0xBC) = 0.0f;
-    at<uint32_t>(ent, 0xD4) = flags | 0x20;
-}
-
-// script_vehicle_collmap: no contents, type 0x10
-void SP_script_vehicle_collmap(uint32_t ent) {
-    at<uint32_t>(ent, 0x134) = 0;
-    at<uint8_t>(ent, 0x00) = 0x10;
-}
 
 // the spawn var key as an int (atol of its text) into out, else fallback; whether it was there
 bool G_SpawnInt(uint32_t key, uint32_t out, uint32_t fallback) {
@@ -8939,93 +6744,6 @@ void G_EntityList_Compact(uint32_t list) {
     } while (i < at<int32_t>(list, 0x2AAC));
 }
 
-// trigger_hurt's use: turns the hurt on (3) or off (0) (+0x338); with a wait (+0x38c), the next think 50 ms on
-// (+0x328, think 0xe at +0x32c) and the next use wait seconds from now (+0x384)
-void hurt_use(uint32_t self) {
-    const float wait = at<float>(self, 0x38C);
-    const uint32_t on = at<uint32_t>(self, 0x338) != 0 ? 0 : 3;
-    X86Context& c = *t_ctx;
-    const float none = g(0x0083EAFC);
-    // as the game's code leaves them: the flags of the compare in ah
-    const uint32_t flags = wait < none ? 0x03 : wait > none ? 0x02 : wait == none ? 0x42 : 0x47;
-    c.eax = on | flags << 8, c.ecx = self, c.xmm[0] = X86Xmm{}, c.xmm[0].f[0] = wait;
-    at<uint32_t>(self, 0x338) = on;
-    if (wait == none) return;
-    const int32_t time = title_global<int32_t>(kLevelTime);
-    const float ms = wait * g(0x0083EB9C);
-    at<uint32_t>(self, 0x328) = uint32_t(time) + 0x32;
-    at<uint32_t>(self, 0x32C) = 0x0E;
-    c.xmm[0].f[0] = ms + float(title_global<int32_t>(kLevelTime));
-    at<float>(self, 0x384) = c.xmm[0].f[0];
-}
-
-// trigger_use's use: once the level time passes +0x384, the next use wait (+0x38c) ms on, and unless other is a
-// player (+0x23c), the spawnflags' bit 0 flipped
-void Use_trigger_use(uint32_t self, uint32_t other) {
-    const float now = float(title_global<int32_t>(kLevelTime));
-    X86Context& c = *t_ctx;
-    c.ecx = self, c.xmm[0].f[0] = now;  // as the game's code leaves them, with eax below
-    if (!(now > at<float>(self, 0x384))) return;
-    at<float>(self, 0x384) = at<float>(self, 0x38C) + now;
-    c.eax = other;
-    if (at<uint32_t>(other, 0x23C) != 0) return;
-    c.eax = at<uint32_t>(self, 0x2A0) ^ 1;
-    at<uint32_t>(self, 0x2A0) = c.eax;
-}
-
-// a bullet's end point with random spread: out = start (+0x24) + forward * range + right * x + up * y, where (x, y)
-// lies at a random angle and a random fraction of range * tan(spread degrees) from the centre (range 0x0083ee50 for
-// weapon class 5, else 0x00830bd8). The game keeps the tangent, then the angle, then its cosine in spread's argument
-// slot.
-void Bullet_RandomSpread(uint32_t fire, uint32_t out, float spread, uint32_t slot) {
-    const uint32_t weapon = at<uint32_t>(fire, 0x3C);
-    const float range = at<uint32_t>(weapon, 0xA8) == 5 ? g(0x0083EE50) : g(0x00830BD8);
-    double v = X87(double(spread) * double(g(0x0083ED00)));
-    v = X87(v / double(g(0x0083EB60)));
-    title_global<float>(slot) = float(CrtTan(v));
-    const float radius = float(X87(double(g(slot)) * double(range)));
-    float angle = float(int32_t(Call(0x001EFCC0, {}))) / g(0x0083EBC8);
-    angle = angle * g(0x0083EBCC);
-    title_global<float>(slot) = angle;
-    const float frac = float(int32_t(Call(0x001EFCC0, {}))) / g(0x0083EBC8);
-    float radians = angle * g(0x0083ED00);
-    radians = radians / g(0x0083EB60);
-    GuestArray<float, 1> sine({});
-    CallRegs(kSinCos, {{&X86Context::eax, sine.addr()}, {&X86Context::ecx, slot}}, {Bits(radians)});
-    float x = g(slot) * frac;
-    float y = g(sine.addr()) * frac;
-    x = x * radius;
-    y = y * radius;
-    for (uint32_t i = 0; i < 12; i += 4) {
-        const float f = at<float>(fire, i) * range;
-        at<float>(out, i) = f + at<float>(fire, 0x24 + i);
-    }
-    for (uint32_t i = 0; i < 12; i += 4) {
-        const float r = at<float>(fire, 0x0C + i) * x;
-        at<float>(out, i) = r + at<float>(out, i);
-    }
-    for (uint32_t i = 0; i < 12; i += 4) {
-        const float u = at<float>(fire, 0x18 + i) * y;
-        at<float>(out, i) = u + at<float>(out, i);
-    }
-}
-
-// frees a vehicle entity's effects: 4 or 6 ids at +0x21c of its vehicle (+0x248; 4 when its def, by +0x178, has
-// +0x20 = 1) and the one at +0x234, each set to -1
-void Vehicle_StopEffects(uint32_t ent) {
-    const uint32_t vehicle = at<uint32_t>(ent, 0x248);
-    const uint32_t def = title_global<uint32_t>(0x00950A28 + uint32_t(int32_t(at<int16_t>(vehicle, 0x178))) * 4);
-    const uint32_t count = at<uint16_t>(def, 0x20) != 1 ? 6 : 4;
-    const auto stop = [](uint32_t slot) {
-        const uint32_t id = title_global<uint32_t>(slot);
-        if (id == 0xFFFFFFFFu) return;
-        CallReg(&X86Context::esi, title_global<uint32_t>(0x0095F5B4), 0x0029B620, {id});
-        title_global<uint32_t>(slot) = 0xFFFFFFFFu;
-    };
-    for (uint32_t i = 0; i < count; i++) stop(vehicle + 0x21C + i * 4);
-    stop(vehicle + 0x234);
-}
-
 // each turret weapon's (class 7) anim script record (0x00987bf8, 16 bytes) cleared, and its function (+8) from the
 // table of 0x34 {hash, function} at 0x00927170 by the hash of the weapon's script name (+0x864), 0 when not there
 void G_InitTurretAnimScripts() {
@@ -9048,34 +6766,6 @@ void G_InitTurretAnimScripts() {
         }
         title_global<uint32_t>(record + 8) = function;
     }
-}
-
-// the file name in path[0..size) after the last '/' or '\\' into dest (*length its length, at most 0xfffe); with
-// strip set and a '.' after the first character, the part up to the last '.' through 0x000443e0 instead
-void Path_BaseName(uint32_t dest, uint32_t length, uint32_t path, int32_t size, uint8_t strip) {
-    int32_t slash = -1, dot = size;
-    for (int32_t i = 0; i < size; i++) {
-        const char c = at<char>(path, uint32_t(i));
-        if (c == '\\' || c == '/') slash = i;
-        else if (c == '.') dot = i;
-    }
-    if (strip != 0 && dot != 0) {
-        Call(0x000443E0, {dest, length, path, uint32_t(slash + 1), uint32_t(dot - slash - 1), 0xFFFF});
-        return;
-    }
-    const int32_t start = slash + 1;
-    if (start >= 0xFFFF) return;
-    int32_t end = size;
-    if (end > 0xFFFE) end = 0xFFFE;
-    int32_t n = 0;
-    for (int32_t i = start; i < end; i++) {
-        const char c = at<char>(path, uint32_t(i));
-        if (c == 0) break;
-        at<char>(dest, uint32_t(n)) = c;
-        n++;
-    }
-    at<int32_t>(length, 0) = n;
-    at<char>(dest, uint32_t(n)) = 0;
 }
 
 // G_InitGentity: a new entity (0x460 bytes, its memory as the allocator left it) set up for the pool id: the entity
@@ -9251,29 +6941,6 @@ uint32_t G_TempEntity(uint32_t origin, uint8_t event) {
     return ent;
 }
 
-// G_FindConfigstringIndex: the index (from 1) of a name among the configstrings from start + 1 (0x00964ce0, script
-// strings, their text at +6), compared without case, up to max (ebx); when it is missing and create is set, the
-// first empty slot is given the name (0x002bfd80) and 0x0098601c set for the model and the 0xe0 ranges. 0 for no
-// name, when it is missing and not created (the error text built through va and dropped), or when there is no room
-uint32_t G_FindConfigstringIndex(uint32_t name, uint32_t start, int32_t max, uint32_t create, uint32_t error) {
-    if (!name || !at<uint8_t>(name, 0)) return 0;
-    int32_t i = 1;
-    for (; i < max; i++) {
-        const uint32_t cs = title_global<uint32_t>(0x00964CE0 + (start + uint32_t(i)) * 4);
-        const uint32_t text = cs ? cs + 6 : 0;
-        if (!at<uint8_t>(text, 0)) break;
-        if (!Call(kStricmp, {text, name})) return uint32_t(i);
-    }
-    if (!create) {
-        if (error) Call(0x002A93D0, {0x0083289C, error, name});
-        return 0;
-    }
-    if (i == max) return 0;
-    Call(0x002BFD80, {start + uint32_t(i), name});
-    if (start == 0x20 || start == 0xE0) title_global<uint32_t>(0x0098601C) = 1;
-    return uint32_t(i);
-}
-
 // G_EntHandleToEnt as the game calls it (0x00013860, the handle's address in eax): the entity, with ecx and edx left
 // as that function leaves them (ecx the slot, edx the handle's generation when the slot is in range)
 uint32_t HandleToEntRegs(uint32_t handle) {
@@ -9356,23 +7023,6 @@ uint32_t Vehicle_GetTankEntityNum(uint32_t index, uint32_t out) {
     return out;
 }
 
-// G_DObjGetTagMatrixPtr: the address of an entity's bone matrix for a tag name (its index through 0x0023aea0, esi
-// the name), after the skeleton is brought up to date (0x002d7210, edi the entity): 64 bytes a bone from +0x30 of the
-// skeleton (+0x20 of the dobj +0x22c), past the dobj's root bones (+0x60), or the bone's offset alone without a
-// skeleton; 0 with no dobj or no such tag. ecx as the game leaves it
-uint32_t G_DObjGetTagMatrixPtr(uint32_t ent, uint32_t tag) {
-    X86Context& c = *t_ctx;
-    const uint32_t dobj = at<uint32_t>(ent, 0x22C);
-    if (!dobj) return 0;
-    const int32_t bone = int32_t(CallRegs(0x0023AEA0, {{&X86Context::eax, dobj}, {&X86Context::esi, tag}, {&X86Context::edi, ent}}, {}));
-    if (bone < 0) return 0;
-    CallRegs(0x002D7210, {{&X86Context::esi, uint32_t(bone)}, {&X86Context::edi, ent}}, {});
-    const uint32_t d = at<uint32_t>(ent, 0x22C);
-    c.ecx = at<uint32_t>(d, 0x20);
-    const uint32_t base = c.ecx ? (uint32_t(at<uint8_t>(d, 0x60)) << 6) + c.ecx + 0x30 : 0;
-    return (uint32_t(bone) << 6) + base;
-}
-
 // G_EntityArray_FindByStringField: the first entity pointer from begin to end (0 entries skipped) whose script
 // string field (at offset ebx) is set, not empty and equal to name (0x0011d820); its place goes to out and out is
 // returned. The game keeps the field's copy in out's own argument slot and releases it, then name (passed by value)
@@ -9437,53 +7087,6 @@ uint32_t G_AllocLevelEntity(uint32_t slot) {
     if (!ent) c.ecx = title_global<uint32_t>(0x00985374);
     at<uint32_t>(slot, 0) = ent;
     return ent;
-}
-
-// G_EntityRemoveNotifyCallback: clears the entry {+8 key, +0xc value} matching key and value in a chain of blocks
-// (six entries each, the next block at +0x38); al 1 when found (eax's upper bytes the entry's address, ecx its index,
-// edx its block), else eax 0
-uint32_t G_EntityRemoveNotifyCallback(uint32_t block, uint32_t key, uint32_t value) {
-    X86Context& c = *t_ctx;
-    for (;;) {
-        for (uint32_t i = 0; i < 6; i++) {
-            if (at<uint32_t>(block, 8 + i * 8) == key && at<uint32_t>(block, 0xC + i * 8) == value) {
-                at<uint32_t>(block, 0xC + i * 8) = 0;
-                at<uint32_t>(block, 8 + i * 8) = 0;
-                c.ecx = i, c.edx = block;
-                return ((block + 0xC + i * 8) & ~0xFFu) | 1;
-            }
-        }
-        c.ecx = 6, c.edx = block;
-        block = at<uint32_t>(block, 0x38);
-        if (!block) return 0;
-    }
-}
-
-// G_EntityAddNotifyCallback: puts {key, value} in the first entry with no value of a chain of blocks (six entries
-// each, the next at +0x38), adding a zeroed block of 0x3c bytes from the allocator at 0x0095f568 (0x00044850) when all
-// are full; al 1 (ecx key, edx value), or 0 when the allocation fails
-uint32_t G_EntityAddNotifyCallback(uint32_t block, uint32_t key, uint32_t value) {
-    X86Context& c = *t_ctx;
-    for (;;) {
-        for (uint32_t i = 0; i < 6; i++) {
-            if (at<uint32_t>(block, 0xC + i * 8) == 0) {
-                c.ecx = key, c.edx = value;
-                at<uint32_t>(block, 8 + i * 8) = key;
-                at<uint32_t>(block, 0xC + i * 8) = value;
-                return 1;
-            }
-        }
-        if (!at<uint32_t>(block, 0x38)) {
-            const uint32_t next = CallReg(&X86Context::ecx, title_global<uint32_t>(0x0095F568), 0x00044850, {0x3C, 0});
-            if (next) {
-                for (uint32_t o = 0; o < 0x3C; o += 4) at<uint32_t>(next, o) = 0;
-                c.ecx = next + 0x3C, c.edx = 0;
-            }
-            at<uint32_t>(block, 0x38) = next;
-            if (!next) return 0;
-        }
-        block = at<uint32_t>(block, 0x38);
-    }
 }
 
 // G_FloatOnWater: an entity (esi) put on the water's surface: the height of the water at its x, y (0x00044ee0, on
@@ -9740,12 +7343,6 @@ DECOMP_FUNC(002B7690) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the entity in eax (kept)
-DECOMP_FUNC(002482F0) {
-    ctx.ecx = decomp::G_TriggerContentsFromSpawnflags(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the list in esi, the field's offset in edi, the value on the stack (the function pops it); the entity in eax
 DECOMP_FUNC(0024D700) {
     ctx.eax = decomp::G_FindEntityByIntField(ctx.esi, ctx.edi, decomp::Arg(ctx, 0));
@@ -9783,13 +7380,6 @@ DECOMP_FUNC(00204DB0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the entity on the stack; returned in eax
-DECOMP_FUNC(002482E0) {
-    ctx.eax = decomp::Arg(ctx, 0);
-    decomp::multi_wait(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 // out in edi, the offset and value on the stack; the answer in eax
 DECOMP_FUNC(002F5CB0) {
     ctx.eax = decomp::G_FindEntsByField(ctx.edi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
@@ -9821,20 +7411,6 @@ DECOMP_FUNC(0024E5B0) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(002489F0) {
-    ctx.eax = decomp::Arg(ctx, 0);
-    decomp::SP_sound_blend(ctx.eax);
-    ctx.ecx = decomp::at<uint32_t>(ctx.eax, 0xD4);
-    ctx.xmm[0].u[0] = ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(002485F0) {
-    ctx.eax = decomp::Arg(ctx, 0);
-    decomp::SP_script_vehicle_collmap(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the key in edx, out in edi, the fallback on the stack; whether it was there in eax
 DECOMP_FUNC(00249D40) {
     ctx.eax = decomp::G_SpawnInt(ctx.edx, ctx.edi, decomp::Arg(ctx, 0)) ? 1 : 0;
@@ -9849,12 +7425,6 @@ DECOMP_FUNC(00249DA0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the entity in eax; the tree in eax
-DECOMP_FUNC(00252BD0) {
-    ctx.eax = decomp::G_GetEntAnimTree(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(002C9780) {
     ctx.eax = decomp::G_GetEntAnimTree(ctx.eax);
     decomp::ReturnCdecl(ctx);
@@ -9866,39 +7436,8 @@ DECOMP_FUNC(0024B140) {
     decomp::ReturnCdecl(ctx);
 }
 
-// self on the stack
-DECOMP_FUNC(00248270) {
-    decomp::hurt_use(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-// self and other on the stack
-DECOMP_FUNC(002488D0) {
-    decomp::Use_trigger_use(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the fire record in edi, the end point in esi, the spread on the stack
-DECOMP_FUNC(00253CB0) {
-    decomp::Bullet_RandomSpread(ctx.edi, ctx.esi, decomp::ArgF(ctx, 0), ctx.esp + 4);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the entity in eax
-DECOMP_FUNC(002511C0) {
-    decomp::Vehicle_StopEffects(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(0024ABB0) {
     decomp::G_InitTurretAnimScripts();
-    decomp::ReturnCdecl(ctx);
-}
-
-// dest, length, path, size and strip on the stack
-DECOMP_FUNC(00044500) {
-    using decomp::Arg;
-    decomp::Path_BaseName(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), int32_t(Arg(ctx, 3)), uint8_t(Arg(ctx, 4)));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -9911,13 +7450,6 @@ DECOMP_FUNC(002D6BA0) {
 // the pool id in eax
 DECOMP_FUNC(002D7030) {
     ctx.eax = decomp::G_Spawn(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the name, the start, create and the error text on the stack, the count in ebx
-DECOMP_FUNC(002C39A0) {
-    using decomp::Arg;
-    ctx.eax = decomp::G_FindConfigstringIndex(Arg(ctx, 0), Arg(ctx, 1), int32_t(ctx.ebx), Arg(ctx, 2), Arg(ctx, 3));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -9936,12 +7468,6 @@ DECOMP_FUNC(00248EE0) {
 // the slot index in eax, out in esi
 DECOMP_FUNC(0024DAD0) {
     ctx.eax = decomp::Vehicle_GetTankEntityNum(ctx.eax, ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the entity in eax, the tag name in ecx
-DECOMP_FUNC(002E3720) {
-    ctx.eax = decomp::G_DObjGetTagMatrixPtr(ctx.eax, ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -9970,18 +7496,6 @@ DECOMP_FUNC(002DDF10) {
         ctx.eax = decomp::G_AllocLevelEntity(ctx.edi + 4);
     }
     decomp::ReturnCdecl(ctx);
-}
-
-// the block in edx, the key and the value on the stack (the function pops them)
-DECOMP_FUNC(002B6E50) {
-    ctx.eax = decomp::G_EntityRemoveNotifyCallback(ctx.edx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    ctx.esp += 12;
-}
-
-// the block in eax, the key and the value on the stack (the function pops them)
-DECOMP_FUNC(002B6EA0) {
-    ctx.eax = decomp::G_EntityAddNotifyCallback(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    ctx.esp += 12;
 }
 
 // the entity in esi
@@ -10040,51 +7554,7 @@ DECOMP_FUNC(002D7C60) {
 // code is rebuilt from the game's own code.
 namespace decomp {
 
-// G_DObjGetWorldTagMatrix: a bone's world matrix into out: the skeleton brought up to date (0x002d7210, edi the
-// entity), the entity's axis from its angles (+0x150; forward, then the right negated, then up) and its origin
-// (+0x140) as a matrix in the game's locals, times the bone's matrix (64 bytes a bone from +0x30 of the skeleton,
-// past the dobj's root bones) through 0x00295060 (eax the local matrix, ecx the bone's, edx out). eax as it returns
-uint32_t G_DObjGetWorldTagMatrix(uint32_t ent, uint32_t bone, uint32_t out) {
-    X86Context& c = *t_ctx;
-    const uint32_t e = c.esp;
-    // sub esp, 0x3c, then ebx, ebp, esi and edi pushed
-    at<uint32_t>(e - 0x40, 0) = c.ebx;
-    at<uint32_t>(e - 0x44, 0) = c.ebp;
-    at<uint32_t>(e - 0x48, 0) = c.esi;
-    at<uint32_t>(e - 0x4C, 0) = c.edi;
-    c.esp = e - 0x4C;
-    CallReg(&X86Context::edi, ent, 0x002D7210, {});
-    const uint32_t dobj = at<uint32_t>(ent, 0x22C);
-    const uint32_t skel = at<uint32_t>(dobj, 0x20);
-    const uint32_t base = skel ? (uint32_t(at<uint8_t>(dobj, 0x60)) << 6) + skel + 0x30 : 0;
-    // the axis: forward at e-0x30, right at e-0x3c, up at e-0x18
-    const uint32_t m = e - 0x30, right = e - 0x3C;
-    CallRegs(0x002A2AF0, {{&X86Context::esi, e - 0x18}, {&X86Context::edi, right}, {&X86Context::ecx, m}},
-             {ent + 0x150, m});
-    at<float>(m, 0xC) = 0.0f - at<float>(right, 0);
-    at<float>(m, 0x14) = 0.0f - at<float>(right, 8);
-    const float ry = 0.0f - at<float>(right, 4);
-    at<uint32_t>(m, 0x24) = at<uint32_t>(ent, 0x140);
-    at<uint32_t>(m, 0x28) = at<uint32_t>(ent, 0x144);
-    at<float>(m, 0x10) = ry;
-    at<uint32_t>(m, 0x2C) = at<uint32_t>(ent, 0x148);
-    c.xmm[0] = X86Xmm{};
-    c.xmm[0].u[0] = at<uint32_t>(ent, 0x148);
-    c.xmm[1] = X86Xmm{};
-    c.xmm[1].f[0] = ry;
-    const uint32_t eax = CallRegs(0x00295060, {{&X86Context::eax, m}, {&X86Context::ecx, (bone << 6) + base},
-                                               {&X86Context::edx, out}}, {});
-    c.esp = e;
-    return eax;
-}
 }  // namespace
-
-// the entity, the bone and out on the stack
-DECOMP_FUNC(002E3780) {
-    using decomp::Arg;
-    ctx.eax = decomp::G_DObjGetWorldTagMatrix(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2));
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from game_mid.cpp ----
 // Middle-sized game and front-end functions: weapons, dialogue, waits, spawns and orientation of entities, the
@@ -11540,46 +9010,6 @@ uint32_t Resolve(X86Context& c, uint32_t handle) {
 }
 }  // namespace
 
-// G_SetEntityHashedName (entity, unused, name string): the entity's name string (+0x284) assigned and its case-folded
-// hash kept (+0x288)
-void G_SetEntityHashedName(X86Context& c) {
-    const uint32_t esp0 = c.esp, esi0 = c.esi, edi0 = c.edi;
-    c.esi = R32_scr_entity(esp0 + 0xC);
-    c.edi = R32_scr_entity(esp0 + 4);
-    c.esp = esp0 - 8;
-    c.ecx = c.edi + 0x284;
-    Raw_scr_entity(0x0011D600, {c.esi});  // ScriptString_Assign (ecx the string; ret 4)
-    c.eax = R32_scr_entity(c.esi);
-    c.edx = c.eax != 0 ? c.eax + 6 : 0;
-    Raw_scr_entity(kHashKeyNoCase, {});
-    W32_scr_entity(c.edi + 0x288, c.eax);
-    c.esi = esi0, c.edi = edi0;
-    c.esp = esp0 + 4;
-}
-
-// G_EntityGetScriptObject (handle): the entity's object at +0x428, made on first use by the game import's +0x804
-// (with two zeros) when there is one; 0 for a stale handle
-void G_EntityGetScriptObject(X86Context& c) {
-    const uint32_t esp0 = c.esp, esi0 = c.esi;
-    c.esp = esp0 - 4;
-    c.esi = Resolve(c, R32_scr_entity(esp0 + 4));
-    if (c.esi == 0) {
-        c.eax = 0;
-    } else {
-        c.eax = R32_scr_entity(c.esi + 0x428);
-        if (c.eax == 0) {
-            c.eax = R32_scr_entity(R32_scr_entity(kGameImport) + 0x804);
-            if (c.eax != 0) {
-                Raw_scr_entity(c.eax, {0, 0});
-                W32_scr_entity(c.esi + 0x428, c.eax);
-            }
-        }
-        c.eax = R32_scr_entity(c.esi + 0x428);
-    }
-    c.esi = esi0;
-    c.esp = esp0 + 4;
-}
-
 // G_EntityCallPathObject (handle, a, b): the entity's object at +0x234, made on first use (0x3c bytes from the small
 // heap at 0x95f568, built by 0x2adfe0), called by 0x2b6ea0 with a and b; al 0 for a stale handle
 void G_EntityCallPathObject(X86Context& c) {
@@ -11608,10 +9038,6 @@ void G_EntityCallPathObject(X86Context& c) {
 }
 }  // namespace
 
-// entity, unused, name string on the stack (cdecl)
-DECOMP_FUNC(002FB020) { decomp::G_SetEntityHashedName(ctx); }
-// the handle on the stack (cdecl)
-DECOMP_FUNC(002FB230) { decomp::G_EntityGetScriptObject(ctx); }
 // the handle and two values on the stack (cdecl)
 DECOMP_FUNC(002FDB70) { decomp::G_EntityCallPathObject(ctx); }
 
@@ -11925,16 +9351,6 @@ bool Lookup(X86Context& c, uint32_t handle) {
 uint32_t Text(uint32_t rep) { return rep != 0 ? rep + 6 : 0; }
 }  // namespace
 
-// Ent_IsActor (handle): 1 when the handle's entity has an actor (+0x240), else 0
-void Ent_IsActor(X86Context& c) {
-    if (!Lookup(c, R32_scr_handles(c.esp + 4))) {
-        c.eax = 0;
-        return;
-    }
-    c.ecx = R32_scr_handles(c.eax + 0x240);
-    c.eax = c.ecx != 0 ? 1 : 0;
-}
-
 // Ent_SetRefEntityByte (handle, value): the byte at +0xee of the entity's render entity (CG_GetEntityRefEntity,
 // entity in esi) set
 void Ent_SetRefEntityByte(X86Context& c) {
@@ -12036,44 +9452,6 @@ void G_FindEntsByFieldScr(X86Context& c, uint32_t field, uint32_t ret_make, uint
     c.esp = esp0;
 }
 
-// Ent_IsAiActive (handle): al the actor AI's (+0x24c) byte +1 being set; 0 with a warning (the entity's +0x25c name)
-// when the entity has no AI, 0 for a handle without an entity
-void Ent_IsAiActive(X86Context& c) {
-    const uint32_t esp0 = c.esp;
-    if (Lookup(c, R32_scr_handles(esp0 + 4))) {
-        c.ecx = R32_scr_handles(c.eax + 0x24C);
-        if (c.ecx != 0) {
-            c.eax = (c.eax & 0xFFFFFF00u) | kernel::G<uint8_t>(c.ecx + 1);
-            c.eax = (c.eax & 0xFFFFFF00u) | ((c.eax & 0xFF) != 0 ? 1u : 0u);
-            return;
-        }
-        c.eax = Text(R32_scr_handles(c.eax + 0x25C));
-        Raw_scr_handles(kWarn, {0x00832094, c.eax}, 0x002F9D81);
-    }
-    c.eax &= 0xFFFFFF00u;
-}
-
-// Ent_ClearAiFlag10 (handle): bit 0x10 of the actor AI's (+0x24c) byte +3 cleared; a warning (the entity's +0x25c
-// name) when the entity has no AI
-void Ent_ClearAiFlag10(X86Context& c) {
-    const uint32_t esp0 = c.esp;
-    if (!Lookup(c, R32_scr_handles(esp0 + 4))) return;
-    c.ecx = R32_scr_handles(c.eax + 0x24C);
-    if (c.ecx == 0) {
-        c.eax = R32_scr_handles(c.eax + 0x25C);
-        if (c.eax != 0) {
-            c.eax += 6;
-            Raw_scr_handles(kWarn, {0x00832094, c.eax}, 0x002FA22D);
-        } else {
-            c.eax = 0;
-            Raw_scr_handles(kWarn, {0x00832094, c.eax}, 0x002FA23E);
-        }
-        return;
-    }
-    c.eax = R32_scr_handles(c.eax + 0x24C);
-    kernel::G<uint8_t>(c.eax + 3) &= 0xEF;
-}
-
 // Ent_CallWithNames (handle, &a, &b): 0x2e9230 (entity, a's text, b's text) (texts 0 for none) through the game's
 // tail jump, its arguments written over this call's
 void Ent_CallWithNames(X86Context& c) {
@@ -12090,11 +9468,6 @@ void Ent_CallWithNames(X86Context& c) {
 }
 }  // namespace
 
-// the arguments on the stack
-DECOMP_FUNC(002FADB0) {
-    decomp::Ent_IsActor(ctx);
-    decomp::ReturnCdecl(ctx);
-}
 DECOMP_FUNC(002FD490) {
     decomp::Ent_SetRefEntityByte(ctx);
     decomp::ReturnCdecl(ctx);
@@ -12117,14 +9490,6 @@ DECOMP_FUNC(00307550) {
 }
 DECOMP_FUNC(003075D0) {
     decomp::G_FindEntsByFieldScr(ctx, 0x260, 0x003075E3, 0x003075F6, 0x00307604);
-    decomp::ReturnCdecl(ctx);
-}
-DECOMP_FUNC(002F9D30) {
-    decomp::Ent_IsAiActive(ctx);
-    decomp::ReturnCdecl(ctx);
-}
-DECOMP_FUNC(002FA1E0) {
-    decomp::Ent_ClearAiFlag10(ctx);
     decomp::ReturnCdecl(ctx);
 }
 DECOMP_FUNC(00305150) {
@@ -12393,20 +9758,6 @@ namespace {
 
 using namespace decomp::regs;
 
-// G_EntHasLiveDObj (002A7FF0): (entity in EAX): whether its DObj (+0x22c) is live (+0x9c bit 0 clear).
-void G_EntHasLiveDObj(X86Context& c) {
-    c.eax = R32(c.eax + 0x22Cu);
-    if (c.eax == 0) goto loc_002A8009;
-    if ((uint32_t(R8(c.eax + 0x9Cu)) & 0x1u) != 0) goto loc_002A8009;
-    SetLow8(c.eax, 0x1u);
-    c.eax = (c.eax & 0xFF);
-    return Ret(c);
-loc_002A8009:
-    SetLow8(c.eax, 0u);
-    c.eax = (c.eax & 0xFF);
-    return Ret(c);
-}
-
 // G_EntityInValidCell (002AE8F0): (stdcall entity): whether the entity's cell is valid (always without cell data).
 void G_EntityInValidCell(X86Context& c) {
     c.eax = R32(0x95BF0Cu);
@@ -12493,70 +9844,12 @@ void G_DObjGetSkeletonBoneMatrixPtr(X86Context& c) {
     return Ret(c);
 }
 
-// G_DObjTryGetTagMatrix (002E6420): (entity in EDI, tag name hash in ESI; out on the stack): the tag's world
-// matrix when the DObj has it.
-void G_DObjTryGetTagMatrix(X86Context& c) {
-    c.eax = R32(c.edi + 0x22Cu);
-    if (c.eax != 0) {
-        CallAt(c, 0x0023AEA0, 0x002E642F);
-        if (int32_t(c.eax) >= 0) goto loc_002E6436;
-    }
-    c.eax = 0u;
-    return Ret(c);
-loc_002E6436:
-    c.ecx = R32(c.esp + 0x4u);
-    Push(c, c.ecx);
-    Push(c, c.eax);
-    Push(c, c.edi);
-    CallAt(c, 0x002E3780, 0x002E6442);
-    c.esp = c.esp + 0xCu;
-    c.eax = 0x1u;
-    return Ret(c);
-}
-
-// G_FreeEntityDObj (002E8B40): DObj_Free of the entity's DObj; with free_model (low byte) also the ragdoll, the
-// model memory (G_FreeXModel) and the entity-list slot.
-void G_FreeEntityDObj(X86Context& c) {
-    Push(c, c.ebp);
-    c.ebp = R32(c.esp + 0x8u);
-    Push(c, c.edi);
-    c.edi = R32(c.ebp + 0x22Cu);
-    if (c.edi == 0) goto loc_002E8BA7;
-    Push(c, 0x0u);
-    CallAt(c, 0x00240CE0, 0x002E8B57);
-    SetLow8(c.eax, uint32_t(R8(c.esp + 0x14u)));
-    c.esp = c.esp + 0x4u;
-    if ((c.eax & 0xFF) == 0) goto loc_002E8BA7;
-    Push(c, c.esi);
-    c.esi = R32(c.ebp + 0x238u);
-    if (c.esi != 0) {
-        CallAt(c, 0x002348E0, 0x002E8B72);
-        W32(c.ebp + 0x238u, 0x0u);
-    }
-    c.edi = R32(c.ebp + 0x22Cu);
-    c.esi = R32(c.ebp + 0x220u);
-    CallAt(c, 0x000231B0, 0x002E8B8D);
-    W32(c.ebp + 0x22Cu, 0x0u);
-    c.ebp = R32(c.ebp + 0x224u);
-    Push(c, c.ebp);
-    CallAt(c, 0x0024CAB0, 0x002E8BA3);
-    c.esp = c.esp + 0x4u;
-    c.esi = Pop(c);
-loc_002E8BA7:
-    c.edi = Pop(c);
-    c.ebp = Pop(c);
-    return Ret(c, 0x8);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002A7FF0) { decomp::G_EntHasLiveDObj(ctx); }
 DECOMP_FUNC(002AE8F0) { decomp::G_EntityInValidCell(ctx); }
 DECOMP_FUNC(002B8420) { decomp::G_EntGetTagIndex(ctx); }
 DECOMP_FUNC(002BEB20) { decomp::G_AnimNote_CreateScript(ctx); }
 DECOMP_FUNC(002DE3E0) { decomp::G_DObjGetSkeletonBoneMatrixPtr(ctx); }
-DECOMP_FUNC(002E6420) { decomp::G_DObjTryGetTagMatrix(ctx); }
-DECOMP_FUNC(002E8B40) { decomp::G_FreeEntityDObj(ctx); }
-
 // ---- from a1_r25.cpp ----
 // Agent 1, round 25: more of the game's script interface functions (the table filled at 0x309xxx, after those of
 // scr_misc_api.cpp): entity links to tags, bad places, box and item spawns, rotations and moves along one axis,
@@ -14248,34 +11541,6 @@ namespace {
 
 using namespace decomp::regs;
 
-// G_EmptyUnused_2481C0 (002481C0): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void G_EmptyUnused_2481C0(X86Context& c) {
-    return Ret(c);
-}
-
-// G_EmptyUnused_248420 (00248420): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void G_EmptyUnused_248420(X86Context& c) {
-    return Ret(c);
-}
-
-// G_EmptyUnused_248430 (00248430): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void G_EmptyUnused_248430(X86Context& c) {
-    return Ret(c);
-}
-
-// G_EmptyUnused_248440 (00248440): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void G_EmptyUnused_248440(X86Context& c) {
-    return Ret(c);
-}
-
 // G_EmptyUnused_248B20 (00248B20): an empty function (ret only); nothing in the game's code or data refers to it (no
 // caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
 // address
@@ -14360,20 +11625,6 @@ void G_EmptyUnused_24B8F0(X86Context& c) {
     return Ret(c);
 }
 
-// G_EmptyUnused_2A8090 (002A8090): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void G_EmptyUnused_2A8090(X86Context& c) {
-    return Ret(c);
-}
-
-// G_EmptyUnused_2A80A0 (002A80A0): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void G_EmptyUnused_2A80A0(X86Context& c) {
-    return Ret(c);
-}
-
 // G_EmptyUnused_2A8280 (002A8280): an empty function (ret only); nothing in the game's code or data refers to it (no
 // caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
 // address
@@ -14403,10 +11654,6 @@ void G_EmptyUnused_2C0033(X86Context& c) {
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002481C0) { decomp::G_EmptyUnused_2481C0(ctx); }
-DECOMP_FUNC(00248420) { decomp::G_EmptyUnused_248420(ctx); }
-DECOMP_FUNC(00248430) { decomp::G_EmptyUnused_248430(ctx); }
-DECOMP_FUNC(00248440) { decomp::G_EmptyUnused_248440(ctx); }
 DECOMP_FUNC(00248B20) { decomp::G_EmptyUnused_248B20(ctx); }
 DECOMP_FUNC(00248B30) { decomp::G_EmptyUnused_248B30(ctx); }
 DECOMP_FUNC(00248BC0) { decomp::G_EmptyUnused_248BC0(ctx); }
@@ -14419,8 +11666,6 @@ DECOMP_FUNC(00248E80) { decomp::G_EmptyUnused_248E80(ctx); }
 DECOMP_FUNC(00248E90) { decomp::G_EmptyUnused_248E90(ctx); }
 DECOMP_FUNC(0024A040) { decomp::G_EmptyUnused_24A040(ctx); }
 DECOMP_FUNC(0024B8F0) { decomp::G_EmptyUnused_24B8F0(ctx); }
-DECOMP_FUNC(002A8090) { decomp::G_EmptyUnused_2A8090(ctx); }
-DECOMP_FUNC(002A80A0) { decomp::G_EmptyUnused_2A80A0(ctx); }
 DECOMP_FUNC(002A8280) { decomp::G_EmptyUnused_2A8280(ctx); }
 DECOMP_FUNC(002AF660) { decomp::G_EmptyUnused_2AF660(ctx); }
 DECOMP_FUNC(002AF690) { decomp::G_EmptyUnused_2AF690(ctx); }
@@ -14462,121 +11707,6 @@ inline bool EvenParity(uint32_t v) {
     v ^= v >> 2;
     v ^= v >> 1;
     return !(v & 1);
-}
-
-// G_SpawnLightColor (00258220): the light (default 100) and color (default 1 1 1) spawn keys packed into a colour
-// word (each channel times 255, the light times 0.25, at most 255) for the entity (in: ESI)
-void G_SpawnLightColor(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    float fa = 0, fb = 0;
-    c.esp = c.esp - 0x1Cu;
-    Push(c, c.ebx);
-    c.ebx = R32(0x98E440u);
-    ua = (c.ebx & 0xFF); ub = 0x1u;
-    Push(c, c.edi);
-    if ((ua & ub) == 0) {
-        c.ebx = c.ebx | 0x1u;
-        c.edx = 0x83B07Cu;
-        W32(0x98E440u, c.ebx);
-        CallAt(c, 0x00292FE0, 0x00258243);
-        W32(0x98E43Cu, c.eax);
-    }
-    if (((c.ebx & 0xFF) & 0x2u) == 0) {
-        c.ebx = c.ebx | 0x2u;
-        c.edx = 0x83B074u;
-        W32(0x98E440u, c.ebx);
-        CallAt(c, 0x00292FE0, 0x00258260);
-        W32(0x98E438u, c.eax);
-    }
-    c.edx = R32(0x98E43Cu);
-    c.eax = c.esp + 0x8u;
-    Push(c, c.eax);
-    Push(c, 0x42C80000u);
-    CallAt(c, 0x00249DA0, 0x0025827A);
-    LoadSS(c, 0, R32(0x83EB20u));
-    c.ebx = c.eax;
-    c.eax = R32(0x98E438u);
-    c.esp = c.esp + 0x8u;
-    c.ecx = c.esp + 0x18u;
-    c.edi = c.esp + 0xCu;
-    W32(c.esp + 0xCu, c.xmm[0].u[0]);
-    W32(c.esp + 0x10u, c.xmm[0].u[0]);
-    W32(c.esp + 0x14u, c.xmm[0].u[0]);
-    CallAt(c, 0x00249CD0, 0x002582AB);
-    if (c.ebx == 0) {
-        if (c.eax == 0) goto loc_00258343;
-    }
-    LoadSS(c, 1, R32(c.esp + 0x18u));
-    LoadSS(c, 0, R32(0x83EB8Cu));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];
-    c.edi = uint32_t(sse_cvtt(c.xmm[1].f[0]));
-    if (int32_t(c.edi) > int32_t(0xFFu)) {
-        c.edi = 0xFFu;
-    }
-    LoadSS(c, 1, R32(c.esp + 0x1Cu));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];
-    c.edx = uint32_t(sse_cvtt(c.xmm[1].f[0]));
-    if (int32_t(c.edx) > int32_t(0xFFu)) {
-        c.edx = 0xFFu;
-    }
-    LoadSS(c, 1, R32(c.esp + 0x20u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];
-    c.ecx = uint32_t(sse_cvtt(c.xmm[1].f[0]));
-    if (int32_t(c.ecx) > int32_t(0xFFu)) {
-        c.ecx = 0xFFu;
-    }
-    LoadSS(c, 0, R32(c.esp + 0x8u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EC24u);
-    c.eax = uint32_t(sse_cvtt(c.xmm[0].f[0]));
-    if (int32_t(c.eax) > int32_t(0xFFu)) {
-        c.eax = 0xFFu;
-    }
-    c.eax = c.eax << 8u;
-    c.eax = c.eax | c.ecx;
-    c.eax = c.eax << 8u;
-    c.eax = c.eax | c.edx;
-    c.eax = c.eax << 8u;
-    c.eax = c.eax | c.edi;
-    W32(c.esi + 0xA8u, c.eax);
-loc_00258343:
-    ua = uint32_t(R8(c.esi + 0x2A0u)); ub = 0x40u;
-    W32(c.esi + 0x33Cu, 0x5u);
-    if ((ua & ub) == 0) {
-        W32(c.esi + 0x330u, 0x1u);
-    }
-    c.edi = c.esi;
-    W8(c.esi + 0x298u, uint8_t(0x7u));
-    W32(c.esi + 0xD4u, 0x80u);
-    W8(c.esi, uint8_t(0x4u));
-    CallAt(c, 0x002D7FE0, 0x0025837B);
-    LoadSS(c, 0, R32(c.esi + 0x2FCu));
-    fa = c.xmm[0].f[0]; fb = F(0x83EAFCu);
-    W32(c.esi + 0x14u, 0x0u);
-    c.ecx = R32(c.esi + 0x140u);
-    W32(c.esi + 0x20u, c.ecx);
-    c.edx = R32(c.esi + 0x144u);
-    W32(c.esi + 0x24u, c.edx);
-    c.eax = R32(c.esi + 0x148u);
-    W32(c.esi + 0x28u, c.eax);
-    SetHigh8(c.eax, LahfOf(fa, fb));
-    ua = ((c.eax >> 8) & 0xFF); ub = 0x44u;
-    c.edi = Pop(c);
-    c.ebx = Pop(c);
-    if (!EvenParity(ua & ub)) {
-        LoadSS(c, 0, R32(0x83EB90u));
-        W32(c.esi + 0x2FCu, c.xmm[0].u[0]);
-    }
-    c.eax = uint32_t(sse_cvtt(F(c.esi + 0x2FCu)));
-    ua = c.eax;
-    W32(c.esi + 0x40u, c.eax);
-    if (int32_t(ua) <= 0) {
-        W32(c.esi + 0x40u, 0x1u);
-    }
-    c.eax = R32(c.esi + 0x40u);
-    W32(c.esi + 0x324u, c.eax);
-    W32(c.esi + 0x320u, c.eax);
-    c.esp = c.esp + 0x1Cu;
-    return Ret(c);
 }
 
 // G_VehicleGetScriptTagOrigin (0025A810): the origin of a vehicle's script tag (the index argument, name hash
@@ -14773,7 +11903,6 @@ loc_0025BB56:
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(00258220) { decomp::G_SpawnLightColor(ctx); }
 DECOMP_FUNC(0025A810) { decomp::G_VehicleGetScriptTagOrigin(ctx); }
 DECOMP_FUNC(0025BA30) { decomp::G_VehiclePopOut(ctx); }
 
@@ -15164,22 +12293,6 @@ void Res_ClearBody(X86Context& c) {
     return Ret(c);
 }
 
-// G_AddNotifyByName (002B6F60): a name (edx) hashed (Com_HashKeyNoCase) and a notify callback added for it
-// (G_EntityAddNotifyCallback) with the arguments (ret 8)
-void G_AddNotifyByName(X86Context& c) {
-    Push(c, c.esi);
-    Push(c, c.ecx);
-    c.esi = c.esp;
-    CallAt(c, 0x00292FE0, 0x002B6F69);
-    W32(c.esi, c.eax);
-    c.eax = R32(c.esp + 0x10u);
-    Push(c, c.eax);
-    c.eax = R32(c.esp + 0x10u);
-    CallAt(c, 0x002B6EA0, 0x002B6F79);
-    c.esi = Pop(c);
-    return Ret(c, 0x8);
-}
-
 // G_GetWeaponAmmoSum (002BC720): the sum of a client's ammo in the two slots of its weapon (edx's entry at 0x95F4D8:
 // +0x5A0 and +0x598 into ecx's +0x280 and +0x110 tables) (in: EDX, ECX)
 void G_GetWeaponAmmoSum(X86Context& c) {
@@ -15372,90 +12485,9 @@ void G_GetTagMatrix(X86Context& c) {
     return Ret(c, 0x4);
 }
 
-// G_SetBoneRotationByTag (002E3840): when the entity (edi) has a model and the tag eax exists (DObj_GetTagIndex),
-// its rotation set (G_DObjSetBoneRotation) to the argument; 1, else 0 (in: EDI)
-void G_SetBoneRotationByTag(X86Context& c) {
-    c.eax = R32(c.edi + 0x22Cu);
-    if (c.eax != 0) {
-        CallAt(c, 0x0023AEA0, 0x002E384F);
-        if (int32_t(c.eax) >= 0) goto loc_002E3856;
-    }
-    c.eax = 0u;
-    return Ret(c);
-loc_002E3856:
-    Push(c, 0x0u);
-    Push(c, c.eax);
-    c.eax = R32(c.esp + 0xCu);
-    Push(c, c.eax);
-    Push(c, 0x82EEC0u);
-    Push(c, c.edi);
-    CallAt(c, 0x002DE420, 0x002E3869);
-    c.esp = c.esp + 0x14u;
-    c.eax = 0x1u;
-    return Ret(c);
-}
-
-// G_SetBoneRotationThunk (002E3880): G_DObjSetBoneRotation with eax, ecx, edx and two arguments; returns 1
-void G_SetBoneRotationThunk(X86Context& c) {
-    Push(c, c.eax);
-    c.eax = R32(c.esp + 0xCu);
-    Push(c, c.ecx);
-    c.ecx = R32(c.esp + 0xCu);
-    Push(c, c.edx);
-    Push(c, c.eax);
-    Push(c, c.ecx);
-    CallAt(c, 0x002DE420, 0x002E3892);
-    c.esp = c.esp + 0x14u;
-    c.eax = 0x1u;
-    return Ret(c);
-}
-
-// G_SpawnAndLink (002E4540): 0x2DF740 of esi with eax and the argument; when that works 0x2E3F10 of esi and 1
-void G_SpawnAndLink(X86Context& c) {
-    Push(c, 0x0u);
-    Push(c, c.eax);
-    c.eax = R32(c.esp + 0xCu);
-    Push(c, c.esi);
-    CallAt(c, 0x002DF740, 0x002E454D);
-    c.esp = c.esp + 0xCu;
-    if (c.eax == 0) {
-        return Ret(c);
-    }
-    Push(c, 0x0u);
-    Push(c, c.esi);
-    CallAt(c, 0x002E3F10, 0x002E455D);
-    c.esp = c.esp + 0x8u;
-    c.eax = 0x1u;
-    return Ret(c);
-}
-
-// G_SetBoneRotationByTag2 (002E6450): when the entity (edi) has a model and the tag eax exists, its rotation set
-// (G_DObjSetBoneRotation) from two arguments; 1, else 0 (in: EDI)
-void G_SetBoneRotationByTag2(X86Context& c) {
-    c.eax = R32(c.edi + 0x22Cu);
-    if (c.eax == 0) goto loc_002E6482;
-    CallAt(c, 0x0023AEA0, 0x002E645F);
-    if (int32_t(c.eax) < 0) goto loc_002E6482;
-    c.ecx = R32(c.esp + 0xCu);
-    c.edx = R32(c.esp + 0x8u);
-    Push(c, c.ecx);
-    Push(c, c.eax);
-    c.eax = R32(c.esp + 0xCu);
-    Push(c, c.edx);
-    Push(c, c.eax);
-    Push(c, c.edi);
-    CallAt(c, 0x002DE420, 0x002E6479);
-    c.esp = c.esp + 0x14u;
-    c.eax = 0x1u;
-    return Ret(c);
-loc_002E6482:
-    c.eax = 0u;
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(002A8170) { decomp::Res_ClearBody(ctx); }
-DECOMP_FUNC(002B6F60) { decomp::G_AddNotifyByName(ctx); }
 DECOMP_FUNC(002BC720) { decomp::G_GetWeaponAmmoSum(ctx); }
 DECOMP_FUNC(002BE4D0) { decomp::G_FreeEntityExtra(ctx); }
 DECOMP_FUNC(002BE500) { decomp::G_UpdateEntityLODThunk(ctx); }
@@ -15466,11 +12498,6 @@ DECOMP_FUNC(002C9800) { decomp::G_ShaderIndex(ctx); }
 DECOMP_FUNC(002C9830) { decomp::G_EffectIndex(ctx); }
 DECOMP_FUNC(002C9860) { decomp::G_LocStringIndex(ctx); }
 DECOMP_FUNC(002D67A0) { decomp::G_GetTagMatrix(ctx); }
-DECOMP_FUNC(002E3840) { decomp::G_SetBoneRotationByTag(ctx); }
-DECOMP_FUNC(002E3880) { decomp::G_SetBoneRotationThunk(ctx); }
-DECOMP_FUNC(002E4540) { decomp::G_SpawnAndLink(ctx); }
-DECOMP_FUNC(002E6450) { decomp::G_SetBoneRotationByTag2(ctx); }
-
 // ---- from g_small6.cpp ----
 // Small actor, physics, vehicle, renderer, effects and game entity helpers in 0x200000-0x26FFFF,
 // decompiled from drafts of tools/decomp/draft.py.
@@ -15486,45 +12513,6 @@ namespace decomp {
 namespace {
 
 using namespace decomp::regs;
-// lahf after ucomiss a, b (or fucomip with st0 a, st(i) b): ah from the compare's flags (zf 0x40, pf 4, cf 1;
-// bit 1 is always set, sf and af clear)
-inline uint32_t LahfOf_g_small6(double a, double b) {
-    const bool un = a != a || b != b;
-    return ((un || a == b) ? 0x40u : 0u) | (un ? 0x4u : 0u) | 0x2u | ((un || a < b) ? 0x1u : 0u);
-}
-// the parity flag: set when the low byte of a result has an even number of bits set
-inline bool EvenParity_g_small6(uint32_t v) {
-    v &= 0xFF;
-    v ^= v >> 4;
-    v ^= v >> 2;
-    v ^= v >> 1;
-    return !(v & 1);
-}
-
-// Zlib_Uncompress (00248350): uncompress(eax, the argument, edx, ecx)
-void Zlib_Uncompress(X86Context& c) {
-    Push(c, c.eax);
-    c.eax = R32(c.esp + 0x8u);
-    Push(c, c.ecx);
-    Push(c, c.edx);
-    Push(c, c.eax);
-    CallAt(c, 0x00057CF0, 0x0024835D);
-    c.esp = c.esp + 0x10u;
-    return Ret(c);
-}
-
-// Zlib_Compress (00248370): compress2 with level 1 of eax, ecx, edx and the argument
-void Zlib_Compress(X86Context& c) {
-    Push(c, 0x1u);
-    Push(c, c.eax);
-    c.eax = R32(c.esp + 0xCu);
-    Push(c, c.ecx);
-    Push(c, c.edx);
-    Push(c, c.eax);
-    CallAt(c, 0x00057D90, 0x0024837F);
-    c.esp = c.esp + 0x14u;
-    return Ret(c);
-}
 
 // G_GetFrameStamp (00248B40): the frame stamp (0x985414)
 void G_GetFrameStamp(X86Context& c) {
@@ -15587,73 +12575,6 @@ void G_RegisterStatusbarCvar(X86Context& c) {
     CallAt(c, 0x0029C2D0, 0x00250CE4);
     c.esp = c.esp + 0xCu;
     W32(0x95F674u, c.eax);
-    return Ret(c);
-}
-
-// G_SetPlayerHealth (00251810): the health (eax, at least 10) set in the cvar 0x832FF8 and the player's health
-// fields (+0x580, +0x108, +0x100 and the client's +0x350) set from the cvar value + 0.5 (in: EAX)
-void G_SetPlayerHealth(X86Context& c) {
-    if (int32_t(c.eax) < int32_t(0xAu)) {
-        c.eax = 0xAu;
-    }
-    c.ecx = R32(0x95F534u);
-    Push(c, c.esi);
-    c.esi = R32(c.ecx + 0x4u);
-    Push(c, c.eax);
-    Push(c, 0x82DED4u);
-    CallAt(c, 0x002A93D0, 0x0025182F);
-    Push(c, 0x1u);
-    Push(c, c.eax);
-    Push(c, 0x832FF8u);
-    CallAt(c, 0x0029C030, 0x0025183C);
-    LoadSS(c, 0, R32(0x950CE8u));
-    c.eax = R32(c.esi + 0x23Cu);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EB24u);
-    c.edx = uint32_t(sse_cvtt(c.xmm[0].f[0]));
-    W32(c.eax + 0x580u, c.edx);
-    c.eax = R32(c.esi + 0x23Cu);
-    c.ecx = R32(c.eax + 0x580u);
-    W32(c.eax + 0x108u, c.ecx);
-    c.eax = R32(c.esi + 0x23Cu);
-    c.edx = R32(c.eax + 0x108u);
-    W32(c.eax + 0x100u, c.edx);
-    c.eax = R32(c.esi + 0x23Cu);
-    c.ecx = R32(c.eax + 0x100u);
-    c.esp = c.esp + 0x14u;
-    W32(c.esi + 0x350u, c.ecx);
-    c.esi = Pop(c);
-    return Ret(c);
-}
-
-// G_InitMover (00255150): the mover (ebx) given its move direction from its angles when they are not zero
-// (G_SetMovedir), its brush model set and its flags, contents (0x405C0008) and +0xD4 set (in: EBX)
-void G_InitMover(X86Context& c) {
-    LoadSS(c, 1, R32(c.ebx + 0x150u));
-    c.xmm[0] = X86Xmm{};
-    Push(c, c.esi);
-    c.esi = c.ebx + 0x150u;
-    SetHigh8(c.eax, LahfOf_g_small6(c.xmm[1].f[0], c.xmm[0].f[0]));
-    if (EvenParity_g_small6(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_0025518D;
-    LoadSS(c, 1, R32(c.ebx + 0x154u));
-    SetHigh8(c.eax, LahfOf_g_small6(c.xmm[1].f[0], c.xmm[0].f[0]));
-    if (EvenParity_g_small6(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_0025518D;
-    LoadSS(c, 1, R32(c.ebx + 0x158u));
-    SetHigh8(c.eax, LahfOf_g_small6(c.xmm[1].f[0], c.xmm[0].f[0]));
-    if (!EvenParity_g_small6(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_0025519A;
-loc_0025518D:
-    Push(c, c.edi);
-    c.edi = c.ebx + 0x310u;
-    CallAt(c, 0x002D70A0, 0x00255199);
-    c.edi = Pop(c);
-loc_0025519A:
-    c.eax = c.ebx;
-    CallAt(c, 0x002D87A0, 0x002551A1);
-    c.eax = R32(c.ebx + 0x10u);
-    c.eax = c.eax | 0x2u;
-    W32(c.ebx + 0x134u, 0x405C0008u);
-    W32(c.ebx + 0xD4u, 0x1u);
-    W32(c.ebx + 0x10u, c.eax);
-    c.esi = Pop(c);
     return Ret(c);
 }
 
@@ -15737,16 +12658,12 @@ loc_00267AAC:
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(00248350) { decomp::Zlib_Uncompress(ctx); }
-DECOMP_FUNC(00248370) { decomp::Zlib_Compress(ctx); }
 DECOMP_FUNC(00248B40) { decomp::G_GetFrameStamp(ctx); }
 DECOMP_FUNC(0024C9C0) { decomp::G_ClearEntityLists(ctx); }
 DECOMP_FUNC(0024D760) { decomp::G_ReleaseClientEntity(ctx); }
 DECOMP_FUNC(0024E1B0) { decomp::G_FreeFieldStrings_82FB70(ctx); }
 DECOMP_FUNC(0024E1C0) { decomp::G_FreeFieldStrings_82FDC0(ctx); }
 DECOMP_FUNC(00250CD0) { decomp::G_RegisterStatusbarCvar(ctx); }
-DECOMP_FUNC(00251810) { decomp::G_SetPlayerHealth(ctx); }
-DECOMP_FUNC(00255150) { decomp::G_InitMover(ctx); }
 DECOMP_FUNC(00266CD0) { decomp::G_PlayFxAtTag(ctx); }
 DECOMP_FUNC(00267A50) { decomp::G_TouchIfNear(ctx); }
 

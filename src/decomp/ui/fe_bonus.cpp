@@ -141,31 +141,8 @@ struct Frame {
     ~Frame() { t_ctx->esp = saved; }
 };
 
-// a method of a game object by its vtable slot (thiscall: the object in ecx)
-uint32_t VCall(uint32_t object, uint32_t slot, std::initializer_list<uint32_t> args = {}) {
-    return CallReg(&X86Context::ecx, object, at<uint32_t>(at<uint32_t>(object, 0), slot), args);
-}
-
-// BonusMaterialsMenu_HandleSelect (thiscall, the item in eax): unless the screen is busy (+0x3c), the selection
-// (+0x22) kept in +0x80; items 0 and 1 play the selected movie (0x335640, the menu in edi), items 2 to 5 open the
-// front end's screens 9 to 12 (0x95f8f8 +0xc). eax the call's, else as the tests leave it
-uint32_t BonusMaterialsMenu_HandleSelect(uint32_t menu, uint32_t item) {
-    X86Context& c = *t_ctx;
-    Frame frame({c.edi});
-    if (at<uint8_t>(menu, 0x3C) != 0) return item;
-    at<uint32_t>(menu, 0x80) = uint32_t(int32_t(at<int16_t>(menu, 0x22)));
-    if (item > 5) return item;
-    if (item <= 1) return CallRegs(0x00335640, {{&X86Context::edi, menu}}, {});
-    return VCall(title_global<uint32_t>(0x0095F8F8), 0x0C, {item + 7});
-}
 }  // namespace
 }  // namespace
-
-// the menu in ecx, the item in eax
-DECOMP_FUNC(00335730) {
-    ctx.eax = decomp::BonusMaterialsMenu_HandleSelect(ctx.ecx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
 
 // its select method (vtable entry): the menu in ecx, the item on the stack (ret 4)
 DECOMP_FUNC(00012FF0) {
@@ -740,33 +717,10 @@ uint32_t BonusMaterialsMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu,
 // panel +0x34 (cleared), child +0x38 (cleared), child +0x44 (cleared)
 uint32_t BonusWeaponsMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00828868, 0x34, true, {{0x38, true}, {0x44, true}}); }
 
-// panel +0x34, child +0x38
-uint32_t BonusConceptsMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00828F98, 0x34, false, {{0x38, false}}); }
-
-// panel +0x34, child +0x38, child +0x44
-uint32_t BonusVehiclesMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00829AB8, 0x34, false, {{0x38, false}, {0x44, false}}); }
-
-// panel +0x34, child +0x38, child +0x6C, child +0x70
-uint32_t BonusCharactersMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00829728, 0x34, false, {{0x38, false}, {0x6C, false}, {0x70, false}}); }
 }  // namespace
 
 DECOMP_FUNC(00012F80) {
     ctx.eax = decomp::BonusMaterialsMenu_Dtor(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00330A40) {
-    ctx.eax = decomp::BonusConceptsMenu_Dtor(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00330B30) {
-    ctx.eax = decomp::BonusVehiclesMenu_Dtor(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00330CD0) {
-    ctx.eax = decomp::BonusCharactersMenu_Dtor(ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -780,7 +734,6 @@ DECOMP_FUNC(00013150) {
 
 DECOMP_FUNC(000137C0) {
     const uint32_t menu = ctx.ecx;
-    decomp::BonusCharactersMenu_Dtor(menu);
     if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
     ctx.eax = menu;
     ctx.esp += 4 + 4;
@@ -788,7 +741,6 @@ DECOMP_FUNC(000137C0) {
 
 DECOMP_FUNC(000137E0) {
     const uint32_t menu = ctx.ecx;
-    decomp::BonusVehiclesMenu_Dtor(menu);
     if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
     ctx.eax = menu;
     ctx.esp += 4 + 4;
@@ -796,7 +748,6 @@ DECOMP_FUNC(000137E0) {
 
 DECOMP_FUNC(00013800) {
     const uint32_t menu = ctx.ecx;
-    decomp::BonusConceptsMenu_Dtor(menu);
     if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
     ctx.eax = menu;
     ctx.esp += 4 + 4;

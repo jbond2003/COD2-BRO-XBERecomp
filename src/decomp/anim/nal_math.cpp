@@ -71,69 +71,8 @@ V4 Mulps(const V4& a, const V4& b) {
     }
     return r;
 }
-V4 Xorps(const V4& a, const V4& b) {
-    V4 r;
-    for (int i = 0; i < 4; i++) r.u[i] = a.u[i] ^ b.u[i];
-    return r;
-}
 
-// the rotation rows of a unit quaternion (16-byte aligned: x, y, z, w) into m +0, +0x10, +0x20, the shared SSE
-// steps of 0x1C890 and 0x1CBE0; xmm0..xmm7 as the game leaves them
-void QuatRows(uint32_t m, uint32_t quat) {
-    V4 x0 = V4::Load(quat);
-    V4 x5 = V4::Load(0x0082E6B0);
-    V4 x1 = Addps(x0, x0);
-    V4 x2 = Shufps(x1, x1, 0xFF);
-    V4 x3 = x2;
-    x2 = Mulps(x0, x3);
-    x3 = Xorps(V4::Load(0x0082E0B0), x2);
-    V4 x4 = Shufps(x2, x2, 0xFF);
-    x4 = Subps(x4, x5);
-    V4 x6 = Shufps(x0, x0, 0x00);
-    V4 x7 = Mulps(x1, x6);
-    x5 = Shufps(x4, x3, 0x20);
-    x5 = Shufps(x5, x2, 0x58);
-    x5 = Addps(x5, x7);
-    const V4 row0tmp = x5;
-    x5 = Shufps(x2, x4, 0x02);
-    x6 = Shufps(x5, x3, 0x08);
-    x3 = Shufps(x3, x2, 0x01);
-    x2 = Shufps(x0, x0, 0xAA);
-    x5 = Shufps(x0, x0, 0x55);
-    x0 = row0tmp;
-    x7 = x1;
-    x1 = Mulps(x1, x2);
-    x2 = x0;
-    x3 = Shufps(x3, x4, 0x08);
-    x3 = Addps(x3, x1);
-    x1 = V4::Load(0x0082E6A0);
-    x2 = Shufps(x2, x1, 0x0A);
-    x0 = Shufps(x0, x2, 0x84);
-    x0.Store(m);
-    x7 = Mulps(x7, x5);
-    x6 = Addps(x6, x7);
-    x0 = Shufps(x6, x1, 0x0A);
-    x6 = Shufps(x6, x0, 0x84);
-    x6.Store(m + 0x10);
-    x0 = Shufps(x3, x1, 0x0A);
-    x3 = Shufps(x3, x0, 0x84);
-    x3.Store(m + 0x20);
-    x0.ToReg(0), x1.ToReg(1), x2.ToReg(2), x3.ToReg(3), x4.ToReg(4), x5.ToReg(5), x6.ToReg(6), x7.ToReg(7);
-}
 }  // namespace
-
-// a unit quaternion (the argument, 16-byte aligned: x, y, z, w) as the rows of a 3x4 matrix (ecx; rows 16 bytes,
-// the fourth column 0 and +0x3c 1), in the game's SSE steps
-void AnimQuat_ToMatrix(uint32_t m, uint32_t quat) {
-    at<float>(m, 0x1C) = 0.0f;
-    at<float>(m, 0x0C) = 0.0f;
-    at<float>(m, 0x38) = 0.0f;
-    at<float>(m, 0x34) = 0.0f;
-    at<float>(m, 0x30) = 0.0f;
-    at<float>(m, 0x2C) = 0.0f;
-    at<float>(m, 0x3C) = g(0x0083EB20);
-    QuatRows(m, quat);
-}
 
 // a rotation (quaternion at src) and translation (src+0x10, 3 floats) as a 3x4 matrix (out, the fourth column 0
 // and +0x3c 1)
@@ -142,77 +81,11 @@ void AnimQuatPos_ToMatrix(uint32_t out, uint32_t src) {
     at<float>(out, 0x0C) = 0.0f;
     at<float>(out, 0x2C) = 0.0f;
     at<float>(out, 0x3C) = g(0x0083EB20);
-    QuatRows(out, src);
     at<uint32_t>(out, 0x30) = at<uint32_t>(src, 0x10);
     at<uint32_t>(out, 0x34) = at<uint32_t>(src, 0x14);
     at<uint32_t>(out, 0x38) = at<uint32_t>(src, 0x18);
 }
 
-// the point (second argument, 4 floats) through the matrix (third argument: rows at +0, +0x10, +0x20, the
-// translation at +0x30) into out (first argument, 3 floats); xmm0..xmm3 as the game leaves them
-void AnimMatrix_TransformPoint(uint32_t out, uint32_t point, uint32_t m) {
-    V4 x0 = V4::Load(point);
-    V4 x2 = V4::Load(m);
-    V4 x3 = V4::Load(m + 0x10);
-    V4 x1 = Shufps(x0, x0, 0x00);
-    x2 = Mulps(x2, x1);
-    x1 = Addps(V4::Load(m + 0x30), x2);
-    x2 = Shufps(x0, x0, 0x55);
-    x3 = Mulps(x3, x2);
-    x2 = Shufps(x0, x0, 0xAA);
-    x0 = Mulps(V4::Load(m + 0x20), x2);
-    x1 = Addps(x1, x3);
-    x1 = Addps(x1, x0);
-    at<uint32_t>(out, 0) = x1.u[0];
-    at<uint32_t>(out, 4) = x1.u[1];
-    at<uint32_t>(out, 8) = x1.u[2];
-    Scalar(x1.f(2)).ToReg(0);
-    x1.ToReg(1), x2.ToReg(2), x3.ToReg(3);
-}
-
-
-// two rotation+translation transforms (16-byte aligned quaternion, then translation at +0x10) combined into out:
-// the quaternion product of a and b, and a's translation turned by b's rotation plus b's translation
-void AnimTransform_Multiply(uint32_t out, uint32_t a, uint32_t b) {
-    const V4 x0in = V4::Load(b);
-    const V4 x1 = V4::Load(a);
-    V4 x2 = Mulps(x1, x0in);
-    V4 x3 = Shufps(x2, x2, 0x4E);
-    x3 = Addps(x3, x2);
-    x2 = Shufps(x1, x1, 0xC9);
-    const V4 x4a = Mulps(x2, x0in);
-    x2 = Shufps(x0in, x0in, 0xC9);
-    V4 x5 = Mulps(x1, x2);
-    x2 = Subps(x5, x4a);
-    V4 x4 = V4::Load(0x008375D0);
-    x5 = Shufps(x3, x3, 0x11);
-    x5 = Addps(x5, x3);
-    x3 = Shufps(x2, x2, 0xC9);
-    x2 = Shufps(x0in, x0in, 0xFF);
-    x5 = Mulps(x5, x4);
-    x4 = Mulps(x1, x2);
-    x2 = Shufps(x1, x1, 0xFF);
-    V4 x0 = Mulps(x0in, x2);
-    x0 = Addps(x0, x4);
-    x0 = Addps(x0, x3);
-    x0 = Subps(x0, x5);
-    GuestArray<uint32_t, 4> quat({x0.u[0], x0.u[1], x0.u[2], x0.u[3]});
-    GuestArray<uint32_t, 16> matrix({});
-    GuestArray<uint32_t, 4> point({});
-    AnimQuat_ToMatrix(matrix.addr(), b);
-    AnimMatrix_TransformPoint(point.addr(), a + 0x10, matrix.addr());
-    float s0 = at<float>(point.addr(), 0);
-    float s1 = at<float>(point.addr(), 4);
-    float s2 = at<float>(point.addr(), 8);
-    s0 = s0 + at<float>(b, 0x10);
-    s1 = s1 + at<float>(b, 0x14);
-    s2 = s2 + at<float>(b, 0x18);
-    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(out, i * 4) = at<uint32_t>(quat.addr(), i * 4);
-    at<float>(out, 0x10) = s0;
-    at<float>(out, 0x14) = s1;
-    at<float>(out, 0x18) = s2;
-    Scalar(s0).ToReg(0), Scalar(s1).ToReg(1), Scalar(s2).ToReg(2);
-}
 
 
 // Mat44_MultiplyInPlace: m (ecx; four rows of 4 floats, the last the translation) times b (second argument): each
@@ -497,7 +370,6 @@ void Quat_FromAxis3(uint32_t out, uint32_t m) {
 
 // the matrix in ecx, the quaternion popped by the callee
 DECOMP_FUNC(0001C890) {
-    decomp::AnimQuat_ToMatrix(ctx.ecx, decomp::Arg(ctx, 0));
     ctx.eax = ctx.ecx;
     ctx.ecx = decomp::at<uint32_t>(ctx.eax, 0x2C);
     ctx.edx = ctx.eax + 0x20;
@@ -506,7 +378,6 @@ DECOMP_FUNC(0001C890) {
 
 // out, the point and the matrix on the stack; out in eax
 DECOMP_FUNC(0001C9F0) {
-    decomp::AnimMatrix_TransformPoint(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
     ctx.eax = decomp::Arg(ctx, 0);
     decomp::ReturnCdecl(ctx);
 }
@@ -551,36 +422,11 @@ DECOMP_FUNC(000262A0) {
 // code is rebuilt from the game's own code.
 namespace decomp {
 
-void AnimQuat_ToMatrix(uint32_t m, uint32_t quat);                         // anim_script.cpp
-void AnimMatrix_TransformPoint(uint32_t out, uint32_t point, uint32_t m);  // anim_script.cpp
-void AnimTransform_Multiply(uint32_t out, uint32_t a, uint32_t b);         // anim_script.cpp
-
 // Mat44_FromRows: the matrix (ecx) from four rows of 4 dwords
 void Mat44_FromRows(uint32_t m, uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3) {
     const uint32_t rows[4] = {r0, r1, r2, r3};
     for (uint32_t r = 0; r < 4; r++)
         for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(m, r * 16 + i) = at<uint32_t>(rows[r], i);
-}
-
-// QuatTrans_Inverse: the inverse of a rotation (ecx: quaternion, 16-byte aligned) and translation (+0x10, 3 floats)
-// into out: the conjugate (times the sign mask at 0x007c3460), and the negated translation turned by it
-void QuatTrans_Inverse(uint32_t src, uint32_t out) {
-    uint32_t q[4];
-    for (uint32_t i = 0; i < 4; i++) {
-        const float x = at<float>(src, i * 4) * title_global<float>(0x007C3460 + i * 4);
-        q[i] = Bits(x);
-    }
-    GuestArray<uint32_t, 4> quat({q[0], q[1], q[2], q[3]});
-    GuestArray<uint32_t, 16> matrix({});
-    AnimQuat_ToMatrix(matrix.addr(), quat.addr());
-    const float nx = 0.0f - at<float>(src, 0x10);
-    const float ny = 0.0f - at<float>(src, 0x14);
-    const float nz = 0.0f - at<float>(src, 0x18);
-    GuestArray<uint32_t, 4> point({Bits(nx), Bits(ny), Bits(nz), 0});
-    GuestArray<uint32_t, 4> moved({});
-    AnimMatrix_TransformPoint(moved.addr(), point.addr(), matrix.addr());
-    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(out, i * 4) = q[i];
-    for (uint32_t i = 0; i < 3; i++) at<uint32_t>(out, 0x10 + i * 4) = at<uint32_t>(moved.addr(), i * 4);
 }
 
 // Mat44_InverseRigid: the inverse of a rigid matrix (ecx: rotation rows, translation at +0x30) into out: the
@@ -617,32 +463,6 @@ void Mat44_InverseRigid(uint32_t m, uint32_t out) {
     set(0, w[2]), set(1, s1), set(2, s2), set(3, s3), set(4, r[6]), set(5, r[7]), set(6, r[8]);
 }
 
-// QuatTrans_Power: a rotation and translation (second argument: quaternion, then 3 floats at +0x10) composed with
-// itself power (third argument) times by squaring, from the identity (0x00909850), into out (first argument)
-void QuatTrans_Power(uint32_t out, uint32_t qt, uint32_t power) {
-    GuestArray<uint32_t, 8> result({});
-    GuestArray<uint32_t, 8> base({});
-    GuestArray<uint32_t, 8> product({});
-    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(base.addr(), i) = at<uint32_t>(qt, i);
-    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(base.addr(), 0x10 + i) = at<uint32_t>(qt, 0x10 + i);
-    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(result.addr(), i) = title_global<uint32_t>(0x00909850 + i);
-    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(result.addr(), 0x10 + i) = title_global<uint32_t>(0x00909860 + i);
-    int32_t n = int32_t(power);
-    while (n != 0) {
-        if (n & 1) {
-            AnimTransform_Multiply(product.addr(), result.addr(), base.addr());
-            for (uint32_t i = 0; i < 32; i += 4) at<uint32_t>(result.addr(), i) = at<uint32_t>(product.addr(), i);
-        }
-        n >>= 1;
-        AnimTransform_Multiply(product.addr(), base.addr(), base.addr());
-        for (uint32_t i = 0; i < 32; i += 4) at<uint32_t>(base.addr(), i) = at<uint32_t>(product.addr(), i);
-    }
-    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(out, i) = at<uint32_t>(result.addr(), i);
-    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(out, 0x10 + i) = at<uint32_t>(result.addr(), 0x10 + i);
-    for (int i = 0; i < 4; i++) t_ctx->xmm[0].u[i] = 0;
-    t_ctx->xmm[0].u[0] = at<uint32_t>(out, 0x18);
-}
-
 }  // namespace
 
 // out in ecx, the four rows popped by the callee; out in eax
@@ -655,16 +475,6 @@ DECOMP_FUNC(000260D0) {
     ctx.esp += 4 + 0x10;
 }
 
-// the source in ecx, out popped by the callee; out in eax
-DECOMP_FUNC(0008D730) {
-    const uint32_t out = decomp::Arg(ctx, 0);
-    decomp::QuatTrans_Inverse(ctx.ecx, out);
-    ctx.eax = out;
-    ctx.ecx = decomp::at<uint32_t>(out, 0x18);
-    ctx.edx = decomp::at<uint32_t>(out, 0x14);
-    ctx.esp += 8;
-}
-
 // the matrix in ecx, out popped by the callee; out in eax
 DECOMP_FUNC(00086AE0) {
     const uint32_t out = decomp::Arg(ctx, 0);
@@ -673,14 +483,4 @@ DECOMP_FUNC(00086AE0) {
     ctx.ecx = out + 0x30;
     ctx.edx = decomp::at<uint32_t>(out, 0x3C);
     ctx.esp += 8;
-}
-
-// out, the transform and the power on the stack; out in eax
-DECOMP_FUNC(0008D7E0) {
-    const uint32_t out = decomp::Arg(ctx, 0);
-    decomp::QuatTrans_Power(out, decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
-    ctx.eax = out;
-    ctx.ecx = out;
-    ctx.edx = decomp::at<uint32_t>(out, 0x0C);
-    decomp::ReturnCdecl(ctx);
 }

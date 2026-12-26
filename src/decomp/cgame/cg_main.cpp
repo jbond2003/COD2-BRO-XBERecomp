@@ -73,19 +73,6 @@ int32_t EventStart(uint32_t cent, uint32_t handled) {
     return at<int32_t>(cent, handled);
 }
 }  // namespace
-void CG_CheckEvents(uint32_t cent, uint32_t edi);
-void CG_CheckEntityPreEvents(uint32_t cent, uint32_t ebx, uint32_t edi);
-void CG_CheckPlayerstateEvents(uint32_t flags, uint32_t old_flags, uint32_t ops, uint32_t ps);
-
-// the local entities (0x973a90, 20 of 0x9c bytes) zeroed and chained on the free list (0x94c9d8, the link at +4); the
-// active list (0x95f748) empty
-void CG_InitLocalEntities() {
-    for (uint32_t i = 0; i < 0x30C; i++) title_global<uint32_t>(0x00973A90 + i * 4) = 0;
-    title_global<uint32_t>(0x0095F74C) = 0x0095F748;
-    title_global<uint32_t>(0x0095F748) = 0x0095F748;
-    title_global<uint32_t>(0x0094C9D8) = 0x00973A90;
-    for (uint32_t link = 0x00973A94; link < 0x00974628; link += 0x9C) title_global<uint32_t>(link) = link + 0x98;
-}
 
 // a local entity taken off the active list (its links +0, +4) and put on the free list; one that is not active is an
 // error
@@ -137,35 +124,6 @@ uint32_t CG_AllocLocalEntity() {
     at<uint32_t>(title_global<uint32_t>(0x0095F74C), 0) = le;
     title_global<uint32_t>(0x0095F74C) = le;
     return le;
-}
-
-// Q3's CG_BuildSolidList: the snapshot's entities (0x97d370, count 0x97d36c) that collide - a model (+0xac) other
-// than 0, not type 2, not the 0xffffff model with flag 2 - at most 0x400 of them into cg_solidEntities (0x974810,
-// count 0x94af98), as their handles (+0x224)
-void CG_BuildSolidList() {
-    const uint32_t end = 0x0097D370 + title_global<uint32_t>(0x0097D36C) * 4;
-    int32_t n = 0;
-    title_global<int32_t>(0x0094AF98) = 0;
-    if (end == 0x0097D370) return;
-    for (uint32_t p = 0x0097D370; p != end; p += 4) {
-        const uint32_t es = title_global<uint32_t>(p);
-        if (es == 0) continue;
-        const uint32_t model = at<uint32_t>(es, 0xAC);
-        if (model == 0x00FFFFFF && (at<uint8_t>(es, 0x10) & 2)) continue;
-        if (at<uint8_t>(es, 0) == 2 || model == 0 || n >= 0x400) continue;
-        title_global<uint32_t>(0x00974810 + uint32_t(n) * 4) = at<uint32_t>(es, 0x224);
-        n++;
-    }
-    title_global<int32_t>(0x0094AF98) = n;
-}
-
-// the server commands up to the latest one (cgs.serverCommandSequence 0x971a94 counts them) run in turn
-void CG_ExecuteNewServerCommands(int32_t latest) {
-    while (title_global<int32_t>(0x00971A94) < latest) {
-        const uint32_t sequence = title_global<uint32_t>(0x00971A94) + 1;
-        title_global<uint32_t>(0x00971A94) = sequence;
-        if (CallEax(0x002D59F0, sequence, {}) != 0) Call(0x00287AB0, {});  // trap_GetServerCommand, CG_ServerCommand
-    }
 }
 
 // an effect transform: the quaternion and origin blocks (16 bytes each) and the scale
@@ -272,8 +230,6 @@ uint32_t SolidEntityCent(uint32_t i) {
     return title_global<uint32_t>(kEntities + uint32_t(index) * 8);
 }
 }  // namespace
-void CG_SetNextSnap(uint32_t snap);
-void CG_TransitionSnapshot();
 uint32_t CG_ReadNextSnapshot();
 
 // Q3's CG_ProcessSnapshots: the client's latest snapshot number (0x96016c; going back is an error) and time
@@ -298,9 +254,7 @@ void CG_ProcessSnapshots() {
             }
             CallRegs(0x0027E2F0, {{&X86Context::eax, first}, {&X86Context::esi, first}}, {});  // CG_SetInitialSnapshot
             StackDepth call(4);
-            CG_SetNextSnap(first);
         }
-        CG_TransitionSnapshot();  // a jump, from the game's caller's depth
         return;
     }
     StackDepth frame_depth(4);  // esi
@@ -316,7 +270,6 @@ void CG_ProcessSnapshots() {
             if (Wrap(at<uint32_t>(next, 4) - at<uint32_t>(title_global<uint32_t>(kSnap), 4)) < 0)
                 Call(kError, {0x00838A64});  // "Server time went backwards"
             StackDepth call(4);
-            CG_SetNextSnap(next);
             snap = title_global<uint32_t>(kSnap);
         }
         const uint32_t time = title_global<uint32_t>(kTime);
@@ -325,7 +278,6 @@ void CG_ProcessSnapshots() {
             return;
         {
             StackDepth call(4);
-            CG_TransitionSnapshot();
         }
         snap = title_global<uint32_t>(kSnap);
     }
@@ -556,11 +508,6 @@ void CG_PredictPlayerState() {
 }
 }  // namespace
 
-DECOMP_FUNC(00275A30) {
-    decomp::CG_InitLocalEntities();
-    decomp::ReturnCdecl(ctx);
-}
-
 // the local entity in edi
 DECOMP_FUNC(00279530) {
     decomp::CG_AddNearCulledLocalEntity(ctx.edi);
@@ -573,13 +520,6 @@ DECOMP_FUNC(002795D0) {
 }
 
 DECOMP_FUNC(00279380) {
-    decomp::CG_BuildSolidList();
-    decomp::ReturnCdecl(ctx);
-}
-
-// the latest sequence in esi
-DECOMP_FUNC(002884E0) {
-    decomp::CG_ExecuteNewServerCommands(int32_t(ctx.esi));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -1727,46 +1667,6 @@ uint32_t CG_TranslateString(uint32_t text, uint32_t context) {
     return out;
 }
 
-// the graphics of a level: the renderer's world and shaders, seven models (0x975c4c..0x975c64), the items (cg_items
-// 0x949a98 and 0x975fa8 cleared first) and the models named in config strings 0x21.. until an empty one (0x975948),
-// with the loading screen updated (0x2f1e60) between the steps
-void CG_RegisterGraphics() {
-    const uint32_t entry = t_ctx->esp;
-    StackDepth pushes(12);  // ecx (the local), esi, edi
-    title_global<uint32_t>(entry - 4) = t_ctx->ecx;
-    Call(0x0023B800, {});
-    Call(0x0023B6D0, {});
-    Call(0x00094170, {});
-    Call(0x00236AA0, {});
-    Call(0x002F1E60, {});
-    static constexpr uint32_t models[7][2] = {{0x00838DAC, 0x00975C4C}, {0x00838D9C, 0x00975C58},
-                                              {0x00838D80, 0x00975C5C}, {0x00838D64, 0x00975C60},
-                                              {0x00838D4C, 0x00975C64}, {0x00838D3C, 0x00975C50},
-                                              {0x00838D30, 0x00975C54}};
-    for (const auto& m : models)
-        title_global<uint32_t>(m[1]) = CallReg(&X86Context::edx, m[0], 0x0023EC30, {});  // R_RegisterModel
-    Call(0x002F1E60, {});
-    for (uint32_t i = 0; i < 0x200; i++) title_global<uint32_t>(0x00949A98 + i * 4) = 0;
-    for (uint32_t i = 0; i < 0x119C; i++) title_global<uint32_t>(0x00975FA8 + i * 4) = 0;
-    CallRegs(0x002F1E60, {{&X86Context::eax, 0}, {&X86Context::ecx, 0}, {&X86Context::edi, 0x00975FA8 + 0x119C * 4}},
-             {});
-    Call(0x00286290, {});  // CG_RegisterItems
-    Call(0x002F1E60, {});
-    Call(0x002F1E60, {});
-    const uint32_t local = entry - 4;
-    for (uint32_t index = 0x21; index < 0xA0; index++) {
-        const uint32_t text = ConfigStringAt(kConfigStrings + index * 4);
-        if (at<uint8_t>(text, 0) == 0) break;
-        CallRegs(0x00241F40,
-                 {{&X86Context::eax, text}, {&X86Context::ecx, local},
-                  {&X86Context::edx, title_global<uint32_t>(0x0095F6AC)}, {&X86Context::esi, index},
-                  {&X86Context::edi, (index - 0x21) * 4}},
-                 {title_global<uint32_t>(0x0095F6AC), local, at<uint32_t>(title_global<uint32_t>(0x0095F638), 0x34)});
-        title_global<uint32_t>(0x00975948 + (index - 0x21) * 4) = title_global<uint32_t>(local);
-    }
-    Call(0x002F1E60, {});
-}
-
 // the client game's state cleared for a new level (flag in eax: a full restart, with 0x95f5a0's 2 cleared and
 // 0x2cdf00 run): cg (0x971a80, 0x2010 bytes) zeroed, the local entities and the config strings 0x10..0x1f set up,
 // config strings 9 and 11 parsed, a handle (0x9600f4) checked, the cvar 0x948388 set to "" and updated, and the
@@ -1845,68 +1745,6 @@ void CG_CopySaveState() {
     for (uint32_t i = 0; i < 0x90; i += 4) at<uint32_t>(q, i) = title_global<uint32_t>(0x0097300C + i);
 }
 
-// vmMain: the client game's entry from the engine, a command and up to six arguments
-int32_t CG_vmMain(const X86Context& caller) {
-    uint32_t args[7];
-    for (uint32_t n = 0; n < 7; n++) args[n] = Arg(caller, n);
-    const uint32_t cmd = args[0];
-    const auto arg = [&](uint32_t n) { return args[n]; };
-    StackDepth push_esi(4);
-    const auto call = [&](uint32_t fn, uint32_t eax) { CallRegs(fn, {{&X86Context::eax, eax}, {&X86Context::esi, 0}}, {}); };
-    switch (cmd) {
-    case 0: call(0x0028B7C0, cmd); return 0;  // CG_Init
-    case 1: call(0x0027CC30, cmd); return 0;  // CG_Shutdown
-    case 2: return int32_t(CallRegs(0x00279DD0, {{&X86Context::eax, cmd}, {&X86Context::esi, 0}}, {}));  // CG_ConsoleCommand
-    case 3:  // CG_DrawActiveFrame
-        CallRegs(0x0028B340, {{&X86Context::eax, arg(2)}, {&X86Context::ecx, arg(1)}, {&X86Context::edx, arg(4)},
-                              {&X86Context::esi, 0}},
-                 {arg(4), arg(5), arg(6)});
-        return 0;
-    case 8: return title_global<uint32_t>(0x00975944 + arg(1) * 4) != 0 ? 1 : 0;
-    case 9:
-        CallRegs(0x0027F8E0, {{&X86Context::eax, arg(2)}, {&X86Context::ecx, arg(1)}, {&X86Context::edx, arg(3)},
-                              {&X86Context::esi, 0}},
-                 {arg(1), arg(2), arg(3)});
-        return 0;
-    case 11: {
-        X86Context& ctx = *t_ctx;
-        const float scale = float(int32_t(arg(4)));
-        ctx.xmm[0].f[0] = at<float>(arg(1), 0);
-        ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
-        StackDepth slot(4);  // push ecx, then the scale stored over it
-        title_global<float>(ctx.esp) = scale;
-        CallRegs(0x0027FE10, {{&X86Context::eax, arg(3)}, {&X86Context::ecx, arg(1)}, {&X86Context::edx, arg(2)},
-                              {&X86Context::esi, 0}},
-                 {arg(2)});
-        return 0;
-    }
-    case 12: return 1;
-    case 13: call(0x00276B90, cmd); return 0;  // CG_SaveViewModelAnimTrees
-    case 14: call(0x00285DA0, cmd); return 0;
-    case 15: call(0x00278CB0, cmd); return 0;  // CG_CopySaveState
-    case 16: call(0x00276B10, cmd); return 0;  // CG_WriteSaveState
-    case 17:
-    case 18: return 0;
-    case 19:
-        at<float>(arg(1), 0) = g(0x00972BB0);
-        at<float>(arg(1), 4) = g(0x00972BB4);
-        at<float>(arg(1), 8) = g(0x00972BB8);
-        t_ctx->xmm[0] = X86Xmm{};
-        t_ctx->xmm[0].f[0] = g(0x00972BB8);
-        return 0;
-    case 20: call(0x0027CAD0, 1); return 0;          // CG_ClearState(1)
-    case 21: call(0x002867A0, arg(1)); return 0;     // CG_ConfigStringModified
-    case 22:
-        title_global<uint32_t>(kTime) = arg(1);
-        title_global<uint32_t>(0x00972540) = arg(1);
-        return 0;
-    case 4: case 5: case 7: case 23: case 24: return 0;
-    default:
-        Call(0x00277630, {0x00838DBC, cmd});  // CG_Error: "vmMain: unknown command %i"
-        return -1;
-    }
-}
-
 namespace {
 
 constexpr uint32_t kDrawStretchPic = 0x00928530;  // the renderer's DrawStretchPic (import slot)
@@ -1922,15 +1760,6 @@ void SetXmm(uint32_t reg, float lane0) {
     ctx.xmm[reg].u[3] = 0;
 }
 
-// the white fade colour (1, 1, 1, alpha 0x94b5d8 times `fraction`) into 0x98ad68
-void FillFadeColor(float one, float fraction) {
-    const float alpha = fraction * g(0x0094B5D8);
-    title_global<float>(kFadeColor + 8) = one;
-    title_global<float>(kFadeColor + 4) = one;
-    title_global<float>(kFadeColor) = one;
-    title_global<float>(kFadeColor + 0xC) = alpha;
-}
-
 // the fraction left of the last 100 ms (`left` ms of them): left / 100 (0x83eb94) under 100, else 1 (in `one`'s
 // register, as the game moves it)
 float LastTenthFraction(int32_t left, float one, uint32_t reg) {
@@ -1944,30 +1773,6 @@ float LastTenthFraction(int32_t left, float one, uint32_t reg) {
     return one;
 }
 }  // namespace
-
-// the fade (CG_SetFade; ecx start time, eax duration, the target alpha in 1/255 on the stack): times kept at
-// 0x9730c0/0x9730c4, the target alpha (x 0x83eb30) at 0x9730b8 and, when the fade is already over, at 0x9730bc too
-void CG_SetFade(uint32_t start, uint32_t duration, int32_t alpha) {
-    X86Context& ctx = *t_ctx;
-    const float a = float(alpha);
-    const float target = a * g(0x0083EB30);
-    ctx.xmm[0].u[0] = Bits(target);
-    title_global<uint32_t>(0x009730C0) = start;
-    title_global<uint32_t>(0x009730C4) = duration;
-    const uint32_t end = start + duration;
-    ctx.ecx = end;
-    title_global<float>(0x009730B8) = target;
-    if (!(Wrap(end) > Wrap(title_global<uint32_t>(kTime)))) title_global<float>(0x009730BC) = target;
-}
-
-// CG_R_DrawStretchPic (the material in eax, eight stack words): the renderer's stretch pic with the words, then the
-// material
-uint32_t CG_R_DrawStretchPic(uint32_t material, uint32_t args) {
-    return Call(title_global<uint32_t>(kDrawStretchPic),
-                {at<uint32_t>(args, 0), at<uint32_t>(args, 4), at<uint32_t>(args, 8), at<uint32_t>(args, 0xC),
-                 at<uint32_t>(args, 0x10), at<uint32_t>(args, 0x14), at<uint32_t>(args, 0x18), at<uint32_t>(args, 0x1C),
-                 material});
-}
 
 // CG_DrawPic (the material in eax; x, y, w, h): the rectangle scaled to the screen (0x9758b8 x, 0x9758bc y), texture
 // coordinates 0..1
@@ -1985,15 +1790,6 @@ uint32_t CG_DrawPic(uint32_t material, float x, float y, float w, float h) {
                 {Bits(x_x), Bits(y_y), Bits(x_w), Bits(y_h), 0, 0, 0x3F800000, 0x3F800000, material});
 }
 
-// CG_StretchPicRotate (the material in eax, nine stack words): the renderer's rotated pic with the words, then the
-// material
-uint32_t CG_StretchPicRotate(uint32_t material, uint32_t args) {
-    return Call(title_global<uint32_t>(kDrawRotatedPic_cg_main),
-                {at<uint32_t>(args, 0), at<uint32_t>(args, 4), at<uint32_t>(args, 8), at<uint32_t>(args, 0xC),
-                 at<uint32_t>(args, 0x10), at<uint32_t>(args, 0x14), at<uint32_t>(args, 0x18), at<uint32_t>(args, 0x1C),
-                 at<uint32_t>(args, 0x20), material});
-}
-
 // CG_FadeColor (edx start time, ecx total ms): 0 when not started or over; else the white fade colour 0x98ad68 with
 // the alpha falling over the last 100 ms
 uint32_t CG_FadeColor(uint32_t start, uint32_t total) {
@@ -2005,29 +1801,8 @@ uint32_t CG_FadeColor(uint32_t start, uint32_t total) {
     const uint32_t left = total - t;
     ctx.ecx = left;
     const float fraction = LastTenthFraction(Wrap(left), one, 1);
-    FillFadeColor(one, fraction);
     SetXmm(0, fraction * g(0x0094B5D8));
     return kFadeColor;
-}
-
-// CG_UpdateWhiteFlashColor (and its copy): while a flash (0x973a78 on, started at 0x973a7c) is in its first 100 ms,
-// the white fade colour 0x98ad68 with the alpha falling over them. eax as the game leaves it
-void CG_UpdateWhiteFlashColor() {
-    X86Context& ctx = *t_ctx;
-    ctx.eax = title_global<uint32_t>(0x00973A78);
-    if (ctx.eax == 0) return;
-    const uint32_t start = title_global<uint32_t>(0x00973A7C);
-    ctx.ecx = start;
-    if (start == 0) return;
-    ctx.eax = title_global<uint32_t>(kTime) - start;
-    if (!(Wrap(ctx.eax) < 100)) return;
-    const float one = g(0x0083EB20);
-    SetXmm(1, one);
-    ctx.ecx = 100 - ctx.eax;
-    const float fraction = LastTenthFraction(Wrap(ctx.ecx), one, 0);
-    const float alpha = fraction * g(0x0094B5D8);
-    ctx.xmm[0].u[0] = Bits(alpha);
-    FillFadeColor(one, fraction);
 }
 
 // CG_DrawShellShockBlur: while shell shock (0x973a4c start, 0x973a50 length) is on and the blur cvar (0x949354) set,
@@ -2415,11 +2190,6 @@ DECOMP_FUNC(0027B9F0) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(0028B6A0) {
-    decomp::CG_RegisterGraphics();
-    decomp::ReturnCdecl(ctx);
-}
-
 // the flag in eax
 DECOMP_FUNC(0027CAD0) {
     decomp::CG_ClearState(ctx.eax);
@@ -2431,24 +2201,6 @@ DECOMP_FUNC(00278CB0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the command and its arguments on the stack; the result in eax
-DECOMP_FUNC(0028B960) {
-    ctx.eax = uint32_t(decomp::CG_vmMain(ctx));
-    decomp::ReturnCdecl(ctx);
-}
-
-// ecx start, eax duration, the alpha on the stack; cdecl
-DECOMP_FUNC(002765B0) {
-    decomp::CG_SetFade(ctx.ecx, ctx.eax, int32_t(decomp::Arg(ctx, 0)));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the material in eax, eight stack words; cdecl
-DECOMP_FUNC(00234B50) {
-    ctx.eax = decomp::CG_R_DrawStretchPic(ctx.eax, ctx.esp + 4);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the material in eax; x, y, w, h; cdecl
 DECOMP_FUNC(002779E0) {
     ctx.eax = decomp::CG_DrawPic(ctx.eax, decomp::ArgF(ctx, 0), decomp::ArgF(ctx, 1), decomp::ArgF(ctx, 2),
@@ -2456,26 +2208,9 @@ DECOMP_FUNC(002779E0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the material in eax, nine stack words; cdecl
-DECOMP_FUNC(002757D0) {
-    ctx.eax = decomp::CG_StretchPicRotate(ctx.eax, ctx.esp + 4);
-    decomp::ReturnCdecl(ctx);
-}
-
 // edx start time, ecx total; the colour or 0 in eax
 DECOMP_FUNC(00275E50) {
     ctx.eax = decomp::CG_FadeColor(ctx.edx, ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(002764C0) {
-    decomp::CG_UpdateWhiteFlashColor();
-    decomp::ReturnCdecl(ctx);
-}
-
-// the same code again
-DECOMP_FUNC(00276530) {
-    decomp::CG_UpdateWhiteFlashColor();
     decomp::ReturnCdecl(ctx);
 }
 
@@ -2642,248 +2377,6 @@ void CG_AddViewOffset(X86Context& c) {
     LoadSS(c, 0, R32(c.eax + 0x8u));
     c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x972FD4u);
     W32(c.eax + 0x8u, c.xmm[0].u[0]);
-    return Ret(c);
-}
-
-// CG_ClearSceneCallback (002758A0): the scene callback 2 cleared and the two blend values (0x973A5C, 0x973A60)
-// zeroed
-void CG_ClearSceneCallback(X86Context& c) {
-    Push(c, 0x0u);
-    Push(c, 0x0u);
-    Push(c, 0x2u);
-    CallAt(c, 0x0005E5C0, 0x002758AB);
-    c.xmm[0] = X86Xmm{};
-    c.esp = c.esp + 0xCu;
-    W32(0x973A5Cu, c.xmm[0].u[0]);
-    W32(0x973A60u, c.xmm[0].u[0]);
-    return Ret(c);
-}
-
-// CubicInterpolate (002758D0): the cubic interpolation of xmm1..xmm4 by xmm5 (in: XMM1, XMM2, XMM3, XMM4, XMM5)
-void CubicInterpolate(X86Context& c) {
-    c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[2].f[0];
-    c.xmm[1].f[0] = c.xmm[1].f[0] + c.xmm[3].f[0];
-    c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[4].f[0];
-    c.xmm[0] = c.xmm[4];
-    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[3].f[0];
-    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[1].f[0];
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[5].f[0];
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[5].f[0];
-    c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[4].f[0];
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[2].f[0];
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[5].f[0];
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[3].f[0];
-    return Ret(c);
-}
-
-// CG_ResetHudIndexes (00275950): 0x972AF4 and 0x972AEC set to -1 and 0x972C40 to 1 (in: EAX)
-void CG_ResetHudIndexes(X86Context& c) {
-    c.eax = c.eax | 0xFFFFFFFFu;
-    W32(0x972AF4u, c.eax);
-    W32(0x972AECu, c.eax);
-    W32(0x972C40u, 0x1u);
-    return Ret(c);
-}
-
-// CG_SetTime (00275A00): the client time (0x97253C) and its copy (0x972540) set to eax (in: EAX)
-void CG_SetTime(X86Context& c) {
-    W32(0x97253Cu, c.eax);
-    W32(0x972540u, c.eax);
-    return Ret(c);
-}
-
-// CG_HudAlignX (00275B10): the x position of a HUD element by its alignment (+0x18): left, centre (half the width
-// less the argument) or right (in: EAX, ECX)
-void CG_HudAlignX(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    c.eax = R32(c.eax + 0x18u);
-    ua = c.eax; ub = 0x0u;
-    c.eax = c.eax - 0x0u;
-    if (ua != ub) {
-        c.eax = c.eax - 1u;
-        if (c.eax != 0) {
-            c.eax = c.eax - 1u;
-            if (c.eax != 0) {
-                c.xmm[0] = X86Xmm{};
-                return Ret(c);
-            }
-            LoadSS(c, 0, R32(c.ecx + 0xCu));
-            c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.ecx + 0x4u);
-            c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esp + 0x4u);
-            return Ret(c);
-        }
-        LoadSS(c, 0, R32(c.ecx + 0xCu));
-        c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esp + 0x4u);
-        c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB24u);
-        c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.ecx + 0x4u);
-        return Ret(c);
-    }
-    LoadSS(c, 0, R32(c.ecx + 0x4u));
-    return Ret(c);
-}
-
-// CG_HudLerpY (00275C00): the element's y lerped over its move time (+0x54, +0x58) from +0x50 to +8, then aligned by
-// +0x18 against the height (edi+0xC) (in: EAX, EDI)
-void CG_HudLerpY(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    c.edx = R32(c.eax + 0x58u);
-    ua = c.edx;
-    Push(c, c.ebx);
-    if (int32_t(ua) <= 0) goto loc_00275C44;
-    c.ecx = R32(0x97253Cu);
-    c.ecx = c.ecx - R32(c.eax + 0x54u);
-    if (int32_t(c.ecx) >= int32_t(c.edx)) goto loc_00275C44;
-    c.ebx = R32(c.eax + 0x8u);
-    LoadSS(c, 2, R32(0x83EB20u));
-    Push(c, c.esi);
-    c.esi = R32(c.eax + 0x50u);
-    c.ebx = c.ebx - c.esi;
-    c.ebx = uint32_t(uint32_t(c.ebx) * uint32_t(c.ecx));
-    c.xmm[1].f[0] = float(int32_t(c.edx));
-    c.xmm[2].f[0] = c.xmm[2].f[0] / c.xmm[1].f[0];
-    c.xmm[0].f[0] = float(int32_t(c.ebx));
-    c.xmm[1].f[0] = float(int32_t(c.esi));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[2].f[0];
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    c.esi = Pop(c);
-    goto loc_00275C49;
-loc_00275C44:
-    c.xmm[0].f[0] = float(int32_t(R32(c.eax + 0x8u)));
-loc_00275C49:
-    c.eax = R32(c.eax + 0x18u);
-    ua = c.eax; ub = 0x0u;
-    c.eax = c.eax - 0x0u;
-    c.ebx = Pop(c);
-    if (ua == ub) goto loc_00275C6F;
-    c.eax = c.eax - 1u;
-    if (c.eax != 0) {
-        c.eax = c.eax - 1u;
-        if (c.eax != 0) goto loc_00275C6F;
-        c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.edi + 0xCu);
-        return Ret(c);
-    }
-    LoadSS(c, 1, R32(c.edi + 0xCu));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(0x83EB24u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[1].f[0];
-loc_00275C6F:
-    return Ret(c);
-}
-
-// CG_HudLerpX (00275C70): the element's x lerped over its move time from +0x4C to +4, then aligned by +0x14 against
-// the width (edi+8) (in: EAX, EDI)
-void CG_HudLerpX(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    c.edx = R32(c.eax + 0x58u);
-    ua = c.edx;
-    Push(c, c.ebx);
-    if (int32_t(ua) <= 0) goto loc_00275CB4;
-    c.ecx = R32(0x97253Cu);
-    c.ecx = c.ecx - R32(c.eax + 0x54u);
-    if (int32_t(c.ecx) >= int32_t(c.edx)) goto loc_00275CB4;
-    c.ebx = R32(c.eax + 0x4u);
-    LoadSS(c, 2, R32(0x83EB20u));
-    Push(c, c.esi);
-    c.esi = R32(c.eax + 0x4Cu);
-    c.ebx = c.ebx - c.esi;
-    c.ebx = uint32_t(uint32_t(c.ebx) * uint32_t(c.ecx));
-    c.xmm[1].f[0] = float(int32_t(c.edx));
-    c.xmm[2].f[0] = c.xmm[2].f[0] / c.xmm[1].f[0];
-    c.xmm[0].f[0] = float(int32_t(c.ebx));
-    c.xmm[1].f[0] = float(int32_t(c.esi));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[2].f[0];
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    c.esi = Pop(c);
-    goto loc_00275CB9;
-loc_00275CB4:
-    c.xmm[0].f[0] = float(int32_t(R32(c.eax + 0x4u)));
-loc_00275CB9:
-    c.eax = R32(c.eax + 0x14u);
-    ua = c.eax; ub = 0x0u;
-    c.eax = c.eax - 0x0u;
-    c.ebx = Pop(c);
-    if (ua == ub) goto loc_00275CDF;
-    c.eax = c.eax - 1u;
-    if (c.eax != 0) {
-        c.eax = c.eax - 1u;
-        if (c.eax != 0) goto loc_00275CDF;
-        c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.edi + 0x8u);
-        return Ret(c);
-    }
-    LoadSS(c, 1, R32(c.edi + 0x8u));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(0x83EB24u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[1].f[0];
-loc_00275CDF:
-    return Ret(c);
-}
-
-// CG_HudWidthOrDefault (00275CE0): eax as a float, or the argument's +0x28 when 0 (in: EAX)
-void CG_HudWidthOrDefault(X86Context& c) {
-    if (c.eax != 0) {
-        c.xmm[0].f[0] = float(int32_t(c.eax));
-        return Ret(c);
-    }
-    c.eax = R32(c.esp + 0x4u);
-    LoadSS(c, 0, R32(c.eax + 0x28u));
-    return Ret(c);
-}
-
-// CG_UpdateFrameInterpolation (00275DB0): the interpolation fraction (0x972530) of the time between the two
-// snapshots, 0 when they match, never below 0
-void CG_UpdateFrameInterpolation(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    float fa = 0, fb = 0;
-    c.eax = R32(0x971AA8u);
-    c.ecx = R32(c.eax + 0x4u);
-    c.edx = R32(0x971AACu);
-    c.eax = R32(c.edx + 0x4u);
-    ua = c.eax; ub = c.ecx;
-    c.eax = c.eax - c.ecx;
-    if (ua == ub) {
-        c.xmm[0] = X86Xmm{};
-        W32(0x972530u, c.xmm[0].u[0]);
-        return Ret(c);
-    }
-    c.edx = R32(0x97253Cu);
-    c.edx = c.edx - c.ecx;
-    c.xmm[1].f[0] = float(int32_t(c.eax));
-    c.xmm[0].f[0] = float(int32_t(c.edx));
-    c.xmm[0].f[0] = c.xmm[0].f[0] / c.xmm[1].f[0];
-    c.xmm[1] = X86Xmm{};
-    fa = c.xmm[1].f[0]; fb = c.xmm[0].f[0];
-    W32(0x972530u, c.xmm[0].u[0]);
-    if (fa > fb) {
-        W32(0x972530u, c.xmm[1].u[0]);
-    }
-    return Ret(c);
-}
-
-// CG_ScaleXY (00276130): the x (ecx) and y (eax) scaled by the screen scales 0x9758B8 and 0x9758BC (in: ECX, EAX)
-void CG_ScaleXY(X86Context& c) {
-    LoadSS(c, 0, R32(c.ecx));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x9758B8u);
-    W32(c.ecx, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.eax));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x9758BCu);
-    W32(c.eax, c.xmm[0].u[0]);
-    return Ret(c);
-}
-
-// CG_ScaleRect (00276160): x, y, width and height (esi, edx, ecx, eax) scaled by the screen scales (in: ESI, EDX,
-// ECX, EAX)
-void CG_ScaleRect(X86Context& c) {
-    LoadSS(c, 0, R32(c.esi));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x9758B8u);
-    W32(c.esi, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.edx));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x9758BCu);
-    W32(c.edx, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.ecx));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x9758B8u);
-    W32(c.ecx, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.eax));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x9758BCu);
-    W32(c.eax, c.xmm[0].u[0]);
     return Ret(c);
 }
 
@@ -3186,17 +2679,6 @@ void MemContext_Register(X86Context& c) {
 }  // namespace
 DECOMP_FUNC(00275030) { decomp::CG_IsFlag14Set(ctx); }
 DECOMP_FUNC(00275740) { decomp::CG_AddViewOffset(ctx); }
-DECOMP_FUNC(002758A0) { decomp::CG_ClearSceneCallback(ctx); }
-DECOMP_FUNC(002758D0) { decomp::CubicInterpolate(ctx); }
-DECOMP_FUNC(00275950) { decomp::CG_ResetHudIndexes(ctx); }
-DECOMP_FUNC(00275A00) { decomp::CG_SetTime(ctx); }
-DECOMP_FUNC(00275B10) { decomp::CG_HudAlignX(ctx); }
-DECOMP_FUNC(00275C00) { decomp::CG_HudLerpY(ctx); }
-DECOMP_FUNC(00275C70) { decomp::CG_HudLerpX(ctx); }
-DECOMP_FUNC(00275CE0) { decomp::CG_HudWidthOrDefault(ctx); }
-DECOMP_FUNC(00275DB0) { decomp::CG_UpdateFrameInterpolation(ctx); }
-DECOMP_FUNC(00276130) { decomp::CG_ScaleXY(ctx); }
-DECOMP_FUNC(00276160) { decomp::CG_ScaleRect(ctx); }
 DECOMP_FUNC(00276F40) { decomp::CG_GetViewOrigin(ctx); }
 DECOMP_FUNC(002770C0) { decomp::CG_ResetBlur(ctx); }
 DECOMP_FUNC(00277690) { decomp::CG_FreeLocalEntity_cg_small5(ctx); }
@@ -3298,7 +2780,6 @@ float Atan2Crt(float y, float x) {
     return angle;
 }
 }  // namespace
-void CG_OffsetThirdPersonView();;
 
 // the bob's size: the stance's bob scale (stand, crouch or prone cvar) times the speed, at most cap
 float BobAmplitude(float speed, float cap) {
@@ -3451,7 +2932,6 @@ void CG_UpdateShellShockSound(uint32_t params, int32_t elapsed, int32_t duration
     const uint32_t sound = SoundObject(after);
     if (sound && at<uint32_t>(sound, 0) != 0xFFFFFFFFu) Call(0x000C3FF0, {at<uint32_t>(sound, 0)});
 }
-void CG_OffsetThirdPersonView();
 }  // namespace
 
 DECOMP_FUNC(00278E50) {
@@ -3461,11 +2941,6 @@ DECOMP_FUNC(00278E50) {
 
 DECOMP_FUNC(0027C5C0) {
     decomp::CG_UpdateShellShockSound(ctx.ebx, int32_t(decomp::Arg(ctx, 0)), int32_t(decomp::Arg(ctx, 1)));
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(002873E0) {
-    decomp::CG_OffsetThirdPersonView();
     decomp::ReturnCdecl(ctx);
 }
 
@@ -4138,78 +3613,11 @@ uint32_t CG_GetGrenadeAmmoCount() {
     return total;
 }
 
-// whether the view weapon's anims 4..22 (the tree's anim indices, esi +0x18) are all done and the ADS fraction
-// (0x009725d8) is not between 0.01 and 0.99: an anim (0x00965d00 + index * 0x30) still runs when its time +0 has not
-// passed +4, is not 1 and its frame +8 is not past +0xa. Not done: the weapon's +0x80 (edi) set to -1. eax: the
-// last anim index read with the answer in its low byte (as the game's code leaves it); ecx and edx as well
-uint32_t CG_ViewWeaponAnimsFinished(uint32_t tree, uint32_t weapon, uint32_t& ecx, uint32_t& edx) {
-    const float one = g(0x0083EB20);
-    uint32_t eax = 0;
-    for (edx = 4; edx < 0x17; edx++) {
-        eax = at<uint16_t>(tree, 0x18 + edx * 2);
-        if (eax == 0) continue;
-        ecx = 0x00965D00 + eax * 0x30;
-        const float now = at<float>(ecx, 0);
-        if (at<float>(ecx, 4) > now) continue;
-        if (now == one) {
-            eax = (eax & 0xFFFF00FFu) | 0x4200;  // lahf after ucomiss: equal
-            continue;
-        }
-        eax = at<uint16_t>(ecx, 8);
-        if (at<int16_t>(ecx, 8) <= at<int16_t>(ecx, 0xA)) {
-            at<int32_t>(weapon, 0x80) = -1;
-            return eax & ~0xFFu;
-        }
-    }
-    const float ads = g(0x009725D8);
-    if (ads > g(0x0083EB94) && g(0x0083ED08) > ads) {
-        at<int32_t>(weapon, 0x80) = -1;
-        return eax & ~0xFFu;
-    }
-    return (eax & ~0xFFu) | 1;
-}
-
-// how far the ADS overlay shows (into *out): the ADS fraction (0x009725d8) past the weapon's (0x00972acc) overlay
-// start, over its length (+0x62c zoomed in 0x00972a74, else +0x630); 1 when that is over 0.01. Only for a weapon
-// with an overlay (+0x634 text or +0x638 material) and while aiming
-uint32_t CG_GetAdsOverlayFraction(uint32_t out) {
-    float f = g(0x009725D8);
-    at<float>(out, 0) = 0.0f;
-    const uint32_t weapon = title_global<uint32_t>(0x00972ACC);
-    if (at<uint8_t>(at<uint32_t>(weapon, 0x634), 0) == 0 && at<uint32_t>(weapon, 0x638) == 0) return 0;
-    if (f == 0.0f) return 0;
-    const uint32_t field = title_global<uint32_t>(0x00972A74) != 0 ? 0x62C : 0x630;
-    float start = g(0x0083EB20);
-    start = start - at<float>(weapon, field);
-    f = f - start;
-    at<float>(out, 0) = f;
-    if (f > 0.0f) {
-        f = f / at<float>(title_global<uint32_t>(0x00972ACC), field);
-        at<float>(out, 0) = f;
-    }
-    return !(g(0x0083EB94) >= at<float>(out, 0)) ? 1 : 0;
-}
-
-// a HUD element's defaults: in use, colour white (+0xc 1.0), font -1 (+0x1c), everything else that is drawn cleared
-void HudElem_SetDefaults(uint32_t elem) {
-    at<uint32_t>(elem, 0x0C) = title_global<uint32_t>(0x0083EB20);
-    at<uint32_t>(elem, 0x00) = 1;
-    for (uint32_t off : {0x04u, 0x08u, 0x10u, 0x14u, 0x18u}) at<uint32_t>(elem, off) = 0;
-    at<int32_t>(elem, 0x1C) = -1;
-    for (uint32_t off = 0x20; off <= 0x48; off += 4) at<uint32_t>(elem, off) = 0;
-    at<float>(elem, 0x6C) = 0.0f;
-    at<uint32_t>(elem, 0x5C) = 0;
-    at<uint32_t>(elem, 0x60) = 0;
-    at<float>(elem, 0x64) = 0.0f;
-    at<uint32_t>(elem, 0x68) = 0;
-}
-
 // the first free client HUD element set to its defaults: its index, -1 when all 16 are in use
 int32_t HudElem_Alloc() {
     for (int32_t i = 0; i < 16; i++) {
         const uint32_t elem = kHudElems + uint32_t(i) * 0x7C;
         if (at<uint32_t>(elem, 0) == 0) {
-            HudElem_SetDefaults(elem);
             return i;
         }
     }
@@ -4260,30 +3668,6 @@ uint32_t CG_SelectWeapon(uint32_t weapon) {
     set_vm_cvar(0x00947F98, Call(kVa, {0x0082DED4, weapon}));
     if (!alternate) set_vm_cvar(0x0094A3B8, 0x0082E058);  // "0"
     return 1;
-}
-
-// whether none of the view weapon's four blend anims (the tree's indices +0x2a, +0x2c, +0x30, +0x2e) has weight
-// (anim +0x14, 0x00965d00 + index * 0x30). eax: as the game's code leaves it, the answer in its low byte (the high word
-// from the eax it was given until an index is read, lahf's flags in its second byte); xmm1 the last weight read
-uint32_t CG_ViewWeaponAnimsInactive(uint32_t tree, uint32_t eax, uint32_t& ecx, uint32_t& edx, X86Xmm& xmm1) {
-    static constexpr uint32_t kSlots[4] = {0x2A, 0x2C, 0x30, 0x2E};
-    for (int i = 0; i < 4; i++) {
-        const uint32_t index = at<uint16_t>(tree, kSlots[i]);
-        eax = (eax & 0xFFFF0000u) | index;
-        if (index == 0) continue;
-        const uint32_t anim = index * 0x30;
-        if (i == 0 || i == 2) eax = anim;
-        else eax = index;
-        if (i == 1) edx = anim;
-        if (i == 3) ecx = anim;
-        const float weight = title_global<float>(0x00965D14 + anim);
-        xmm1 = X86Xmm{};
-        xmm1.f[0] = weight;
-        const uint32_t ah = std::isnan(weight) ? 0x47 : weight < 0.0f ? 0x03 : weight > 0.0f ? 0x02 : 0x42;
-        eax = (eax & 0xFFFF00FFu) | (ah << 8);
-        if (ah != 0x42) return eax & ~0xFFu;
-    }
-    return (eax & ~0xFFu) | 1;
 }
 
 // "weaponslot <name or 1..6>": the weapon in that inventory slot (0x00972948), if the player has it
@@ -4642,26 +4026,6 @@ DECOMP_FUNC(0027A240) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the anim tree in esi, the weapon in edi; the answer in al
-DECOMP_FUNC(00276C70) {
-    ctx.eax = decomp::CG_ViewWeaponAnimsFinished(ctx.esi, ctx.edi, ctx.ecx, ctx.edx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the fraction's float in ecx; the answer in eax
-DECOMP_FUNC(002765F0) {
-    ctx.eax = decomp::CG_GetAdsOverlayFraction(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the element in eax (ecx 0 and xmm0 cleared after, as the game's code leaves them)
-DECOMP_FUNC(002F6080) {
-    decomp::HudElem_SetDefaults(ctx.eax);
-    ctx.ecx = 0;
-    ctx.xmm[0] = X86Xmm{};
-    decomp::ReturnCdecl(ctx);
-}
-
 // the index in eax (ecx the element or past the last, edx 0, xmm0 cleared when one was found)
 DECOMP_FUNC(002F6160) {
     const int32_t index = decomp::HudElem_Alloc();
@@ -4685,13 +4049,6 @@ DECOMP_FUNC(0024AD30) {
 DECOMP_FUNC(00298C50) {
     ctx.eax = decomp::Rumble_IsActive(ctx.edx, decomp::Arg(ctx, 0), ctx.ecx, ctx.edx);
     ctx.esp += 4 + 4;
-}
-
-// the anim tree in ecx; the answer in al
-DECOMP_FUNC(00276BD0) {
-    ctx.eax = decomp::CG_ViewWeaponAnimsInactive(ctx.ecx, ctx.eax, ctx.ecx, ctx.edx, ctx.xmm[1]);
-    ctx.xmm[0] = X86Xmm{};
-    decomp::ReturnCdecl(ctx);
 }
 
 DECOMP_FUNC(0027C170) {
@@ -4774,13 +4131,6 @@ namespace {
 
 using namespace decomp::regs;
 
-// CG_TimeSeconds (002A7D80): the client time (0x97253C) in seconds, in xmm0
-void CG_TimeSeconds(X86Context& c) {
-    c.xmm[0].f[0] = float(int32_t(R32(0x97253Cu)));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB4Cu);
-    return Ret(c);
-}
-
 // Table_GetWord4D8 (002ACC00): entry ecx of the table at 0x95F4D8 (in: ECX)
 void Table_GetWord4D8(X86Context& c) {
     c.eax = R32(0x95F4D8u);
@@ -4789,7 +4139,6 @@ void Table_GetWord4D8(X86Context& c) {
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002A7D80) { decomp::CG_TimeSeconds(ctx); }
 DECOMP_FUNC(002ACC00) { decomp::Table_GetWord4D8(ctx); }
 
 // ---- from loc_text.cpp ----
@@ -4879,141 +4228,6 @@ namespace {
 
 using namespace decomp::regs;
 
-// CG_EmptyUnused_275780 (00275780)
-void CG_EmptyUnused_275780(X86Context& c) {
-    return Ret(c);
-}
-
-// CG_EmptyUnused_275880 (00275880)
-void CG_EmptyUnused_275880(X86Context& c) {
-    return Ret(c);
-}
-
-// CG_EmptyUnused_275890 (00275890)
-void CG_EmptyUnused_275890(X86Context& c) {
-    return Ret(c);
-}
-
-// CG_EmptyUnused_275910 (00275910)
-void CG_EmptyUnused_275910(X86Context& c) {
-    return Ret(c);
-}
-
-// CG_EmptyUnused_275920 (00275920)
-void CG_EmptyUnused_275920(X86Context& c) {
-    return Ret(c);
-}
-
-// CG_EmptyUnused_275930 (00275930)
-void CG_EmptyUnused_275930(X86Context& c) {
-    return Ret(c);
-}
-
-// CG_EmptyUnused_275940 (00275940)
-void CG_EmptyUnused_275940(X86Context& c) {
-    return Ret(c);
-}
-
-// CG_EmptyUnused_275980 (00275980)
-void CG_EmptyUnused_275980(X86Context& c) {
-    return Ret(c);
-}
-
-// CG_EmptyUnused_275990 (00275990)
-void CG_EmptyUnused_275990(X86Context& c) {
-    return Ret(c);
-}
-
-// CG_EmptyUnused_2759B0 (002759B0)
-void CG_EmptyUnused_2759B0(X86Context& c) {
-    return Ret(c);
-}
-
-// CG_EmptyUnused_2759E0 (002759E0)
-void CG_EmptyUnused_2759E0(X86Context& c) {
-    return Ret(c);
-}
-
-// CG_EmptyUnused_2759F0 (002759F0)
-void CG_EmptyUnused_2759F0(X86Context& c) {
-    return Ret(c);
-}
-
-// CG_EmptyUnused_275D70 (00275D70)
-void CG_EmptyUnused_275D70(X86Context& c) {
-    return Ret(c);
-}
-
-// CG_EmptyUnused_275D80 (00275D80)
-void CG_EmptyUnused_275D80(X86Context& c) {
-    return Ret(c);
-}
-
-// CG_EmptyUnused_275D90 (00275D90)
-void CG_EmptyUnused_275D90(X86Context& c) {
-    return Ret(c);
-}
-
-// CG_EmptyUnused_275DA0 (00275DA0)
-void CG_EmptyUnused_275DA0(X86Context& c) {
-    return Ret(c);
-}
-
-// CG_EmptyUnused_275E00 (00275E00)
-void CG_EmptyUnused_275E00(X86Context& c) {
-    return Ret(c);
-}
-
-// CG_EmptyUnused_275E10 (00275E10)
-void CG_EmptyUnused_275E10(X86Context& c) {
-    return Ret(c);
-}
-
-// CG_EmptyUnused_275E20 (00275E20)
-void CG_EmptyUnused_275E20(X86Context& c) {
-    return Ret(c);
-}
-
-// CG_EmptyUnused_275E30 (00275E30)
-void CG_EmptyUnused_275E30(X86Context& c) {
-    return Ret(c);
-}
-
-// CG_EmptyUnused_275E40 (00275E40)
-void CG_EmptyUnused_275E40(X86Context& c) {
-    return Ret(c);
-}
-
-// CG_EmptyUnused_275EC0 (00275EC0)
-void CG_EmptyUnused_275EC0(X86Context& c) {
-    return Ret(c);
-}
-
-// CG_EmptyUnused_276490 (00276490)
-void CG_EmptyUnused_276490(X86Context& c) {
-    return Ret(c);
-}
-
-// CG_EmptyUnused_2764A0 (002764A0)
-void CG_EmptyUnused_2764A0(X86Context& c) {
-    return Ret(c);
-}
-
-// CG_EmptyUnused_2764B0 (002764B0)
-void CG_EmptyUnused_2764B0(X86Context& c) {
-    return Ret(c);
-}
-
-// CG_EmptyUnused_2765A0 (002765A0)
-void CG_EmptyUnused_2765A0(X86Context& c) {
-    return Ret(c);
-}
-
-// CG_EmptyUnused_2766C0 (002766C0)
-void CG_EmptyUnused_2766C0(X86Context& c) {
-    return Ret(c);
-}
-
 // CG_EmptyUnused_277960 (00277960)
 void CG_EmptyUnused_277960(X86Context& c) {
     return Ret(c);
@@ -5055,33 +4269,6 @@ void CG_EmptyUnused_2AD890(X86Context& c) {
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(00275780) { decomp::CG_EmptyUnused_275780(ctx); }
-DECOMP_FUNC(00275880) { decomp::CG_EmptyUnused_275880(ctx); }
-DECOMP_FUNC(00275890) { decomp::CG_EmptyUnused_275890(ctx); }
-DECOMP_FUNC(00275910) { decomp::CG_EmptyUnused_275910(ctx); }
-DECOMP_FUNC(00275920) { decomp::CG_EmptyUnused_275920(ctx); }
-DECOMP_FUNC(00275930) { decomp::CG_EmptyUnused_275930(ctx); }
-DECOMP_FUNC(00275940) { decomp::CG_EmptyUnused_275940(ctx); }
-DECOMP_FUNC(00275980) { decomp::CG_EmptyUnused_275980(ctx); }
-DECOMP_FUNC(00275990) { decomp::CG_EmptyUnused_275990(ctx); }
-DECOMP_FUNC(002759B0) { decomp::CG_EmptyUnused_2759B0(ctx); }
-DECOMP_FUNC(002759E0) { decomp::CG_EmptyUnused_2759E0(ctx); }
-DECOMP_FUNC(002759F0) { decomp::CG_EmptyUnused_2759F0(ctx); }
-DECOMP_FUNC(00275D70) { decomp::CG_EmptyUnused_275D70(ctx); }
-DECOMP_FUNC(00275D80) { decomp::CG_EmptyUnused_275D80(ctx); }
-DECOMP_FUNC(00275D90) { decomp::CG_EmptyUnused_275D90(ctx); }
-DECOMP_FUNC(00275DA0) { decomp::CG_EmptyUnused_275DA0(ctx); }
-DECOMP_FUNC(00275E00) { decomp::CG_EmptyUnused_275E00(ctx); }
-DECOMP_FUNC(00275E10) { decomp::CG_EmptyUnused_275E10(ctx); }
-DECOMP_FUNC(00275E20) { decomp::CG_EmptyUnused_275E20(ctx); }
-DECOMP_FUNC(00275E30) { decomp::CG_EmptyUnused_275E30(ctx); }
-DECOMP_FUNC(00275E40) { decomp::CG_EmptyUnused_275E40(ctx); }
-DECOMP_FUNC(00275EC0) { decomp::CG_EmptyUnused_275EC0(ctx); }
-DECOMP_FUNC(00276490) { decomp::CG_EmptyUnused_276490(ctx); }
-DECOMP_FUNC(002764A0) { decomp::CG_EmptyUnused_2764A0(ctx); }
-DECOMP_FUNC(002764B0) { decomp::CG_EmptyUnused_2764B0(ctx); }
-DECOMP_FUNC(002765A0) { decomp::CG_EmptyUnused_2765A0(ctx); }
-DECOMP_FUNC(002766C0) { decomp::CG_EmptyUnused_2766C0(ctx); }
 DECOMP_FUNC(00277960) { decomp::CG_EmptyUnused_277960(ctx); }
 DECOMP_FUNC(00279FF0) { decomp::CG_EmptyUnused_279FF0(ctx); }
 DECOMP_FUNC(0028BB20) { decomp::CG_EmptyUnused_28BB20(ctx); }
@@ -5109,18 +4296,6 @@ using namespace decomp::regs;
 
 // st(i) of the x87 stack
 inline double& ST(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
-
-// CG_CallRendererExport1A (00275850): a jump through renderer export slot 0x1A (0x928550; an empty function in this
-// game)
-void CG_CallRendererExport1A(X86Context& c) {
-    return Jump(c, R32(0x928550u));
-}
-
-// CG_CallSetFarCullDist (00275860): a jump to the renderer's SetFarCullDist through its export table (0x928520, slot
-// 0xE)
-void CG_CallSetFarCullDist(X86Context& c) {
-    return Jump(c, R32(0x928520u));
-}
 
 // CG_DrawFrontBufferBlend (00277CA0): the front-buffer blend: the last frame drawn as a full-screen quad (offsets
 // 0x8FEFCC/0x8FEFC8, blend mode 0x8FEFC4) in the colour 0x8FEFD0, its alpha (0x95F648, at most 0x8FEFE0) falling by
@@ -5354,8 +4529,6 @@ void CG_EntityPreEvent_BulletImpact(X86Context& c) {
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(00275850) { decomp::CG_CallRendererExport1A(ctx); }
-DECOMP_FUNC(00275860) { decomp::CG_CallSetFarCullDist(ctx); }
 DECOMP_FUNC(00277CA0) { decomp::CG_DrawFrontBufferBlend(ctx); }
 DECOMP_FUNC(0028A626) { decomp::CG_EntityPreEvent_FireWeaponTags01(ctx); }
 DECOMP_FUNC(0028A647) { decomp::CG_EntityPreEvent_FireWeaponTags23(ctx); }
@@ -5713,8 +4886,6 @@ namespace {
 
 using namespace decomp::regs;
 
-// st(i) of the x87 stack
-inline double& ST_cg_small6(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
 // lahf after ucomiss a, b (or fucomip with st0 a, st(i) b): ah from the compare's flags (zf 0x40, pf 4, cf 1;
 // bit 1 is always set, sf and af clear)
 inline uint32_t LahfOf(double a, double b) {
@@ -5779,122 +4950,6 @@ loc_002726DA:
     c.edx = c.ebx;
     c.ebx = Pop(c);
     return Jump(c, 0x0024D320);
-}
-
-// CG_ReturnOne_275790 (00275790): returns 1
-void CG_ReturnOne_275790(X86Context& c) {
-    c.eax = 0x1u;
-    return Ret(c);
-}
-
-// CG_SetGlobal8DA6D0 (00275870): eax stored at 0x8DA6D0 (in: EAX)
-void CG_SetGlobal8DA6D0(X86Context& c) {
-    W32(0x8DA6D0u, c.eax);
-    return Ret(c);
-}
-
-// CG_ReturnOne_275970 (00275970): returns 1
-void CG_ReturnOne_275970(X86Context& c) {
-    c.eax = 0x1u;
-    return Ret(c);
-}
-
-// CG_ReturnZero_2759A0 (002759A0): returns 0
-void CG_ReturnZero_2759A0(X86Context& c) {
-    c.eax = 0u;
-    return Ret(c);
-}
-
-// CG_ReturnZero_2759C0 (002759C0): returns 0
-void CG_ReturnZero_2759C0(X86Context& c) {
-    c.eax = 0u;
-    return Ret(c);
-}
-
-// CG_ReturnZero_2759D0 (002759D0): returns 0
-void CG_ReturnZero_2759D0(X86Context& c) {
-    c.eax = 0u;
-    return Ret(c);
-}
-
-// CG_ReturnZero_275A10 (00275A10): returns 0
-void CG_ReturnZero_275A10(X86Context& c) {
-    c.eax = 0u;
-    return Ret(c);
-}
-
-// CG_ReturnZero_275A20 (00275A20): returns 0
-void CG_ReturnZero_275A20(X86Context& c) {
-    c.eax = 0u;
-    return Ret(c);
-}
-
-// CG_CompareByDistance (00275AB0): a sort compare of two entries by their float +0x6C (0x83EBB4 read as 0): -1, 1 or
-// 0
-void CG_CompareByDistance(X86Context& c) {
-    c.eax = R32(c.esp + 0x4u);
-    c.ecx = R32(c.eax);
-    c.edx = R32(c.esp + 0x8u);
-    c.eax = R32(c.edx);
-    LoadSS(c, 0, R32(c.ecx + 0x6Cu));
-    LoadSS(c, 3, R32(0x83EBB4u));
-    LoadSS(c, 1, R32(c.eax + 0x6Cu));
-    c.xmm[2] = X86Xmm{};
-    SetHigh8(c.eax, LahfOf(c.xmm[0].f[0], c.xmm[3].f[0]));
-    if (!EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) {
-        c.xmm[0] = c.xmm[2];
-    }
-    SetHigh8(c.eax, LahfOf(c.xmm[1].f[0], c.xmm[3].f[0]));
-    if (!EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) {
-        c.xmm[1] = c.xmm[2];
-    }
-    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[1].f[0];
-    if (c.xmm[2].f[0] > c.xmm[0].f[0]) {
-        c.eax = 0xFFFFFFFFu;
-        return Ret(c);
-    }
-    if (c.xmm[0].f[0] > c.xmm[2].f[0]) {
-        c.eax = 0x1u;
-        return Ret(c);
-    }
-    c.eax = 0u;
-    return Ret(c);
-}
-
-// CG_ScaleTowards (00276AB0): a value moved from xmm3 towards xmm0 by the frame time (0x972534 times 0x83EB4C) and
-// the argument, kept when the step overshoots the gap (x87 compare against 0x83EB88) (in: XMM0, XMM3)
-void CG_ScaleTowards(X86Context& c) {
-    double da = 0, db = 0;
-    Push(c, c.ecx);
-    c.xmm[1].f[0] = float(int32_t(R32(0x972534u)));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(0x83EB4Cu);
-    c.xmm[2] = c.xmm[0];
-    c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[3].f[0];
-    W32(c.esp, c.xmm[2].u[0]);
-    x87_push(c, double(F(c.esp)));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[2].f[0];
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.esp + 0x8u);
-    { ST_cg_small6(c, 0) = std::fabs(ST_cg_small6(c, 0)); }
-    x87_push(c, double(F(0x83EB88u)));
-    W32(c.esp + 0x8u, c.xmm[1].u[0]);
-    { double v = ST_cg_small6(c, 1); x87_push(c, v); }
-    da = ST_cg_small6(c, 0); db = ST_cg_small6(c, 1); x87_pop(c);
-    { ST_cg_small6(c, 0) = ST_cg_small6(c, 0); x87_pop(c); }
-    if (da > db) {
-        x87_push(c, double(F(c.esp + 0x8u)));
-        { ST_cg_small6(c, 0) = std::fabs(ST_cg_small6(c, 0)); }
-        da = ST_cg_small6(c, 0); db = ST_cg_small6(c, 1); x87_pop(c);
-        { ST_cg_small6(c, 0) = ST_cg_small6(c, 0); x87_pop(c); }
-        if (da > db) goto loc_00276B07;
-        c.xmm[0] = c.xmm[1];
-        c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[3].f[0];
-        c.ecx = Pop(c);
-        return Ret(c);
-    }
-    { ST_cg_small6(c, 0) = ST_cg_small6(c, 0); x87_pop(c); }
-loc_00276B07:
-    c.ecx = Pop(c);
-    return Ret(c);
 }
 
 // CG_ClearFirstWord_2794F0 (002794F0): the word at eax cleared (in: EAX)
@@ -6011,16 +5066,6 @@ void CG_PredictPlayerStateThunk(X86Context& c) {
 }  // namespace
 
 DECOMP_FUNC(002726B0) { decomp::CG_PlayerRespawned(ctx); }
-DECOMP_FUNC(00275790) { decomp::CG_ReturnOne_275790(ctx); }
-DECOMP_FUNC(00275870) { decomp::CG_SetGlobal8DA6D0(ctx); }
-DECOMP_FUNC(00275970) { decomp::CG_ReturnOne_275970(ctx); }
-DECOMP_FUNC(002759A0) { decomp::CG_ReturnZero_2759A0(ctx); }
-DECOMP_FUNC(002759C0) { decomp::CG_ReturnZero_2759C0(ctx); }
-DECOMP_FUNC(002759D0) { decomp::CG_ReturnZero_2759D0(ctx); }
-DECOMP_FUNC(00275A10) { decomp::CG_ReturnZero_275A10(ctx); }
-DECOMP_FUNC(00275A20) { decomp::CG_ReturnZero_275A20(ctx); }
-DECOMP_FUNC(00275AB0) { decomp::CG_CompareByDistance(ctx); }
-DECOMP_FUNC(00276AB0) { decomp::CG_ScaleTowards(ctx); }
 DECOMP_FUNC(002794F0) { decomp::CG_ClearFirstWord_2794F0(ctx); }
 DECOMP_FUNC(0027C0F0) { decomp::CG_SelectWeaponSlot(ctx); }
 DECOMP_FUNC(0027CCE0) { decomp::CG_TextWidth(ctx); }
@@ -6078,17 +5123,6 @@ void CG_ReturnOne_2A87E0(X86Context& c) {
 // CG_ReturnOne_2A87F0 (002A87F0): returns 1
 void CG_ReturnOne_2A87F0(X86Context& c) {
     c.eax = 0x1u;
-    return Ret(c);
-}
-
-// CG_VMCall14 (002AC5B0): the client game VM (0x95F50C) called (VM_Call 0x14) with ecx and eax
-void CG_VMCall14(X86Context& c) {
-    c.edx = R32(0x95F50Cu);
-    Push(c, c.eax);
-    Push(c, c.ecx);
-    Push(c, 0x14u);
-    CallAt(c, 0x002A84E0, 0x002AC5BF);
-    c.esp = c.esp + 0xCu;
     return Ret(c);
 }
 
@@ -6171,7 +5205,6 @@ DECOMP_FUNC(002A8770) { decomp::CG_ReturnZero_2A8770(ctx); }
 DECOMP_FUNC(002A8780) { decomp::CG_ReturnZero_2A8780(ctx); }
 DECOMP_FUNC(002A87E0) { decomp::CG_ReturnOne_2A87E0(ctx); }
 DECOMP_FUNC(002A87F0) { decomp::CG_ReturnOne_2A87F0(ctx); }
-DECOMP_FUNC(002AC5B0) { decomp::CG_VMCall14(ctx); }
 DECOMP_FUNC(002ACB30) { decomp::CG_GetWeaponSlotName(ctx); }
 DECOMP_FUNC(002B8670) { decomp::CG_VMConsoleCommand(ctx); }
 DECOMP_FUNC(002BE270) { decomp::CG_StampEntityTime_2BE270(ctx); }

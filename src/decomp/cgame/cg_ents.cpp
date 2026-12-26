@@ -268,113 +268,8 @@ void CG_AddPacketEntities() {
 }
 namespace {
 
-// how far to start in the queue: from the handled count, not past the sequence and at most 4 back
-int32_t EventStart(uint32_t cent, uint32_t handled) {
-    const int32_t sequence = at<int32_t>(cent, 0xB0);
-    if (Wrap(uint32_t(sequence) - at<uint32_t>(cent, handled)) < 0) at<int32_t>(cent, handled) = 0;
-    if (Wrap(uint32_t(sequence) - at<uint32_t>(cent, handled)) > 4)
-        at<int32_t>(cent, handled) = Wrap(uint32_t(sequence) - 4);
-    return at<int32_t>(cent, handled);
-}
 }  // namespace
 
-// Q3's CG_CheckEvents, through CG_EntityEvent (ebx 0, esi the cent, edi the queue position)
-void CG_CheckEvents(uint32_t cent, uint32_t edi) {
-    const uint8_t type = at<uint8_t>(cent, 0);
-    if (type > 0x11) {
-        if (at<uint32_t>(cent, 0x420) != 0) return;
-        at<uint32_t>(cent, 0x420) = 1;
-        CallRegs(kEntityEvent, {{&X86Context::eax, type - 0x11u}, {&X86Context::ecx, cent}, {&X86Context::ebx, 0},
-                                {&X86Context::esi, cent}, {&X86Context::edi, edi}}, {});
-        return;
-    }
-    const int32_t sequence = at<int32_t>(cent, 0xB0);
-    if (sequence == 0) {
-        at<uint32_t>(cent, 0x420) = 0;
-        return;
-    }
-    int32_t i = EventStart(cent, 0x420);
-    if (i >= sequence) {
-        at<int32_t>(cent, 0x420) = sequence;
-        return;
-    }
-    const uint8_t parm = at<uint8_t>(cent, 4);
-    do {
-        const uint32_t slot = uint32_t(i) & 3;
-        at<uint8_t>(cent, 4) = at<uint8_t>(cent, 0xB8 + slot);
-        CallRegs(kEntityEvent, {{&X86Context::eax, at<uint8_t>(cent, 0xB4 + slot)}, {&X86Context::ecx, cent},
-                                {&X86Context::ebx, 0}, {&X86Context::esi, cent}, {&X86Context::edi, uint32_t(i)}}, {});
-        i = Wrap(uint32_t(i) + 1);
-    } while (i != at<int32_t>(cent, 0xB0));
-    at<uint8_t>(cent, 4) = parm;
-    at<int32_t>(cent, 0x420) = at<int32_t>(cent, 0xB0);
-}
-
-// the same before the snapshot is taken in, through CG_EntityPreEvent (ebx: the caller's, its low byte the saved
-// parm in the loop)
-void CG_CheckEntityPreEvents(uint32_t cent, uint32_t ebx, uint32_t edi) {
-    const uint8_t type = at<uint8_t>(cent, 0);
-    if (type > 0x11) {
-        if (at<uint32_t>(cent, 0x424) != 0) return;
-        at<uint32_t>(cent, 0x424) = 1;
-        CallRegs(kEntityPreEvent, {{&X86Context::eax, type - 0x11u}, {&X86Context::ecx, cent}, {&X86Context::ebx, ebx},
-                                   {&X86Context::esi, cent}, {&X86Context::edi, edi}}, {});
-        return;
-    }
-    const int32_t sequence = at<int32_t>(cent, 0xB0);
-    if (sequence == 0) {
-        at<uint32_t>(cent, 0x424) = 0;
-        return;
-    }
-    int32_t i = EventStart(cent, 0x424);
-    if (i >= sequence) {
-        at<int32_t>(cent, 0x424) = sequence;
-        return;
-    }
-    const uint8_t parm = at<uint8_t>(cent, 4);
-    const uint32_t loop_ebx = (ebx & 0xFFFFFF00u) | parm;
-    do {
-        const uint32_t slot = uint32_t(i) & 3;
-        at<uint8_t>(cent, 4) = at<uint8_t>(cent, 0xB8 + slot);
-        CallRegs(kEntityPreEvent, {{&X86Context::eax, at<uint8_t>(cent, 0xB4 + slot)}, {&X86Context::ecx, cent},
-                                   {&X86Context::ebx, loop_ebx}, {&X86Context::esi, cent},
-                                   {&X86Context::edi, uint32_t(i)}}, {});
-        i = Wrap(uint32_t(i) + 1);
-    } while (i != at<int32_t>(cent, 0xB0));
-    at<int32_t>(cent, 0x424) = at<int32_t>(cent, 0xB0);
-    at<uint8_t>(cent, 4) = parm;
-}
-
-// Q3's CG_CheckPlayerstateEvents: the new player state's events (ps: sequence, 4 events, 4 parms) that the old one
-// (ops) had not, handled on the player's cent (ebx 1) and counted (0x00972ae4); a teleport (flag 4 changed) forgets
-// the old ones
-void CG_CheckPlayerstateEvents(uint32_t flags, uint32_t old_flags, uint32_t ops, uint32_t ps) {
-    int32_t old_sequence = 0;
-    int32_t old_events[4] = {0, 0, 0, 0};
-    if (!((flags ^ old_flags) & 4)) {
-        old_sequence = at<int32_t>(ops, 0);
-        for (uint32_t k = 0; k < 4; k++) old_events[k] = at<int32_t>(ops, 4 + k * 4);
-    }
-    const uint32_t cent = at<uint32_t>(title_global<uint32_t>(kPredictedPlayer), 4);
-    uint32_t i = at<uint32_t>(ps, 0) - 4;
-    if (i == at<uint32_t>(ps, 0)) return;
-    do {
-        const uint32_t k = i & 3;
-        const bool fire = Wrap(i - uint32_t(old_sequence)) >= 0 ||
-                          (Wrap(uint32_t(old_sequence) - i) < 4 && at<int32_t>(ps, 4 + k * 4) != old_events[k]);
-        if (fire) {
-            at<uint8_t>(cent, 4) = at<uint8_t>(ps, 0x14 + k * 4);
-            CallRegs(kEntityEvent, {{&X86Context::eax, at<uint32_t>(ps, 4 + k * 4)}, {&X86Context::ecx, cent},
-                                    {&X86Context::ebx, 1}, {&X86Context::esi, i}, {&X86Context::edi, ps},
-                                    {&X86Context::ebp, cent}}, {});
-            title_global<int32_t>(0x00972AE4) = title_global<int32_t>(0x00972AE4) + 1;
-        }
-        i = i + 1;
-    } while (i != at<uint32_t>(ps, 0));
-}
-
-void CG_BuildSolidList();
-void CG_ExecuteNewServerCommands(int32_t latest);
 namespace {
 
 // the game's stack depth for the life of the scope (its pushes, or a call's return address), so that the calls made
@@ -384,28 +279,6 @@ struct StackDepth {
     explicit StackDepth(uint32_t bytes) : saved(t_ctx->esp) { t_ctx->esp -= bytes; }
     ~StackDepth() { t_ctx->esp = saved; }
 };
-
-// the player's cent of a snapshot's player state (its client handle +0x8c), 0 when the handle is stale or out of range
-uint32_t SnapshotPlayerCent(uint32_t snap) {
-    const uint32_t handle = at<uint32_t>(snap, 0x8C);
-    const int32_t index = int32_t(handle & 0xFFF);
-    if (index >= 0x540) return 0;
-    if ((handle >> 12) != title_global<uint32_t>(kEntities + 4 + uint32_t(index) * 8)) return 0;
-    return title_global<uint32_t>(kEntities + uint32_t(index) * 8);
-}
-
-// cg.frameInterpolation (0x972530): how far cg.time is from the current snapshot to the next, 0 when they are at the
-// same server time or cg.time is before the current one
-void SetFrameInterpolation(uint32_t snap, uint32_t next) {
-    const int32_t span = Wrap(at<uint32_t>(next, 4) - at<uint32_t>(snap, 4));
-    if (span == 0) {
-        title_global<float>(kFrameInterpolation) = 0.0f;
-        return;
-    }
-    const float f = float(Wrap(title_global<uint32_t>(kTime) - at<uint32_t>(snap, 4))) / float(span);
-    title_global<float>(kFrameInterpolation) = f;
-    if (0.0f > f) title_global<float>(kFrameInterpolation) = 0.0f;
-}
 
 // a square root through the game's C library (__CIsqrt, 0x33acf4: its argument and result on the x87 stack), stored as
 // a float as the game's code does
@@ -439,84 +312,6 @@ uint32_t SolidEntityCent(uint32_t i) {
     return title_global<uint32_t>(kEntities + uint32_t(index) * 8);
 }
 }  // namespace
-
-// Q3's CG_SetNextSnap: the snapshot after the current one (cg.nextSnap 0x971aac), a new entity frame, the
-// interpolation fraction and its server commands; the player state copied into the current snapshot when the player's
-// cent has not been seen yet (+0x418) or is flagged 8, the view offsets (0x972ad8..) zeroed then; a weapon named in
-// the snapshot (+0xa8, then +0x48) looked up; the solid list rebuilt and each entity's pre-snapshot events run
-void CG_SetNextSnap(uint32_t snap) {
-    StackDepth frame_depth(12);  // ebx, esi, edi
-    title_global<uint32_t>(0x00971AAC) = snap;
-    uint32_t& frame = title_global<uint32_t>(0x0093FC28);
-    frame = frame + 1;
-    if (frame == 0) frame = 1;
-    SetFrameInterpolation(title_global<uint32_t>(kSnap), snap);
-    t_ctx->xmm[0] = X86Xmm{};
-    t_ctx->xmm[0].u[0] = title_global<uint32_t>(0x00972530);
-    {
-        StackDepth call(4);
-        CG_ExecuteNewServerCommands(at<int32_t>(snap, 0x538));
-    }
-    const uint32_t cent = SnapshotPlayerCent(snap);
-    if (cent != 0 && (at<uint32_t>(cent, 0x418) == 0 || (at<uint8_t>(cent, 0x10) & 0x08))) {
-        const uint32_t to = title_global<uint32_t>(kSnap) + 0x10;
-        for (uint32_t i = 0; i < 0x148; i++) at<uint32_t>(to, i * 4) = at<uint32_t>(snap, 0x10 + i * 4);
-        title_global<float>(0x00972AE0) = 0.0f;
-        title_global<float>(0x00972ADC) = 0.0f;
-        title_global<float>(0x00972AD8) = 0.0f;
-        t_ctx->xmm[0] = X86Xmm{};
-    }
-    const uint32_t extra = at<uint32_t>(snap, 0xA8);
-    if (extra != 0) {
-        const uint32_t name = at<uint32_t>(extra, 0x48);
-        if (name != 0 && at<uint8_t>(name, 0) != 0) CallReg(&X86Context::ebx, name, 0x00285E00, {});
-    }
-    CG_BuildSolidList();
-    StackDepth call(4);
-    const uint32_t end = 0x0097D370 + title_global<uint32_t>(0x0097D36C) * 4;
-    for (uint32_t p = 0x0097D370; p != end; p += 4) {
-        const uint32_t es = title_global<uint32_t>(p);
-        if (es != 0) CG_CheckEntityPreEvents(es, end, p);
-    }
-}
-
-// Q3's CG_TransitionSnapshot: the next snapshot becomes the current one; when its player's cent is valid, that and
-// every entity of it are marked as seen (+0x418) and the entities' events run, and with 0x94b66c set the player
-// state's: a new damage (+0x28 against the old +0x28, with +0x2c/+0x30/+0x34), the ammo check, its events
-void CG_TransitionSnapshot() {
-    const uint32_t old = title_global<uint32_t>(kSnap);
-    const uint32_t snap = title_global<uint32_t>(0x00971AAC);
-    title_global<uint32_t>(kSnap) = snap;
-    const uint32_t cent = SnapshotPlayerCent(snap);
-    if (cent == 0) return;
-    StackDepth frame_depth(0x14);  // ecx, esi, ebx, ebp, edi
-    at<uint32_t>(cent, 0x418) = 1;
-    const uint32_t end = 0x0097D370 + title_global<uint32_t>(0x0097D36C) * 4;
-    for (uint32_t p = 0x0097D370; p != end; p += 4) {
-        const uint32_t es = title_global<uint32_t>(p);
-        if (es == 0) continue;
-        at<uint32_t>(es, 0x418) = 1;
-        StackDepth call(4);
-        CG_CheckEvents(es, p);
-    }
-    if (title_global<uint32_t>(0x0094B66C) == 0) return;
-    const uint32_t current = title_global<uint32_t>(kSnap);
-    const uint32_t old_flags = at<uint32_t>(old, 0xD0), flags = at<uint32_t>(current, 0xD0);
-    const uint32_t ops = old + 0xD4, ps = current + 0xD4;
-    if (at<uint32_t>(ps, 0x28) != at<uint32_t>(ops, 0x28) && at<uint32_t>(ps, 0x34) != 0) {
-        CallRegs(0x0027EB80,  // CG_DamageFeedback(eax yaw byte, ecx pitch byte; damage)
-                 {{&X86Context::eax, at<uint32_t>(ps, 0x2C)}, {&X86Context::ecx, at<uint32_t>(ps, 0x30)},
-                  {&X86Context::ebx, old_flags}, {&X86Context::ebp, flags}, {&X86Context::esi, ops},
-                  {&X86Context::edi, ps}},
-                 {at<uint32_t>(ps, 0x34)});
-    }
-    CallRegs(0x002793F0,  // CG_CheckAmmo
-             {{&X86Context::ebx, old_flags}, {&X86Context::ebp, flags}, {&X86Context::esi, ops},
-              {&X86Context::edi, ps}},
-             {});
-    StackDepth call(4);
-    CG_CheckPlayerstateEvents(flags, old_flags, ops, ps);
-}
 
 // Q3's CG_ReadNextSnapshot: the snapshots the client has after the last one read (cg.processedSnapshotNum 0x971a98,
 // up to cg.latestSnapshotNum 0x971a9c; a warning when more than 1000 behind), each read into the snapshot buffer
@@ -669,47 +464,7 @@ void CG_SpawnTracer(uint32_t end, uint32_t start, uint32_t weapon) {
 }
 
 namespace {
-// a kick value between two of the weapon's numbers (cg.weapon +lo and +lo+4), by the game's rand: lo + (hi - lo) *
-// (rand * 1/32767)
-float KickRandom(uint32_t lo) {
-    const float r = float(int32_t(Call(0x001EFCC0, {})));  // rand
-    const uint32_t weapon = title_global<uint32_t>(0x00972ACC);
-    float range = at<float>(weapon, lo + 4) - at<float>(weapon, lo);
-    const float scaled = r * g(0x0083EBE0);
-    range = range * scaled;
-    return range + at<float>(weapon, lo);
-}
 }  // namespace
-
-// CG_KickWeapon: the view kick of a shot. Its pitch and yaw drawn from the weapon's (0x00972acc) aimed ranges (+0x79c,
-// +0x7a4) when the aim fraction (0x009725d8) is exactly 1, from the hip ranges (+0x7e4, +0x7ec) otherwise; the kick
-// angles (0x00972f88 = -pitch, +4 yaw, +8 yaw * 0x0083eb28); then the gun's own kick, aimed (+0x77c, +0x784) when the
-// fraction is above 0, else hip (+0x7c4, +0x7cc), added to 0x00972fc0 / +4
-void CG_KickWeapon() {
-    const float fraction = title_global<float>(0x009725D8);
-    float pitch, yaw;
-    if (fraction == g(0x0083EB20)) {
-        pitch = KickRandom(0x79C);
-        yaw = KickRandom(0x7A4);
-    } else {
-        pitch = KickRandom(0x7E4);
-        yaw = KickRandom(0x7EC);
-    }
-    const float roll = yaw * g(0x0083EB28);
-    title_global<float>(0x00972F8C) = yaw;
-    title_global<float>(0x00972F88) = 0.0f - pitch;
-    title_global<float>(0x00972F90) = roll;
-    float gun_pitch, gun_yaw;
-    if (fraction > 0.0f) {
-        gun_pitch = KickRandom(0x77C);
-        gun_yaw = KickRandom(0x784);
-    } else {
-        gun_pitch = KickRandom(0x7C4);
-        gun_yaw = KickRandom(0x7CC);
-    }
-    title_global<float>(0x00972FC0) = title_global<float>(0x00972FC0) + gun_pitch;
-    title_global<float>(0x00972FC4) = title_global<float>(0x00972FC4) + gun_yaw;
-}
 
 // CG_DamageFeedback: the view's reaction to the player being hit. The kick (damage * 0x0094b938 clamped to
 // 0x0083ece8 .. 0x0094a4f0) is stored in the game's own argument slot. Damage from no direction (yaw and pitch 255)
@@ -848,26 +603,8 @@ DECOMP_FUNC(0028A760) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the cent in esi (edi is handed on to CG_EntityEvent)
-DECOMP_FUNC(0028A510) {
-    decomp::CG_CheckEvents(ctx.esi, ctx.edi);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the flags in eax, the old flags in edx, the old player state's events in ecx, the new one's in edi
 DECOMP_FUNC(0028A440) {
-    decomp::CG_CheckPlayerstateEvents(ctx.eax, ctx.edx, ctx.ecx, ctx.edi);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the snapshot in eax
-DECOMP_FUNC(0028AAA0) {
-    decomp::CG_SetNextSnap(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(0028ABD0) {
-    decomp::CG_TransitionSnapshot();
     decomp::ReturnCdecl(ctx);
 }
 
@@ -886,11 +623,6 @@ DECOMP_FUNC(002860F0) {
 // the end in eax, the start in ecx; the weapon on the stack
 DECOMP_FUNC(0027A000) {
     decomp::CG_SpawnTracer(ctx.eax, ctx.ecx, decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(002766D0) {
-    decomp::CG_KickWeapon();
     decomp::ReturnCdecl(ctx);
 }
 

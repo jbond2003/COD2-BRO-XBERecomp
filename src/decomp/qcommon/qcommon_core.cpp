@@ -267,42 +267,6 @@ constexpr uint32_t kZFree = 0x000428D0;        // Z_Free (cdecl)
 constexpr uint32_t kAlignedAlloc = 0x00093950;  // Mem_AlignedAlloc (size, align, flags; cdecl)
 constexpr uint32_t kAlignedFree = 0x000939B0;   // Mem_AlignedFree (cdecl)
 
-// a handle table's allocation (the table in eax, the handle written to ebx): the first free bit of its bit set found
-// with a stack iterator, cleared, and the handle made from the slot's serial (+off, 8-byte slots) shifted over the
-// index; no free bit calls the table's full handler first. Returns ebx
-void HandleTable_Alloc(X86Context& c, uint32_t next, uint32_t next_ret, uint32_t full, uint32_t full_ret, uint32_t off,
-                       int shift) {
-    const uint32_t esp0 = c.esp, s = esp0 - 0x18;
-    const uint32_t esi0 = c.esi, edi0 = c.edi;
-    W32_core_regs(esp0 - 0x14, c.esi);
-    c.esi = c.eax;
-    c.eax = R32_core_regs(c.esi);
-    W32_core_regs(s, c.edi);
-    c.esp = s;
-    c.edx = s + 8;
-    W32_core_regs(s + 8, c.esi);
-    W32_core_regs(s + 0x0C, c.eax);
-    W32_core_regs(s + 0x10, 0);
-    W32_core_regs(s + 0x14, 0xFFFFFFFFu);
-    Raw_core_regs(next, {}, next_ret);
-    c.edi = R32_core_regs(s + 0x14);
-    c.ecx = c.edi & 0x1F;
-    c.edx = 1u << c.ecx;
-    c.eax = Sar(c.edi, 5);
-    c.ecx = R32_core_regs(c.esi + c.eax * 4);
-    c.edx = ~c.edx;
-    c.ecx &= c.edx;
-    W32_core_regs(c.esi + c.eax * 4, c.ecx);
-    if (c.edi == 0xFFFFFFFFu) Raw_core_regs(full, {}, full_ret);
-    c.esi = R32_core_regs(c.esi + c.edi * 8 + off);
-    c.esi <<= shift;
-    c.esi |= c.edi;
-    W32_core_regs(c.ebx, c.esi);
-    c.eax = c.ebx;
-    c.edi = edi0, c.esi = esi0;
-    c.esp = esp0;
-}
-
 // NameTable_Find (ebx the table {count, 8-byte entries kept as a binary heap by name}; the key's holder; ret 4): the
 // entry's value (+4) whose name compares equal (0x1f1443), walking left or right by the compare; stops at the end or
 // at an empty (all zero) entry. Returns 0 when not found
@@ -597,11 +561,6 @@ void std_set_string_Erase(X86Context& c) {
 }
 }  // namespace
 }  // namespace
-// HandleTable256_Alloc: the table in eax, the handle's place in ebx
-DECOMP_FUNC(000147E0) {
-    decomp::HandleTable_Alloc(ctx, 0x000152B0, 0x0001480A, 0x00014DD0, 0x00014833, 0x24, 8);
-    decomp::ReturnCdecl(ctx);
-}
 // the table in ebx
 DECOMP_HOOKED_FUNC(000249A0) {
     decomp::NameTable_Find(ctx);
@@ -1717,89 +1676,7 @@ DECOMP_FUNC(002A8CD0) { decomp::List_AppendPair(ctx); }
 // code is rebuilt from the game's own code.
 namespace decomp {
 
-// SmallHeap_Owns: whether the small-block heap holds block: one of its pools (count at +0, pool pointers from +4)
-// spans it (the pool's first and last block at +0x18 and +0x1c, both included). The answer in al, the rest of eax the
-// pool slot reached; ecx the last pool looked at, edx the block, as the game leaves them
-uint32_t SmallHeap_Owns(uint32_t heap, uint32_t block) {
-    X86Context& c = *t_ctx;
-    const uint32_t count = at<uint32_t>(heap, 0);
-    c.edx = count;
-    uint32_t slot = heap + 4;
-    const uint32_t end = heap + count * 4 + 4;
-    if (slot == end) return slot & ~0xFFu;
-    c.edx = block;
-    for (; slot != end; slot += 4) {
-        c.ecx = at<uint32_t>(slot, 0);
-        if (block >= at<uint32_t>(c.ecx, 0x18) && block <= at<uint32_t>(c.ecx, 0x1C)) return (slot & ~0xFFu) | 1;
-    }
-    return slot & ~0xFFu;
-}
-
-// Heap_AllocFromHeap: size bytes at the alignment from the heap (thiscall): 0 when the heap's use (+0x488) would pass
-// its limit (+0x484), else Heap_AllocAligned (0x00042af0) with the heap made current (Heap_SetCurrent 0x00042ca0)
-// for the call and the previous one put back
-uint32_t Heap_AllocFromHeap(uint32_t heap, uint32_t size, uint32_t align) {
-    X86Context& c = *t_ctx;
-    c.edx = at<uint32_t>(heap, 0x484);
-    if (at<uint32_t>(heap, 0x488) + size > c.edx) return 0;
-    const uint32_t previous = Call(0x00042CA0, {heap});
-    const uint32_t block = Call(0x00042AF0, {align, size});
-    Call(0x00042CA0, {previous});
-    return block;
-}
-
-// SmallHeap_Alloc: a block of size bytes from the small-block heap (thiscall): unless nosmall, or the heap is closed
-// (+0x39), the first pool (pointers from +4, their count at +0x24) whose block size (int16s from +0x28) fits and that
-// has a free block (its count of free blocks +8, the free list +0x24) gives one (the free count less one, the most in
-// use +0x14 raised to the blocks +4 less the free); else Z_Malloc (0x00042c50) unless +0x3a forbids it (0). The game
-// keeps its place in the size list in nosmall's slot (arg1 here: that slot's address)
-uint32_t SmallHeap_Alloc(uint32_t heap, uint32_t size, uint32_t arg1) {
-    X86Context& c = *t_ctx;
-    if (!at<uint8_t>(arg1, 0) && !at<uint8_t>(heap, 0x39) && int32_t(at<uint32_t>(heap, 0x24)) > 0) {
-        uint32_t sizes = heap + 0x28;
-        title_global<uint32_t>(arg1) = sizes;
-        for (int32_t i = 0; i < int32_t(at<uint32_t>(heap, 0x24)); i++) {
-            c.edx = uint32_t(int32_t(at<int16_t>(sizes, 0)));
-            if (int32_t(uint16_t(size)) <= int32_t(c.edx)) {
-                c.edx = at<uint32_t>(heap, 4 + uint32_t(i) * 4);
-                if (at<uint32_t>(c.edx, 8) != 0 && at<uint32_t>(c.edx, 0x24) != 0) {
-                    const uint32_t block = at<uint32_t>(c.edx, 0x24);
-                    at<uint32_t>(c.edx, 0x24) = at<uint32_t>(block, 0);
-                    const uint32_t result = block - 4;
-                    const uint32_t free = at<uint32_t>(c.edx, 8) - 1;
-                    at<uint32_t>(c.edx, 8) = free;
-                    const uint32_t used = at<uint32_t>(c.edx, 4) - free;
-                    const uint32_t most = at<uint32_t>(c.edx, 0x14);
-                    at<uint32_t>(c.edx, 0x14) = most > used ? most : used;
-                    if (result != 0) return result;
-                }
-            }
-            sizes += 2;
-            title_global<uint32_t>(arg1) = sizes;
-        }
-    }
-    if (at<uint8_t>(heap, 0x3A)) return 0;
-    return Call(0x00042C50, {0x10, size});
-}
 }  // namespace
-
-// the heap in ecx, the block on the stack (ret 4)
-DECOMP_FUNC(00044960) {
-    ctx.eax = decomp::SmallHeap_Owns(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 8;
-}
-
-// the heap in ecx, the size and nosmall on the stack (ret 8)
-DECOMP_FUNC(00044850) {
-    ctx.eax = decomp::SmallHeap_Alloc(ctx.ecx, decomp::Arg(ctx, 0), ctx.esp + 8);
-    ctx.esp += 12;
-}
-
-// the heap in ecx, the size and the alignment on the stack (ret 8)
-DECOMP_FUNC(00042DE0) {
-    ctx.eax = decomp::Heap_AllocFromHeap(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    ctx.esp += 12;
-}
 
 // ---- from g_small5.cpp ----
 // Small actor, physics, vehicle, renderer, effects and game entity helpers in 0x200000-0x26FFFF,
@@ -1816,29 +1693,6 @@ namespace decomp {
 namespace {
 
 using namespace decomp::regs;
-
-// StringMap_LookupInto (00202990): a string map lookup (0x2BF80) of the argument's key in the table past ecx+6; the
-// found word stored at esi, which is returned (ret 8) (in: ECX, ESI)
-void StringMap_LookupInto(X86Context& c) {
-    Push(c, c.ecx);
-    Push(c, 0x0u);
-    W8(c.esp + 0x4u, uint8_t(0x0u));
-    c.eax = R32(c.esp + 0x4u);
-    Push(c, c.eax);
-    c.eax = R32(c.esp + 0x10u);
-    c.ecx = c.ecx + 0x6u;
-    Push(c, c.ecx);
-    c.edx = c.esp + 0x14u;
-    Push(c, c.edx);
-    c.edx = R32(c.esp + 0x1Cu);
-    Push(c, c.eax);
-    CallAt(c, 0x0002BF80, 0x002029B4);
-    c.ecx = R32(c.esp + 0x8u);
-    W32(c.esi, c.ecx);
-    c.eax = c.esi;
-    c.ecx = Pop(c);
-    return Ret(c, 0x8);
-}
 
 // StringMap_LookupInto2 (0023CF90): the string map lookup (0x2BF80) of edx in ecx, with esi the output, which is
 // returned (ret 4) (in: ESI)
@@ -1860,7 +1714,6 @@ void StringMap_LookupInto2(X86Context& c) {
 }  // namespace
 }  // namespace
 
-DECOMP_FUNC(00202990) { decomp::StringMap_LookupInto(ctx); }
 DECOMP_FUNC(0023CF90) { decomp::StringMap_LookupInto2(ctx); }
 
 // ---- from managers.cpp ----
@@ -1910,36 +1763,6 @@ constexpr uint32_t kManagerCount = 0x009719F8;       // the resource managers re
 constexpr uint32_t kManagers = 0x009719FC;
 constexpr uint32_t kResourceManagerVtable = 0x00838220;
 
-// a resource manager's base made: the base vtable, then the manager put in the registry while it has room (the count
-// read again for the increment, as the game does). Returns the count read
-uint32_t ResourceManager_Register(uint32_t manager) {
-    at<uint32_t>(manager, 0) = kResourceManagerVtable;
-    const int32_t count = title_global<int32_t>(kManagerCount);
-    if (count < 0x14) {
-        title_global<uint32_t>(kManagers + uint32_t(count) * 4) = manager;
-        title_global<int32_t>(kManagerCount) += 1;
-    }
-    return uint32_t(count);
-}
-
-// ResourceManager_Create (the 0x190-byte managers): a manager allocated, registered, its 0x63 slots cleared and its
-// vtable set, then kept in its global (0 if the allocation failed). eax and ecx 0 as the clear leaves them, edx the
-// manager (eax and edx 0 and ecx the allocator's when it failed)
-void ResourceManager_Create(uint32_t entry, uint32_t vtable, uint32_t global) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t manager = CallAt_managers(entry, kZMallocTagged, {}, {4, 0x190});
-    ctx.edx = manager;
-    if (manager == 0) {
-        title_global<uint32_t>(global) = 0;
-        return;
-    }
-    ResourceManager_Register(manager);
-    for (uint32_t i = 0; i < 0x63; i++) at<uint32_t>(manager, 4 + i * 4) = 0;
-    at<uint32_t>(manager, 0) = vtable;
-    title_global<uint32_t>(global) = manager;
-    ctx.eax = 0, ctx.ecx = 0;
-}
-
 // a deleting destructor's end: the object freed (Z_Free or Mem_AlignedFree) when bit 0 of the flags is set; eax the
 // object
 void DeleteIf_managers(uint32_t entry, uint32_t self, uint32_t flags, uint32_t free_fn) {
@@ -1955,94 +1778,13 @@ void Manager_DeletingDtor(uint32_t entry, uint32_t self, uint32_t vtable, uint32
 }
 }  // namespace
 
-// SoundBankTable_Init: the sound bank table's count cleared and its 0x10 banks of 0x84 bytes reset: eight words 0,
-// the bank id -1, then six slots each of two words 0 and two -1. ecx as the last bank's loop leaves it, edx 0
-void SoundBankTable_Init(uint32_t table) {
-    X86Context& ctx = *t_ctx;
-    at<uint32_t>(table, 0) = 0;
-    uint32_t bank = table + 4;
-    for (int b = 0; b < 0x10; b++, bank += 0x84) {
-        for (uint32_t o = 0; o < 0x20; o += 4) at<uint32_t>(bank, o) = 0;
-        at<uint32_t>(bank, 0x20) = 0xFFFFFFFFu;
-        for (uint32_t k = 0; k < 6; k++) {
-            const uint32_t slot = bank + 0x3C + k * 4;
-            at<uint32_t>(slot, uint32_t(-0x18)) = 0;
-            at<uint32_t>(slot, 0) = 0;
-            at<uint32_t>(slot, 0x18) = 0xFFFFFFFFu;
-            at<uint32_t>(slot, 0x30) = 0xFFFFFFFFu;
-        }
-    }
-    ctx.ecx = bank - 0x84 + 0x3C + 6 * 4;
-    ctx.edx = 0;
-}
-
-// ResourceManager_CreateSoundBanks: the sound bank manager (0x84c bytes) allocated, registered, its two flags
-// cleared, its table reset, then kept in its global (0 if the allocation failed). eax the table, ecx and edx as the
-// reset leaves them (eax 0, ecx 0 and edx the allocator's when it failed)
-void ResourceManager_CreateSoundBanks(uint32_t entry) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t manager = CallAt_managers(entry - 4, kZMallocTagged, {}, {4, 0x84C});
-    ctx.ecx = 0;
-    if (manager == 0) {
-        title_global<uint32_t>(0x0095F4C0) = 0;
-        return;
-    }
-    ResourceManager_Register(manager);
-    at<uint32_t>(manager, 0) = 0x008327A8;
-    at<uint8_t>(manager, 4) = 0;
-    at<uint8_t>(manager, 5) = 0;
-    ctx.eax = manager + 8;
-    SoundBankTable_Init(manager + 8);
-    title_global<uint32_t>(0x0095F4C0) = manager;
-}
-
-// ResourceManager_CreateLevel: the level manager (0xc bytes) allocated, registered, its two words cleared and kept
-// in its global (0 if the allocation failed). eax the manager, ecx the registry count read, edx 0
-void ResourceManager_CreateLevel(uint32_t entry) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t manager = CallAt_managers(entry, kZMallocTagged, {}, {4, 0x0C});
-    ctx.edx = 0;
-    if (manager == 0) {
-        title_global<uint32_t>(0x0095F534) = 0;
-        return;
-    }
-    ctx.ecx = ResourceManager_Register(manager);
-    at<uint32_t>(manager, 0) = 0x00832614;
-    at<uint32_t>(manager, 8) = 0;
-    at<uint32_t>(manager, 4) = 0;
-    title_global<uint32_t>(0x0095F534) = manager;
-}
 void ProfileSave_Dtor(uint32_t entry, uint32_t save);
 }  // namespace
 
 using decomp::Arg;
 
-// ResourceManager_CreateModels .. CreateCfgstr: nothing in; the manager's vtable and global
-DECOMP_FUNC(00023900) { decomp::ResourceManager_Create(ctx.esp, 0x0083BE98, 0x0095F6AC); decomp::ReturnCdecl(ctx); }
-DECOMP_FUNC(00023960) { decomp::ResourceManager_Create(ctx.esp, 0x0083BEB0, 0x0095F6B0); decomp::ReturnCdecl(ctx); }
-DECOMP_FUNC(000239C0) { decomp::ResourceManager_Create(ctx.esp, 0x0083BE70, 0x0095F6A0); decomp::ReturnCdecl(ctx); }
-DECOMP_FUNC(00023D80) { decomp::ResourceManager_Create(ctx.esp, 0x0083261C, 0x0095F524); decomp::ReturnCdecl(ctx); }
-DECOMP_FUNC(00023E70) { decomp::ResourceManager_Create(ctx.esp, 0x00837668, 0x0095F5D8); decomp::ReturnCdecl(ctx); }
-DECOMP_FUNC(00023F30) { decomp::ResourceManager_Create(ctx.esp, 0x00837728, 0x0095F5AC); decomp::ReturnCdecl(ctx); }
-DECOMP_FUNC(00023F90) { decomp::ResourceManager_Create(ctx.esp, 0x0083CE48, 0x0095F718); decomp::ReturnCdecl(ctx); }
-DECOMP_FUNC(00023FF0) { decomp::ResourceManager_Create(ctx.esp, 0x008376AC, 0x0095F5A8); decomp::ReturnCdecl(ctx); }
-DECOMP_FUNC(00024050) { decomp::ResourceManager_Create(ctx.esp, 0x00837650, 0x0095F5D4); decomp::ReturnCdecl(ctx); }
-
-// ResourceManager_CreateSoundBanks: nothing in
-DECOMP_FUNC(00023ED0) {
-    decomp::ResourceManager_CreateSoundBanks(ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
-
-// ResourceManager_CreateLevel: nothing in
-DECOMP_FUNC(00023A20) {
-    decomp::ResourceManager_CreateLevel(ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
-
 // SoundBankTable_Init: the table in eax
 DECOMP_FUNC(0001ED50) {
-    decomp::SoundBankTable_Init(ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
 #define MANAGER_DELETING_DTOR(addr, vtable)                                        \
@@ -2185,18 +1927,6 @@ uint32_t BuyNode8(uint32_t value, uint32_t next, uint32_t prev) {
     return node;
 }
 
-// std_list_Insert8: a node holding the value read through `value` made before `where`, the list's size (+8) grown,
-// the node linked in after its prev
-uint32_t Insert8(uint32_t value, uint32_t list, uint32_t where) {
-    X86Context& c = *t_ctx;
-    const uint32_t node = CallS(kBuyNode8, {where, at<uint32_t>(where, 4)}, {{kEcx, value}});
-    CallS(kIncSize, {}, {{kEcx, 1}, {kEdx, list}});
-    at<uint32_t>(where, 4) = node;
-    c.ecx = at<uint32_t>(node, 4);
-    at<uint32_t>(c.ecx, 0) = node;
-    return c.eax;
-}
-
 // std_vector_Tidy4: a vector's storage (+4) given back to Z_Free and its three pointers (+4 first, +8 last, +0xc end)
 // cleared
 uint32_t VectorTidy(uint32_t vec) {
@@ -2274,12 +2004,6 @@ void ResizeZeroed(uint32_t array, uint32_t n, uint32_t capacity) {
 }  // namespace
 }  // namespace
 
-// std_list_BuyHeadNameMap: a 0x2c-byte head
-DECOMP_FUNC(00015540) {
-    ctx.eax = decomp::BuyHead(0x2C);
-    decomp::ReturnCdecl(ctx);
-}
-
 // std_list_BuyHeadZ: a 0x10-byte head
 DECOMP_FUNC(000215E0) {
     ctx.eax = decomp::BuyHead(0x10);
@@ -2289,12 +2013,6 @@ DECOMP_FUNC(000215E0) {
 // std_list_BuyNode8: the value's pointer in ecx; next and prev on the stack (removed by the function)
 DECOMP_FUNC(00015850) {
     ctx.eax = decomp::BuyNode8(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    ctx.esp += 12;
-}
-
-// std_list_Insert8: the value's pointer in ecx; the list and the node to insert before on the stack (removed)
-DECOMP_FUNC(00015760) {
-    ctx.eax = decomp::Insert8(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     ctx.esp += 12;
 }
 
@@ -2483,62 +2201,6 @@ void InvertWords(uint32_t dst, uint32_t src, uint32_t count) {
     for (uint32_t i = 0; i < count; i++) at<uint32_t>(dst, i * 4) = w[i];
 }
 }  // namespace
-
-// KeyList_Contains: whether a list (its first node at list +0x10, its end the sentinel at list +0x14; a node's next
-// at +0, its key at +8) holds the key at *key. The game stops before the last node (the one whose next is 0), and an
-// empty list or a lone node is "no". Returns in al (eax's other bytes as the next link leaves them); edx as the game
-// leaves it
-uint32_t KeyList_Contains(X86Context& c, uint32_t list, uint32_t key) {
-    uint32_t node = at<uint32_t>(list, 0x10);
-    uint32_t next = node ? at<uint32_t>(node, 0) : 0;
-    c.edx = list + 0x14;
-    bool found = false;
-    if (node != list + 0x14 && next) {
-        c.edx = at<uint32_t>(key, 0);
-        for (;;) {
-            if (at<uint32_t>(node, 8) == c.edx) {
-                found = true;
-                break;
-            }
-            node = next;
-            next = at<uint32_t>(next, 0);
-            if (!next) break;
-        }
-    }
-    c.ecx = found ? node : 0;
-    return LowByte(next, found);
-}
-
-// Vec3_IsNonZero: 1 when any of a vector's three floats differs from 0.0 (0x00922eb8) or is not a number, else 0;
-// xmm0 the zero and xmm1 the last float read (movss loads), as the game leaves them
-uint32_t Vec3_IsNonZero(X86Context& c, uint32_t v) {
-    const float zero = g(0x00922EB8);
-    for (int i = 0; i < 4; i++) c.xmm[0].u[i] = c.xmm[1].u[i] = 0;
-    c.xmm[0].f[0] = zero;
-    for (uint32_t i = 0; i < 3; i++) {
-        const float x = at<float>(v, i * 4);
-        c.xmm[1].f[0] = x;
-        if (!(x == zero)) return 1;
-    }
-    return 0;
-}
-
-// HandleTable256_Init: a table of 256 handles reset: its 256 slots (+0x20, 8 bytes each) set to 0 and 1, the count
-// +0x820 to 0 and its 256-bit free mask (+0) all set; ecx the last mask word and edx its index, as the game leaves
-// them
-void HandleTable256_Init(X86Context& c, uint32_t table) {
-    for (uint32_t i = 0; i < 8; i++) at<uint32_t>(table, i * 4) = 0;
-    for (uint32_t i = 0; i < 0x100; i++) {
-        at<uint32_t>(table, 0x20 + i * 8) = 0;
-        at<uint32_t>(table, 0x24 + i * 8) = 1;
-    }
-    at<uint32_t>(table, 0x820) = 0;
-    for (uint32_t i = 0; i < 0x100; i++) {
-        c.ecx = at<uint32_t>(table, (i >> 5) * 4) | (1u << (i & 0x1F));
-        at<uint32_t>(table, (i >> 5) * 4) = c.ecx;
-    }
-    c.edx = 7;
-}
 
 // BitSet256_Complement: a 256-bit set's every bit inverted from src into dst; ecx 0 (rep movsd) and edx the second
 // word inverted, as the game leaves them
@@ -2845,32 +2507,8 @@ TREE_END(00022620, 8, 0x2D)
 TREE_END(00022600, 0, 0x65)
 TREE_END(00022640, 0, 0x2D)
 
-// BitSet256_NextSet (words 0..7) and BitIter_Next (words 0..15): the iterator in edx
-DECOMP_FUNC(000152B0) {
-    ctx.eax = decomp::BitIterNext(ctx, ctx.edx, 7);
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(00021480) {
     ctx.eax = decomp::BitIterNext(ctx, ctx.edx, 15);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the list in edx, the key's address on the stack (removed by the callee)
-DECOMP_FUNC(00013DF0) {
-    ctx.eax = decomp::KeyList_Contains(ctx, ctx.edx, decomp::Arg(ctx, 0));
-    ctx.esp += 8;
-}
-
-// the vector in ecx
-DECOMP_FUNC(00013E30) {
-    ctx.eax = decomp::Vec3_IsNonZero(ctx, ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the table in eax
-DECOMP_FUNC(00014780) {
-    decomp::HandleTable256_Init(ctx, ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -3038,13 +2676,6 @@ uint32_t DefaultHeap() { return title_global<uint32_t>(kDefaultInUse) != 0 ? kHe
 // a block's size from the word before it (its low two bits are flags)
 uint32_t BlockSize(uint32_t block) { return at<uint32_t>(block, uint32_t(-4)) & ~3u; }
 
-// a block just allocated from heap counted into its bytes in use and their peak
-void CountAlloc(uint32_t heap, uint32_t block) {
-    at<uint32_t>(heap, 0x488) += BlockSize(block);
-    const uint32_t used = at<uint32_t>(heap, 0x488);
-    if (at<uint32_t>(heap, 0x48C) < used) at<uint32_t>(heap, 0x48C) = used;
-}
-
 // a handle pool: items +0 (each stride +0x1c bytes, handle at item +8), free list's head +4, used list's head +0x10,
 // count +0x20 and index mask +0x24; a list node is next +0, previous +4
 uint32_t PoolItem(uint32_t pool, int32_t handle) {
@@ -3093,30 +2724,6 @@ constexpr uint32_t kHandlePoolResolve = 0x000CB440;
 constexpr uint32_t kStateToStatusTable = 0x000C94BC;  // the game's jump table of File_RequestStateToStatus
 }  // namespace
 
-// Heap_GetCurrent: the current heap
-uint32_t Heap_GetCurrent() { return CurrentHeap(); }
-
-// Heap_SetCurrent: heap made current; returns the one before
-uint32_t Heap_SetCurrent(uint32_t heap) {
-    const uint32_t old = CurrentHeap();
-    CurrentHeap() = heap;
-    return old;
-}
-
-// Heap_SelectByIndex: the index-th heap made current; returns the one before
-uint32_t Heap_SelectByIndex(uint32_t index) { return Heap_SetCurrent(index * kHeapSize + kHeaps); }
-
-// Heap_Sbrk: the current heap's break moved up by size bytes; returns the old break, or -1 when that would reach the
-// region's end
-uint32_t Heap_Sbrk(uint32_t size) {
-    const uint32_t heap = CurrentHeap();
-    const uint32_t old = at<uint32_t>(heap, 0x47C);
-    const uint32_t brk = size + old;
-    if (brk >= at<uint32_t>(heap, 0x478)) return 0xFFFFFFFFu;
-    at<uint32_t>(heap, 0x47C) = brk;
-    return old;
-}
-
 // Heap_Free: a block given back to the current heap (Heap_FreeBlock 0x00043260) and taken off its bytes in use; on
 // the default heap an int3 (when 0x00901aec is set) for a block inside one of the fixed regions (0x008ff5b0, count
 // 0x008ff630). Returns eax as the game leaves it. The game jumps to Heap_FreeBlock with its own argument slot (which
@@ -3142,14 +2749,6 @@ uint32_t Heap_Free(uint32_t block, uint32_t tail_esp = 0) {
     return Call(kHeapFreeBlock, {block});
 }
 
-// Heap_FreeIn: a block given back to heap (made current for the free)
-void Heap_FreeIn(uint32_t heap, uint32_t block) {
-    const uint32_t old = CurrentHeap();
-    CurrentHeap() = heap;
-    Heap_Free(block);
-    CurrentHeap() = old;
-}
-
 // Heap_FreeFromOwner: the block freed into heap or the first heap after it (+0x490, up to the default heap) whose
 // region holds it; al 1 when one did, else 0. Returns eax as the game leaves it (entry is the caller's eax)
 uint32_t Heap_FreeFromOwner(uint32_t heap, uint32_t block, uint32_t entry) {
@@ -3168,35 +2767,6 @@ uint32_t Heap_FreeFromOwner(uint32_t heap, uint32_t block, uint32_t entry) {
         if (heap == eax) break;
     }
     return eax & ~0xFFu;
-}
-
-// Heap_AllocAligned: size bytes at an alignment from the current heap (Heap_MallocAligned 0x00043b70, the heaps set
-// up first), counted into its bytes in use and their peak; when it has none, from the heap after it (+0x490), then
-// from the default heap's level heaps (0x008ff4a8), each made current for the try; an int3 (when 0x00901aec is set)
-// when all fail
-uint32_t Heap_AllocAligned(uint32_t align, uint32_t size) {
-    if (title_global<uint32_t>(kHeapsReady) == 0) Call(kHeapInitDefaultHeaps, {});
-    uint32_t block = Call(kHeapMallocAligned, {align, size});
-    const uint32_t heap = CurrentHeap();
-    if (block != 0) {
-        CountAlloc(heap, block);
-        return block;
-    }
-    if (const uint32_t next = at<uint32_t>(heap, 0x490); next != 0) {
-        CurrentHeap() = next;
-        block = Heap_AllocAligned(align, size);
-        CurrentHeap() = heap;
-        if (block != 0) return block;
-    }
-    if (heap != DefaultHeap()) return block;
-    for (int32_t i = 0; i < int32_t(title_global<uint32_t>(kLevelHeapCount)); i++) {
-        CurrentHeap() = title_global<uint32_t>(kLevelHeaps + uint32_t(i) * 4);
-        block = Heap_AllocAligned(align, size);
-        CurrentHeap() = heap;
-        if (block != 0) return block;
-    }
-    if (title_global<uint8_t>(kBreakOnFail) != 0) x86_trap(*t_ctx, 0x00042BD9, "int3");
-    return block;
 }
 
 // HandlePool_Alloc: the first free item moved to the end of the used list and given a new handle: its old one plus
@@ -3328,32 +2898,6 @@ uint32_t File_GetDeviceInfoForBit(X86Context& c, uint32_t bit, uint32_t out) {
     return out;
 }
 
-// Str_AppendBounded: src (nothing for none) appended to buf at the length *len, one character at a time while the
-// length is below max (signed), the length kept up to date; buf ends in a 0 there. eax the end, ecx and edx as the
-// game's loop leaves them
-void Str_AppendBounded(X86Context& c, uint32_t buf, uint32_t len, int32_t max, uint32_t src) {
-    c.ecx = src;
-    if (src == 0) return;
-    c.edx = (c.edx & ~0xFFu) | at<uint8_t>(src, 0);
-    uint32_t end = at<uint32_t>(len, 0) + buf;
-    if ((c.edx & 0xFF) != 0) {
-        for (;;) {
-            c.edx = at<uint32_t>(len, 0);
-            if (!(int32_t(c.edx) < max)) break;
-            c.edx++;
-            at<uint32_t>(len, 0) = c.edx;
-            c.edx = (c.edx & ~0xFFu) | at<uint8_t>(c.ecx, 0);
-            at<uint8_t>(end, 0) = uint8_t(c.edx);
-            c.edx = (c.edx & ~0xFFu) | at<uint8_t>(c.ecx, 1);
-            end++;
-            c.ecx++;
-            if ((c.edx & 0xFF) == 0) break;
-        }
-    }
-    at<uint8_t>(end, 0) = 0;
-    c.eax = end;
-}
-
 // AnglesToForward: the forward vector of angles (pitch, yaw), each angle times the degrees-to-radians constant
 // (0x0083edd8) through the sine and cosine (0x000110f0: the angle on the stack, its results written through eax and
 // ecx; frame pointer, so at the game's esp, its results in the game's frame locals): out = (cos pitch * cos yaw,
@@ -3423,29 +2967,6 @@ void HashMap_FindKey(X86Context& ctx, uint32_t map, uint32_t key_addr, uint32_t 
     }
     ctx.ecx = at<uint32_t>(map, 8);
     at<uint32_t>(out, 0) = ctx.ecx;
-}
-
-// FixedStr_Copy: at most max of n bytes of a string copied into a fixed string (words, then the bytes left), its
-// length stored and a terminator written; returns the terminator's address
-uint32_t FixedStr_Copy(X86Context& ctx, uint32_t dest, uint32_t len_out, int32_t n, uint32_t src, int32_t max,
-                       uint32_t esp0) {
-    const int32_t len = n < max ? n : max;  // cmovnl
-    at<uint32_t>(esp0, -4) = ctx.esi;  // its pushes
-    at<uint32_t>(esp0, -8) = ctx.edi;
-    at<int32_t>(len_out, 0) = len;
-    for (uint32_t words = uint32_t(len / 4); words != 0; words--, dest += 4, src += 4)
-        at<uint32_t>(dest, 0) = at<uint32_t>(src, 0);
-    uint32_t left = uint32_t(at<int32_t>(len_out, 0) % 4);
-    uint32_t p = dest;
-    ctx.ecx = dest;
-    ctx.edx = 0;  // the count of bytes left, run down to 0
-    for (; left != 0; left--, p++) {
-        const uint8_t c = at<uint8_t>(src + (p - dest), 0);
-        ctx.ecx = (ctx.ecx & ~0xFFu) | c;
-        at<uint8_t>(p, 0) = c;
-    }
-    at<uint8_t>(p, 0) = 0;
-    return p;
 }
 
 // NameTable12_FindFrom1: the 12-byte record (+0 its name) of a table (+0 count, +4 records) whose name matches,
@@ -3556,25 +3077,6 @@ void std_vector_Erase4_2(X86Context& ctx, uint32_t vec, uint32_t out, uint32_t f
     at<uint32_t>(out, 0) = first;
 }
 
-// HandleTable256_Free: a handle (its slot in the low byte, the slot's serial above it) given back when its serial
-// matches: the slot's bit set in the free mask (+0), its serial (+0x24) moved on and its value (+0x20) cleared;
-// eax, ecx and edx as the game leaves them
-void HandleTable256_Free(X86Context& ctx, uint32_t table, uint32_t handle, uint32_t esp0) {
-    ctx.eax = handle;
-    if (handle == 0) return;
-    const uint32_t slot = handle & 0xFF;
-    ctx.edx = slot;
-    ctx.ecx = at<uint32_t>(table, 0x24 + slot * 8);
-    ctx.eax = handle >> 8;
-    if (ctx.ecx != ctx.eax) return;
-    at<uint32_t>(esp0, -4) = ctx.edi;
-    ctx.ecx = slot & 0x1F;
-    ctx.eax = slot >> 5;
-    at<uint32_t>(table, ctx.eax * 4) |= 1u << ctx.ecx;
-    at<uint32_t>(table, 0x24 + slot * 8) += 1;
-    at<uint32_t>(table, 0x20 + slot * 8) = 0;
-}
-
 // NameMap_NodeCtor: a name map's node built: links ecx and edx (+0, +4), the value (+8) and the 32-byte fixed name
 // (+0xc, its length byte +0x2b) from the source (value +0, name +4); the length is stored into the pushed ecx slot,
 // which the game pops back into ecx
@@ -3594,7 +3096,6 @@ uint32_t NameMap_NodeCtor(X86Context& ctx, uint32_t node, uint32_t src, uint32_t
     at<uint32_t>(esp0, -32) = 0x00015905;  // the call's return address
     const uint32_t edi = ctx.edi;
     ctx.edi = node + 0xC;
-    FixedStr_Copy(ctx, node + 0xC, esp0 - 4, 0x1F, name, int32_t(most), esp0 - 32);
     ctx.edi = edi;
     at<uint8_t>(node, 0x2B) = at<uint8_t>(esp0, -4);
     ctx.ecx = at<uint32_t>(esp0, -4);
@@ -3765,104 +3266,8 @@ constexpr uint32_t kZMallocThunk = 0x00042C10;      // a jump to Z_Malloc
 constexpr uint32_t kSmallHeapInitPool = 0x00044620; // SmallHeap_InitPool(ecx pool; base, size, index, count)
 constexpr uint32_t kAllocatorHooks = 0x009098D8;   // Mem_AlignedAlloc's and Mem_AlignedFree's six hooks
 
-// Heap_Init: a heap's record cleared and given the region [start, end) (its break at start, the region's size as
-// its free bytes +0x484) and the heap to try after it; nothing when the region is empty (eax, ecx and edx then as
-// they were, else the next heap, 0 and the heap as the game leaves them)
-void Heap_Init(X86Context& c, uint32_t heap, uint32_t start, uint32_t end, uint32_t next) {
-    if (start == end) return;
-    for (uint32_t i = 0; i < kHeapSize; i += 4) at<uint32_t>(heap, i) = 0;
-    at<uint32_t>(heap, 0x480) = end;
-    at<uint32_t>(heap, 0x478) = end;
-    at<uint32_t>(heap, 0x488) = 0;
-    at<uint32_t>(heap, 0x48C) = 0;
-    at<uint32_t>(heap, 0x47C) = start;
-    at<uint32_t>(heap, 0x474) = start;
-    at<uint32_t>(heap, 0x484) = end - start;
-    at<uint32_t>(heap, 0x490) = next;
-    c.eax = next, c.ecx = 0, c.edx = heap;
-}
-
-// Heap_CreateFromZone: a heap (this) set up over size bytes taken from the zone heaps; this back
-uint32_t Heap_CreateFromZone(X86Context& c, uint32_t heap, uint32_t size) {
-    const uint32_t start = CallScratch(kZMallocThunk, {}, {size});
-    c.ecx = start + size;
-    Heap_Init(c, heap, start, start + size, 0);
-    return heap;
-}
-
-// Heap_DetachRegion: a heap's region, break, top and free bytes forgotten; -4 when it still has bytes in use, else 1
-uint32_t Heap_DetachRegion(X86Context& c, uint32_t heap) {
-    for (uint32_t off = 0x474; off <= 0x484; off += 4) at<uint32_t>(heap, off) = 0;
-    c.ecx = 0;
-    return at<uint32_t>(heap, 0x488) != 0 ? 0xFFFFFFFCu : 1u;
-}
-
 // a small heap: its pools' count +0 and the pools from +4 (8 at most), the pools' ids' count +0x24 and the ids (16-bit)
 // from +0x28, three flags at +0x38; a pool's blocks lie in [+0x18, +0x1c], its free count +8 and free list +0x24
-
-// SmallHeap_Init: a small heap's pools made from a table (its count +0, then 12-byte entries: base, size, block
-// count), each pool 0x28 bytes from the zone heaps (0 when there is none), with the two flags; this back
-uint32_t SmallHeap_Init(X86Context& c, uint32_t heap, uint32_t table, uint8_t flag0, uint8_t flag2) {
-    at<uint32_t>(heap, 0) = 0;
-    at<uint32_t>(heap, 0x24) = 0;
-    at<uint8_t>(heap, 0x38) = flag0;
-    at<uint8_t>(heap, 0x39) = 0;
-    at<uint8_t>(heap, 0x3A) = flag2;
-    uint32_t index = 0;
-    for (uint32_t e = table + 4; e != table + at<uint32_t>(table, 0) * 12 + 4; e += 12, index++) {
-        uint32_t pool = CallScratch(kZMallocThunk, {}, {0x28});
-        if (pool != 0) {
-            pool = CallScratch(kSmallHeapInitPool, {{&X86Context::ecx, pool}},
-                               {at<uint32_t>(e, 0), at<uint32_t>(e, 8), index & 0xFFFF, at<uint32_t>(e, 4)});
-        }
-        const int32_t pools = int32_t(at<uint32_t>(heap, 0));
-        if (pools < 8) {
-            at<uint32_t>(heap, 4 + uint32_t(pools) * 4) = pool;
-            at<uint32_t>(heap, 0)++;
-        }
-        const int32_t ids = int32_t(at<uint32_t>(heap, 0x24));
-        if (ids < 8) {
-            at<uint16_t>(heap, 0x28 + uint32_t(ids) * 2) = at<uint16_t>(e, 0);
-            at<uint32_t>(heap, 0x24)++;
-        }
-    }
-    (void)c;
-    return heap;
-}
-
-// SmallHeap_Destroy: each pool's blocks and the pool itself freed
-void SmallHeap_Destroy(X86Context& c, uint32_t heap) {
-    for (uint32_t p = heap + 4; p != heap + at<uint32_t>(heap, 0) * 4 + 4; p += 4) {
-        const uint32_t pool = at<uint32_t>(p, 0);
-        if (pool == 0) continue;
-        c.edx = at<uint32_t>(pool, 0x18);
-        CallScratch(kZFree, {}, {c.edx});
-        CallScratch(kZFree, {}, {pool});
-    }
-    c.eax = at<uint32_t>(heap, 0);
-    c.ecx = heap + c.eax * 4 + 4;
-}
-
-// SmallHeap_Free: a block put back on the free list of the pool that holds it (its free count up), else freed to
-// the zone heaps; nothing for 0
-void SmallHeap_Free(X86Context& c, uint32_t heap, uint32_t block) {
-    if (block == 0) return;
-    const uint32_t end = heap + at<uint32_t>(heap, 0) * 4 + 4;
-    for (uint32_t p = heap + 4; p != end; p += 4) {
-        const uint32_t pool = at<uint32_t>(p, 0);
-        if (block >= at<uint32_t>(pool, 0x18) && block <= at<uint32_t>(pool, 0x1C)) {
-            at<uint32_t>(pool, 8)++;
-            const uint32_t head = at<uint32_t>(pool, 0x24);
-            at<uint32_t>(block, 4) = head;
-            at<uint32_t>(pool, 0x24) = block + 4;
-            c.eax = pool, c.ecx = block + 4, c.edx = head;
-            return;
-        }
-    }
-    c.ecx = end, c.edx = end;
-    c.eax = end != heap + 4 ? at<uint32_t>(end, uint32_t(-4)) : 0;  // the last pool looked at, else the count
-    c.eax = CallScratch(kZFree, {}, {block});
-}
 
 // Mem_SetAllocatorHooks: the aligned allocator's six hooks copied from a table
 void Mem_SetAllocatorHooks(X86Context& c, uint32_t hooks) {
@@ -3873,102 +3278,11 @@ void Mem_SetAllocatorHooks(X86Context& c, uint32_t hooks) {
 }
 }  // namespace
 
-// Heap_GetMallInfo: the current heap's summary (dlmalloc's mallinfo) written as 10 words to out, the heap set up
-// first when it has no top chunk (+0x2c; Heap_EnsureInit 0x42f00): the system bytes (+0x464), the free chunks (1 for
-// the top, plus every chunk of the 127 bins from +0x34), the fast chunks of the 10 fast bins from +4 (linked at +8),
-// +0x450, +0x460, +0x470, the fast chunks' bytes, the bytes in use (system bytes less the free ones: the top, the
-// fast chunks and the binned ones, sizes +4 without the low two bits), the free bytes and the top's size. eax out,
-// ecx 0, edx +0x470
-void Heap_GetMallInfo(uint32_t out) {
-    X86Context& c = *t_ctx;
-    const uint32_t heap = Heap_GetCurrent();
-    if (!at<uint32_t>(heap, 0x2C)) CallScratch(0x00042F00, {}, {heap});
-    const uint32_t top = at<uint32_t>(at<uint32_t>(heap, 0x2C), 4) & ~3u;
-    uint32_t free_bytes = top, chunks = 1, fast_chunks = 0, fast_bytes = 0;
-    for (uint32_t b = 0; b < 10; b++)
-        for (uint32_t p = at<uint32_t>(heap, 4 + b * 4); p; p = at<uint32_t>(p, 8)) {
-            fast_chunks++;
-            fast_bytes += at<uint32_t>(p, 4) & ~3u;
-        }
-    free_bytes += fast_bytes;
-    for (uint32_t b = 0; b < 0x7F; b++) {
-        const uint32_t bin = heap + 0x34 + b * 8;
-        for (uint32_t p = at<uint32_t>(bin, 0xC); p != bin; p = at<uint32_t>(p, 0xC)) {
-            chunks++;
-            free_bytes += at<uint32_t>(p, 4) & ~3u;
-        }
-    }
-    const uint32_t info[10] = {at<uint32_t>(heap, 0x464), chunks, fast_chunks, at<uint32_t>(heap, 0x450),
-                               at<uint32_t>(heap, 0x460), at<uint32_t>(heap, 0x470), fast_bytes,
-                               at<uint32_t>(heap, 0x464) - free_bytes, free_bytes, top};
-    for (uint32_t i = 0; i < 10; i++) at<uint32_t>(out, i * 4) = info[i];
-    c.eax = out, c.ecx = 0, c.edx = at<uint32_t>(heap, 0x470);
-}
 }  // namespace
 
 // the hooks' table on the stack
 DECOMP_FUNC(000938F0) {
     decomp::Mem_SetAllocatorHooks(ctx, decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the heap, the region's start and end and the next heap on the stack
-DECOMP_FUNC(00042470) {
-    decomp::Heap_Init(ctx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the heap in ecx, the size on the stack (removed by the function)
-DECOMP_FUNC(00042DA0) {
-    ctx.eax = decomp::Heap_CreateFromZone(ctx, ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 8;
-}
-
-// the heap on the stack
-DECOMP_FUNC(00042560) {
-    ctx.eax = decomp::Heap_DetachRegion(ctx, decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the small heap in ecx; the table and the two flags on the stack (removed by the function)
-DECOMP_FUNC(00044770) {
-    ctx.eax = decomp::SmallHeap_Init(ctx, ctx.ecx, decomp::Arg(ctx, 0), uint8_t(decomp::Arg(ctx, 1)),
-                                     uint8_t(decomp::Arg(ctx, 2)));
-    ctx.esp += 16;
-}
-
-// the small heap in ecx
-DECOMP_FUNC(00044810) {
-    decomp::SmallHeap_Destroy(ctx, ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the small heap in ecx, the block on the stack (removed by the function)
-DECOMP_FUNC(00044910) {
-    decomp::SmallHeap_Free(ctx, ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 8;
-}
-
-DECOMP_FUNC(00042860) {
-    ctx.eax = decomp::Heap_GetCurrent();
-    decomp::ReturnCdecl(ctx);
-}
-
-// the heap on the stack
-DECOMP_FUNC(00042CA0) {
-    ctx.eax = decomp::Heap_SetCurrent(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the index on the stack
-DECOMP_FUNC(00042AC0) {
-    ctx.eax = decomp::Heap_SelectByIndex(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the size on the stack
-DECOMP_FUNC(00042830) {
-    ctx.eax = decomp::Heap_Sbrk(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -3979,38 +3293,8 @@ DECOMP_FUNC(00042680) {
 }
 
 // the heap and the block on the stack
-DECOMP_FUNC(00042710) {
-    decomp::Heap_FreeIn(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the heap in ecx, the block on the stack (removed by the function)
-DECOMP_FUNC(00042E30) {
-    decomp::Heap_FreeIn(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 8;
-}
-
-// the heap and the block on the stack
 DECOMP_FUNC(00042870) {
     ctx.eax = decomp::Heap_FreeFromOwner(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the alignment and the size on the stack
-DECOMP_FUNC(00042AF0) {
-    ctx.eax = decomp::Heap_AllocAligned(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
-
-// Heap_Alloc16: 16-byte aligned; the size on the stack
-DECOMP_FUNC(00042C30) {
-    ctx.eax = decomp::Heap_AllocAligned(0x10, decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-// Heap_Alloc16_2: the same; the size on the stack
-DECOMP_FUNC(00042C40) {
-    ctx.eax = decomp::Heap_AllocAligned(0x10, decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -4062,13 +3346,6 @@ DECOMP_FUNC(000C93D0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the buffer, the length's address, the most and the string on the stack
-DECOMP_FUNC(00044330) {
-    using decomp::Arg;
-    decomp::Str_AppendBounded(ctx, Arg(ctx, 0), Arg(ctx, 1), int32_t(Arg(ctx, 2)), Arg(ctx, 3));
-    decomp::ReturnCdecl(ctx);
-}
-
 // the angles in edi, out in esi
 DECOMP_FUNC(00013C60) {
     decomp::AnglesToForward(ctx, ctx.edi, ctx.esi, ctx.esp);
@@ -4087,23 +3364,9 @@ DECOMP_FUNC(000C9940) {
     decomp::ReturnCdecl(ctx);
 }
 
-// IntHashMap_Find: the map in esi, the key's address in ecx, out in eax
-DECOMP_FUNC(00014E40) {
-    decomp::HashMap_FindKey<true>(ctx, ctx.esi, ctx.ecx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 // UintHashMap_Find: the same with unsigned keys
 DECOMP_FUNC(000289C0) {
     decomp::HashMap_FindKey<false>(ctx, ctx.esi, ctx.ecx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-// dest, the length's address, n, the string and the most on the stack
-DECOMP_FUNC(00044370) {
-    using decomp::Arg;
-    ctx.eax = decomp::FixedStr_Copy(ctx, Arg(ctx, 0), Arg(ctx, 1), int32_t(Arg(ctx, 2)), Arg(ctx, 3),
-                                    int32_t(Arg(ctx, 4)), ctx.esp);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -4135,12 +3398,6 @@ DECOMP_FUNC(0001B880) {
 DECOMP_FUNC(00015790) {
     decomp::std_vector_Erase4_2(ctx, ctx.ebx, ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp);
     ctx.esp += 12;
-}
-
-// the table in esi, the handle on the stack (removed by the function)
-DECOMP_FUNC(00014850) {
-    decomp::HandleTable256_Free(ctx, ctx.esi, decomp::Arg(ctx, 0), ctx.esp);
-    ctx.esp += 8;
 }
 
 // the node in esi, its links in ecx and edx, the source in eax
@@ -4179,59 +3436,8 @@ namespace {
 
 constexpr uint32_t kFtol = 0x001F0BF4;  // the C library's _ftol (st0 to eax, popped)
 
-// a float to an int by _ftol, the way the game's fld/call pair does it (ecx and edx as _ftol leaves them)
-uint32_t Ftol(float f) {
-    x87_push(*t_ctx, double(f));
-    return CallScratch(kFtol, {}, {});
-}
-
-X86Xmm Splat(float f) {
-    X86Xmm x;
-    for (uint32_t i = 0; i < 4; i++) x.f[i] = f;
-    return x;
-}
-
-// apsColor_PackScaled: a colour (r, g, b and an alpha of 1, the colour's own alpha unused) times a scale vector
-// (16-byte aligned) times 255, clamped to [0, 255] lane by lane (maxps then minps), packed as ARGB bytes by _ftol;
-// xmm0..xmm3 as the game leaves them
-uint32_t apsColor_PackScaled(X86Context& c, uint32_t color, uint32_t scale) {
-    const float k255 = g(0x0083EB8C), one = g(0x0083EB20), zero = g(0x0083EAFC);
-    X86Xmm s;
-    for (uint32_t i = 0; i < 4; i++) s.u[i] = at<uint32_t>(scale, i * 4);
-    X86Xmm v;
-    v.u[0] = at<uint32_t>(color, 0), v.u[1] = at<uint32_t>(color, 4), v.u[2] = at<uint32_t>(color, 8);
-    v.f[3] = one;
-    const X86Xmm k = Splat(k255), lo = Splat(zero);
-    X86Xmm p;
-    for (uint32_t i = 0; i < 4; i++) {
-        const float a = s.f[i] * k.f[i];
-        p.f[i] = a * v.f[i];
-    }
-    X86Xmm hi = lo;  // maxps: zero where it is the larger, else the product
-    for (uint32_t i = 0; i < 4; i++) hi.u[i] = lo.f[i] > p.f[i] ? lo.u[i] : p.u[i];
-    X86Xmm out = k;  // minps: 255 where it is the smaller, else that
-    for (uint32_t i = 0; i < 4; i++) out.u[i] = k.f[i] < hi.f[i] ? k.u[i] : hi.u[i];
-    c.xmm[0] = k, c.xmm[1] = out, c.xmm[2] = hi, c.xmm[3] = lo;
-    c.ecx = color;
-    uint32_t packed = Ftol(out.f[3]) << 8;
-    packed = (packed | Ftol(out.f[0])) << 8;
-    packed = (packed | Ftol(out.f[1])) << 8;
-    return Ftol(out.f[2]) | packed;
-}
 }  // namespace
 }  // namespace
-
-// the colour and the scale vector on the stack
-DECOMP_FUNC(000A7670) {
-    ctx.eax = decomp::apsColor_PackScaled(ctx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the summary's address on the stack
-DECOMP_FUNC(00043020) {
-    decomp::Heap_GetMallInfo(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from qcommon_glue.cpp ----
 // Small engine-core functions that hand their work on: three of the stream's zone loaders (anim trees, dcg, the
@@ -4304,103 +3510,7 @@ constexpr uint32_t kOne = 0x0083EB20;      // 1.0f
 constexpr uint32_t kHalf = 0x0083EB24;     // 0.5f
 constexpr uint32_t kTinyLen = 0x0083EFFC;  // below this length a rotation is the identity
 
-void SetLanes(X86Xmm& x, float a, float b, float c, float d) {
-    x.f[0] = a, x.f[1] = b, x.f[2] = c, x.f[3] = d;
-}
-
-// the SSE length of a 4-lane vector's first three lanes as the game takes it: x*x + y*y + z*z, and when that is not
-// equal to the constant's first lane (zero), its square root by rsqrtss and one Newton step with the two constants
-// (the recompiled rsqrtss is exact, and so is this one); an equal or not-a-number sum is returned as it is
-float SseLength(float x, float y, float z, uint32_t zero, uint32_t three, uint32_t half, bool* copied = nullptr) {
-    const float xx = x * x, yy = y * y, zz = z * z;
-    float sum = xx + yy;
-    sum = sum + zz;
-    if (copied) *copied = sum == g(zero) || sum != sum;
-    if (sum == g(zero) || sum != sum) return sum;
-    const float r = 1.0f / std::sqrt(sum);
-    const float x0 = sum * r;
-    const float x4 = x0 * r;
-    float v = g(three) - x4;
-    v = v * x0;
-    v = v * g(half);
-    return v;
-}
 }  // namespace
-
-// Mat34_FromAxisSinCos: the 3x4 rotation matrix (rows of four floats) about the unit axis (16 bytes) by the angle of
-// sine s and cosine co, each term as the game's SSE takes it (t = 1 - co: xx*t + co, xy*t + z*s, xz*t - y*s, ...);
-// each row's fourth float repeats its first. eax the third row, ecx and edx its last two floats
-void Mat34_FromAxisSinCos(X86Context& c, uint32_t out, const float axis[4], float s, float co) {
-    const float t = g(kOne) - co;
-    const float a0 = axis[0], a1 = axis[1], a2 = axis[2];
-    const float p00 = a0 * a0, p01 = a0 * a1, p02 = a0 * a2, p12 = a1 * a2, p11 = a1 * a1, p22 = a2 * a2;
-    const float t00 = p00 * t, t01 = p01 * t, t02 = p02 * t, t12 = p12 * t, t11 = p11 * t, t22 = p22 * t;
-    const float s0 = a0 * s, s1 = a1 * s, s2 = a2 * s;
-    const float row0[4] = {t00 + co, s2 + t01, t02 - s1, t00 + co};
-    const float row1[4] = {t01 - s2, t11 + co, s0 + t12, t01 - s2};
-    const float row2[4] = {s1 + t02, t12 - s0, t22 + co, s1 + t02};
-    for (int i = 0; i < 4; i++) {
-        at<float>(out, i * 4) = row0[i];
-        at<float>(out, 0x10 + i * 4) = row1[i];
-        at<float>(out, 0x20 + i * 4) = row2[i];
-    }
-    c.eax = out + 0x20;
-    c.ecx = at<uint32_t>(out, 0x28);
-    c.edx = at<uint32_t>(out, 0x2C);
-}
-
-// Mat34_FromRotationVector: the rotation about v (16 bytes) by its length times scale (x87): the identity
-// (Matrix_Identity) when the length is below 0x0083effc; else the axis v over its length and the sine and cosine of
-// the angle (the recompiled fsin and fcos)
-void Mat34_FromRotationVector(X86Context& c, uint32_t out, uint32_t v, float scale) {
-    float vv[4];
-    for (int i = 0; i < 4; i++) vv[i] = at<float>(v, i * 4);
-    const float len = SseLength(vv[0], vv[1], vv[2], 0x007CD650, 0x007CD630, 0x007CD640);
-    if (g(kTinyLen) > len) {
-        CallScratch(0x0001C140, {}, {out});
-        return;
-    }
-    const double angle = X87(double(len) * double(scale));
-    const float inv = g(kOne) / len;
-    float axis[4];
-    for (int i = 0; i < 4; i++) axis[i] = inv * vv[i];
-    const float co = float(std::cos(angle));
-    const float s = float(std::sin(angle));
-    Mat34_FromAxisSinCos(c, out, axis, s, co);
-}
-
-// Mat34_RotationBetweenVectors: the rotation taking a to b (16 bytes each): about their cross product, the identity
-// (Matrix_Identity) when its squared length is below 0x0083effc; the sine and cosine from the cross product's length
-// and the dot product over their joint length (x87)
-void Mat34_RotationBetweenVectors(X86Context& c, uint32_t out, uint32_t a, uint32_t b) {
-    float av[4], bv[4];
-    for (int i = 0; i < 4; i++) av[i] = at<float>(a, i * 4), bv[i] = at<float>(b, i * 4);
-    // (a1 b2 - a2 b1, a2 b0 - a0 b2, a0 b1 - a1 b0) from the game's two shuffled products
-    const float m0 = av[0] * bv[1], n0 = av[1] * bv[0];
-    const float m1 = av[1] * bv[2], n1 = av[2] * bv[1];
-    const float m2 = av[2] * bv[0], n2 = av[0] * bv[2];
-    const float m3 = av[3] * bv[3], n3 = av[3] * bv[3];
-    const float cross[4] = {m1 - n1, m2 - n2, m0 - n0, m3 - n3};
-    const float c0 = cross[0] * cross[0], c1 = cross[1] * cross[1], c2 = cross[2] * cross[2];
-    float len2 = c0 + c1;
-    len2 = len2 + c2;
-    if (g(kTinyLen) > len2) {
-        CallScratch(0x0001C140, {}, {out});
-        return;
-    }
-    const float len = float(X87(std::sqrt(double(len2))));
-    const float inv = float(X87(double(g(kOne)) / double(len)));
-    float axis[4];
-    for (int i = 0; i < 4; i++) axis[i] = cross[i] * inv;
-    const float p0 = av[0] * bv[0], p1 = av[1] * bv[1], p2 = av[2] * bv[2];
-    float dot = p0 + p1;
-    dot = dot + p2;
-    const double dd = X87(double(dot) * double(dot));
-    const double ll = X87(double(len) * double(len));
-    const float norm = float(X87(std::sqrt(X87(dd + ll))));
-    const float k = g(kOne) / norm;
-    Mat34_FromAxisSinCos(c, out, axis, k * len, k * dot);
-}
 
 // Mat44_InverseRigid_2: the inverse of a rigid 4x4 matrix (rows of four floats): the rotation transposed (each row's
 // fourth float the third row's matching one) and the translation the transposed rows times the old one, its signs
@@ -4433,63 +3543,6 @@ void Mat44_InverseRigid_2(X86Context& c, uint32_t out, uint32_t in) {
     c.eax = res[1], c.ecx = res[2], c.edx = res[3];
 }
 
-// FastAcos: the arc cosine of x by the game's polynomials: below 0x0083eb24 in size the odd series in |x|, else the
-// one in sqrt((1 - |x|) / 2) (x87); the series (negated for a negative x) kept in x's stack slot and taken from
-// 0x0083ed0c in x87, which is the answer; xmm0 the series, xmm1 its negation or 0
-double FastAcos(uint32_t slot) {
-    const float x = at<float>(slot, 0);
-    const float a = std::fabs(x);
-    float r;
-    if (g(kHalf) > a) {
-        const float a2 = a * a;
-        const float a3 = a2 * a;
-        const float a5 = a3 * a2;
-        const float a7 = a5 * a2;
-        const float t1 = a3 * g(0x0083EE9C);
-        const float t2 = a5 * g(0x0083EE98);
-        r = a7 * g(0x0083EE94);
-        r = r + t2;
-        r = r + t1;
-        r = r + a;
-    } else {
-        double d = X87(double(g(kOne)) - double(a));
-        d = X87(d * double(g(kHalf)));
-        const float s = float(X87(std::sqrt(std::fabs(d))));
-        const float s2 = s * s;
-        const float s3 = s2 * s;
-        const float s5 = s3 * s2;
-        const float s7 = s5 * s2;
-        const float t3 = s * g(0x0083EBA8);
-        const float t1 = s3 * g(0x0083EE90);
-        const float t2 = s5 * g(0x0083ED2C);
-        r = s7 * g(0x0083EE8C);
-        r = r - t2;
-        r = r - t1;
-        r = r - t3;
-        r = r + g(0x0083EE88);
-    }
-    SetLanes(t_ctx->xmm[0], r, 0.0f, 0.0f, 0.0f);
-    SetLanes(t_ctx->xmm[1], 0.0f, 0.0f, 0.0f, 0.0f);
-    if (0.0f > x) r = 0.0f - r, t_ctx->xmm[1].f[0] = r;
-    at<float>(slot, 0) = r;
-    return X87(double(g(0x0083ED0C)) - double(r));
-}
-
-// RayPlaneIntersectFrac: the ray's fraction for the plane through q with normal n (16 bytes each), as the game takes
-// it: n.(p - q) over n.dir; the constant 0x007cc950 when |n.dir| is below 0x0083ed50
-double RayPlaneIntersectFrac(uint32_t p, uint32_t n, uint32_t q, uint32_t dir) {
-    float nv[4];
-    for (int i = 0; i < 4; i++) nv[i] = at<float>(n, i * 4);
-    const float d0 = nv[0] * at<float>(dir, 0), d1 = nv[1] * at<float>(dir, 4), d2 = nv[2] * at<float>(dir, 8);
-    float denom = d0 + d1;
-    denom = denom + d2;
-    if (g(0x0083ED50) > std::fabs(denom)) return double(g(0x007CC950));
-    float e[3];
-    for (int i = 0; i < 3; i++) e[i] = nv[i] * (at<float>(p, i * 4) - at<float>(q, i * 4));
-    float num = e[0] + e[1];
-    num = num + e[2];
-    return double(num / denom);
-}
 }  // namespace
 
 using decomp::Arg;
@@ -4498,33 +3551,6 @@ using decomp::Arg;
 DECOMP_FUNC(000B8ED0) {
     float axis[4];
     for (uint32_t i = 0; i < 4; i++) axis[i] = decomp::at<float>(Arg(ctx, 1), i * 4);
-    decomp::Mat34_FromAxisSinCos(ctx, Arg(ctx, 0), axis, decomp::ArgF(ctx, 2), decomp::ArgF(ctx, 3));
-    decomp::ReturnCdecl(ctx);
-}
-
-// Mat34_FromRotationVector: out, the vector and the scale on the stack
-DECOMP_FUNC(000B9080) {
-    decomp::Mat34_FromRotationVector(ctx, Arg(ctx, 0), Arg(ctx, 1), decomp::ArgF(ctx, 2));
-    decomp::ReturnCdecl(ctx);
-}
-
-// Mat34_RotationBetweenVectors: out, a and b on the stack
-DECOMP_FUNC(000B9180) {
-    decomp::Mat34_RotationBetweenVectors(ctx, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2));
-    decomp::ReturnCdecl(ctx);
-}
-
-// FastAcos: x on the stack; the answer in st0
-DECOMP_FUNC(000A7570) {
-    const double r = decomp::FastAcos(ctx.esp + 4);
-    x87_push(ctx, r);
-    decomp::ReturnCdecl(ctx);
-}
-
-// RayPlaneIntersectFrac: p, n, q and dir on the stack; the answer in st0
-DECOMP_FUNC(000AFF30) {
-    const double r = decomp::RayPlaneIntersectFrac(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3));
-    x87_push(ctx, r);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -4573,19 +3599,6 @@ void DynArray_Erase12(uint32_t first, uint32_t array, uint32_t last) {
     ctx.eax = dst, ctx.edx = count;
 }
 }  // namespace
-
-// Heap_MallInfo: the heap's allocation summary taken (Heap_GetMallInfo 0x00043020) into the game's frame and dropped;
-// eax, ecx and edx as that call leaves them
-DECOMP_FUNC(00043150) {
-    const uint32_t info = ctx.esp - 0x28;
-    const uint32_t entry = ctx.esp;
-    {
-        decomp::GameEsp esp(info);
-        decomp::CallScratch(0x00043020, {{&X86Context::eax, info}}, {info});
-    }
-    ctx.esp = entry;
-    decomp::ReturnCdecl(ctx);
-}
 
 // first in eax; the array and last on the stack, removed on return
 DECOMP_FUNC(0001EFD0) {
@@ -6043,16 +5056,6 @@ DECOMP_FUNC(00129210) { ScrField_InitInt(ctx, 0x00129210, 0xE2C9CCDD, kUndefined
 DECOMP_FUNC(00129250) { ScrField_IsIntSet(ctx, 0x00129250, 0xE2C9CCDD, kUndefinedInt); }
 DECOMP_FUNC(001292B0) { ScrField_InitInt(ctx, 0x001292B0, 0x7F3C9F90, kUndefinedInt); }
 DECOMP_FUNC(00129350) { ScrField_InitByte(ctx, 0x00129350, 0x19738AF8); }
-DECOMP_FUNC(00129830) { ScrField_IsIntSet(ctx, 0x00129830, 0x9A652FCD, kUndefinedInt); }
-DECOMP_FUNC(00129BC0) { ScrField_InitFloat(ctx, 0x00129BC0, 0x8166D37C); }
-DECOMP_FUNC(00129C10) { ScrField_IsFloatSet(ctx, 0x00129C10, 0x8166D37C); }
-DECOMP_FUNC(00129CF0) { ScrField_IsFloatSet(ctx, 0x00129CF0, 0x2297B461); }
-DECOMP_FUNC(00129ED0) { ScrField_InitFloat(ctx, 0x00129ED0, 0xA22FA6BA); }
-DECOMP_FUNC(00129F20) { ScrField_IsFloatSet(ctx, 0x00129F20, 0xA22FA6BA); }
-DECOMP_FUNC(0012A9E0) { ScrField_InitFloat(ctx, 0x0012A9E0, 0x35EE66AF); }
-DECOMP_FUNC(0012AA30) { ScrField_IsFloatSet(ctx, 0x0012AA30, 0x35EE66AF); }
-DECOMP_FUNC(0012AD00) { ScrField_InitZero(ctx, 0x0012AD00, 0x6BD99ABB); }
-DECOMP_FUNC(0012B400) { ScrField_InitFloat(ctx, 0x0012B400, 0xDF09FD77); }
 DECOMP_FUNC(0012B450) { ScrField_IsFloatSet(ctx, 0x0012B450, 0xDF09FD77); }
 DECOMP_FUNC(0012B580) { ScrField_InitFloat(ctx, 0x0012B580, 0x3873520A); }
 DECOMP_FUNC(0012B660) { ScrField_InitString(ctx, 0x0012B660, 0x1A7E7545, 0x00458DA0); }
@@ -7040,27 +6043,10 @@ DECOMP_FUNC(00028BD0) { PtrVector_CopyConstruct2(ctx); }
 using decomp::Arg;
 namespace decomp {
 
-// LoadBits_Progress: a load's progress from its two 64-bit masks (eax: words +0/+4 and +8/+0xc): 0x83eb24 (one half)
-// added in xmm0 for each bit set in either, bit by bit from 0 to 63, first mask then second. xmm1 the half, ecx 64,
-// edx 66 as the game's unrolled loop leaves them
-void LoadBits_Progress(X86Context& c, uint32_t bits) {
-    const float half = g(0x0083EB24);
-    float sum = 0.0f;
-    for (uint32_t b = 0; b < 64; b++) {
-        const uint32_t word = (b >> 5) * 4, mask = 1u << (b & 31);
-        if (at<uint32_t>(bits, word) & mask) sum = sum + half;
-        if (at<uint32_t>(bits, word + 8) & mask) sum = sum + half;
-    }
-    for (int i = 1; i < 4; i++) c.xmm[0].u[i] = c.xmm[1].u[i] = 0;
-    c.xmm[0].f[0] = sum;
-    c.xmm[1].f[0] = half;
-    c.ecx = 0x40, c.edx = 0x42;
-}
 }  // namespace
 
 // the masks in eax; the progress in xmm0
 DECOMP_FUNC(00024A30) {
-    decomp::LoadBits_Progress(ctx, ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
 

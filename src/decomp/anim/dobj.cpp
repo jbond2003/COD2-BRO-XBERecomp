@@ -136,13 +136,6 @@ uint32_t XModel_FirstLod(uint32_t model) {
     return k;
 }
 
-// XModel_GetBoneCount (cdecl: model): the bone count (+0x10) of the first level's parts' skeleton (+8), 0 without one
-uint32_t XModel_GetBoneCount(uint32_t model) {
-    const uint32_t k = XModel_FirstLod(model);
-    if (at<uint32_t>(at<uint32_t>(model + k * 4, 0x24), 8) == 0) return 0;
-    return at<uint32_t>(at<uint32_t>(at<uint32_t>(model + k * 4, 0x24), 8), 0x10);
-}
-
 // XModel_GetLodParts (level in eax, model in edx): the parts (+8) of that level, or of the first one with parts for a
 // negative level
 uint32_t XModel_GetLodParts(uint32_t model, int32_t lod) {
@@ -322,17 +315,6 @@ uint32_t DObj_GetBoneParent(uint32_t obj, uint32_t bone, uint32_t slot) {
     return at<uint32_t>(at<uint32_t>(parts, 0x14) + i * 12, 8);
 }
 
-// DObj_GetBoneBasePose (stdcall: object, bone): the bone's base pose (0x30 bytes each at parts +4, count +0; an
-// index out of range taken as 0); past the last bone the first model's skeleton's (+0x20) +4
-uint32_t DObj_GetBoneBasePose(uint32_t obj, uint32_t bone, uint32_t slot) {
-    uint32_t parts = 0, base = 0, model = 0;
-    if (!DObj_FindBoneModel(obj, bone, slot, parts, base, model))
-        return at<uint32_t>(at<uint32_t>(at<uint32_t>(obj, 0x38), 0x20), 4);
-    uint32_t i = bone - base;
-    if (i >= at<uint32_t>(parts, 0)) i = 0;
-    return i * 0x30 + at<uint32_t>(parts, 4);
-}
-
 // the release of an object's anim states (+0x68 on, 0x86da0 then 0x939b0), in its memory context (+0x34 unless -1;
 // 0x95f5d0 kept in the game's local)
 struct InContext {
@@ -406,28 +388,6 @@ uint32_t XModel_FreeAnimStates(uint32_t obj, uint32_t eax) {
     return context.Leave(eax);
 }
 
-// DObj_GetTransformedBounds (axis in eax; cdecl: object, &mins, &maxs): the bounds, from 0x82eed0 / 0x83ef2c, of
-// each model's box (+0x38 on, count +0x2e; the box at the model's start) turned by the axis, in the game's aligned
-// frame. eax maxs
-uint32_t DObj_GetTransformedBounds(uint32_t axis, uint32_t obj, uint32_t mins, uint32_t maxs, uint32_t esp) {
-    const uint32_t frame = (esp - 4) & ~0x0Fu;
-    const uint32_t bounds = frame - 0x20;
-    for (uint32_t k = 0; k < 4; k++) {
-        at<uint32_t>(bounds, k * 4) = title_global<uint32_t>(0x0082EED0);
-        at<uint32_t>(bounds, 0x10 + k * 4) = title_global<uint32_t>(0x0083EF2C);
-    }
-    for (int32_t i = 0; i < int32_t(at<uint8_t>(obj, 0x2E)); i++)
-        Bounds_AddPoints8(at<uint32_t>(obj + uint32_t(i) * 4, 0x38), axis, bounds, frame - 0x44);
-    for (uint32_t k = 0; k < 3; k++) {
-        at<uint32_t>(mins, k * 4) = at<uint32_t>(bounds, k * 4);
-        at<uint32_t>(maxs, k * 4) = at<uint32_t>(bounds, 0x10 + k * 4);
-    }
-    auto& x = t_ctx->xmm[0];
-    x.u[0] = at<uint32_t>(bounds, 0x18);
-    x.u[1] = x.u[2] = x.u[3] = 0;
-    return maxs;
-}
-
 // DObj_GetBoneIndex (object in eax; stdcall: name): the index, run on through the models (+0x38, count +0x2e), of
 // the first bone with that name (12-byte entries at parts +0x14, the name at +4), or -1. The game keeps its model
 // pointer in the name's argument slot
@@ -456,46 +416,6 @@ uint32_t DObj_GetBoneIndex(uint32_t obj, uint32_t name, uint32_t slot) {
     return 0xFFFFFFFF;
 }
 
-// BoneMatrix_Load (source in eax, destination in ecx): the four rows of a bone matrix (x y z, 16 bytes apart) into
-// four 16-byte rows {x, y, z, x}. The game leaves the last row in xmm0, its z and y in xmm1 and xmm2, its z in eax,
-// its x in edx and the last row's address in ecx
-void BoneMatrix_Load(uint32_t src, uint32_t dst) {
-    for (uint32_t r = 0; r < 4; r++) {
-        const uint32_t x = at<uint32_t>(src, r * 0x10);
-        const uint32_t y = at<uint32_t>(src, r * 0x10 + 4);
-        const uint32_t z = at<uint32_t>(src, r * 0x10 + 8);
-        at<uint32_t>(dst, r * 0x10) = x;
-        at<uint32_t>(dst, r * 0x10 + 4) = y;
-        at<uint32_t>(dst, r * 0x10 + 8) = z;
-        at<uint32_t>(dst, r * 0x10 + 12) = x;
-    }
-    auto& c = *t_ctx;
-    for (uint32_t k = 0; k < 4; k++) c.xmm[0].u[k] = at<uint32_t>(dst, 0x30 + k * 4);
-    c.xmm[1].u[0] = at<uint32_t>(src, 0x38);
-    c.xmm[2].u[0] = at<uint32_t>(src, 0x34);
-    for (uint32_t k = 1; k < 4; k++) c.xmm[1].u[k] = c.xmm[2].u[k] = 0;
-    c.eax = at<uint32_t>(src, 0x38);
-    c.edx = at<uint32_t>(src, 0x30);
-    c.ecx = dst + 0x30;
-}
-
-// BoneMatrix_Store (destination in eax, source in ecx): x y z of four 16-byte rows into a bone matrix, the fourth
-// dwords left. The game leaves the last row's z in xmm0 and edx, its w in ecx, {z, z, k, k} in xmm2 and k (16 bytes
-// at 0x82ecb0) in xmm1
-void BoneMatrix_Store(uint32_t dst, uint32_t src) {
-    for (uint32_t r = 0; r < 4; r++)
-        for (uint32_t k = 0; k < 3; k++) at<uint32_t>(dst, r * 0x10 + k * 4) = at<uint32_t>(src, r * 0x10 + k * 4);
-    auto& c = *t_ctx;
-    const uint32_t z = at<uint32_t>(src, 0x38);
-    for (uint32_t k = 0; k < 4; k++) c.xmm[1].u[k] = title_global<uint32_t>(0x0082ECB0 + k * 4);
-    c.xmm[2].u[0] = c.xmm[2].u[1] = z;
-    c.xmm[2].u[2] = c.xmm[2].u[3] = c.xmm[1].u[0];
-    c.xmm[0].u[0] = z;
-    c.xmm[0].u[1] = c.xmm[0].u[2] = c.xmm[0].u[3] = 0;
-    c.edx = z;
-    c.ecx = at<uint32_t>(src, 0x3C);
-}
-
 // DObj_CreateSkeleton (cdecl: object, its slot written): the bone matrices (+0x20: a 0x30-byte header cleared, then
 // 0x40 bytes per bone, count +0x2f) from the object's memory context (+0x34, -1 for none) or the heap, 16-aligned,
 // then every model's base pose (DObj_CalcBasePose); returns the model count
@@ -517,39 +437,6 @@ uint32_t DObj_CreateSkeleton(uint32_t obj, uint32_t slot) {
     return calls == 0 ? eax : uint32_t(calls);
 }
 
-// DObj_UpdateSkeleton (cdecl: object, bone): the skeleton again after a bone (counted over all models) changed. The
-// bone's model (one past the last counts as model 0) has the bone's descendants recomputed (0x23db60, with the
-// bone's index in that model), the models after it their whole skeletons (0x23df00), each hanging from its parent
-// bone (+0x58, 0xff none) of the matrices (+0x20, 0x40 bytes each from +0x30). eax as the game leaves it
-uint32_t DObj_UpdateSkeleton(uint32_t obj, int32_t bone) {
-    const uint32_t bones = at<uint32_t>(obj, 0x20);
-    const int32_t n = at<uint8_t>(obj, 0x2E);
-    if (n <= 0) return 0;
-    int32_t m = 0;
-    int32_t base = 0;
-    for (int32_t i = 0; i < n; i++) {
-        const int32_t count = int32_t(XModel_GetBoneCount(at<uint32_t>(obj + uint32_t(i) * 4, 0x38)));
-        if (bone < base + count) {
-            m = i;
-            break;
-        }
-        base += count;
-    }
-    // the calls at the game's stack depth
-    const uint32_t saved = t_ctx->esp;
-    t_ctx->esp = saved - 0x20;
-    for (int32_t j = m; j < int32_t(at<uint8_t>(obj, 0x2E)); j++) {
-        const uint8_t p = at<uint8_t>(obj + uint32_t(j), 0x58);
-        const uint32_t attach = p == 0xFF ? 0 : (uint32_t(p) << 6) + bones + 0x30;
-        const uint32_t matrices = (uint32_t(at<uint8_t>(obj + uint32_t(j), 0x60)) << 6) + bones + 0x30;
-        const uint32_t model = at<uint32_t>(obj + uint32_t(j) * 4, 0x38);
-        if (j == m) Call(0x0023DB60, {model, matrices, uint32_t(bone - base)});
-        else Call(0x0023DF00, {model, matrices, attach});
-    }
-    t_ctx->esp = saved;
-    return obj;
-}
-
 // XModel_TransformBones (cdecl: model, bones, parent): the model's bones (the first level's count, 0x40 bytes each)
 // moved under the parent's matrix, row by row in packed SSE: rotation rows (x * p0 + y * p1) + z * p2, the
 // translation ((p3 + x * p0) + y * p1) + z * p2; the rows go through BoneMatrix_Load and BoneMatrix_Store
@@ -558,10 +445,8 @@ void XModel_TransformBones(uint32_t model, uint32_t bones, uint32_t parent) {
     const int32_t n = int32_t(at<uint32_t>(at<uint32_t>(at<uint32_t>(model + k * 4, 0x24), 8), 0x10));
     GuestArray<uint32_t, 48> rows({});
     const uint32_t p = rows.addr(), b = p + 0x40, out = p + 0x80;
-    BoneMatrix_Load(parent, p);
     for (int32_t i = 0; i < n; i++) {
         const uint32_t bone = bones + uint32_t(i) * 0x40;
-        BoneMatrix_Load(bone, b);
         for (uint32_t r = 0; r < 4; r++) {
             const float x = at<float>(b, r * 0x10);
             const float y = at<float>(b, r * 0x10 + 4);
@@ -581,7 +466,6 @@ void XModel_TransformBones(uint32_t model, uint32_t bones, uint32_t parent) {
                 at<float>(out, r * 0x10 + l * 4) = v;
             }
         }
-        BoneMatrix_Store(bone, out);
         // the registers the game leaves: eax the bone, xmm3 the last row, xmm4 its x, xmm5 and xmm6 the third row's
         // z and y terms
         auto& c = *t_ctx;
@@ -633,82 +517,9 @@ void PutRow(uint32_t addr, const X86Xmm& r) {
 }
 }  // namespace
 
-// a bone's matrix rows (out, 16 bytes each) from its base pose (0x30 bytes: rotation rows, translation) under the
-// parent's rows (pr, from BoneMatrix_Load): rows (p0 * x + p1 * y) + p2 * z, the translation ((p3 + p0 * x) + p1 * y)
-// + p2 * z, in packed SSE in the game's register order (xmm0-6 left as the game leaves them)
-void PoseUnderParent(uint32_t pr, uint32_t pose, uint32_t out) {
-    auto& x = t_ctx->xmm;
-    auto B = [&](uint32_t k) { return Splat(at<float>(pose, k * 4)); };
-    x[0] = Row(pr + 0x20);
-    x[1] = B(2);
-    x[2] = x[0], MulPs(x[2], x[1]);
-    x[1] = Row(pr + 0x10);
-    x[4] = x[2];
-    x[2] = B(1);
-    x[3] = x[1], MulPs(x[3], x[2]);
-    x[2] = Row(pr);
-    x[5] = x[3];
-    x[3] = B(0);
-    x[6] = x[2], MulPs(x[6], x[3]);
-    AddPs(x[6], x[5]), AddPs(x[6], x[4]);
-    PutRow(out, x[6]);
-    for (uint32_t r = 1; r < 3; r++) {
-        x[3] = B(r * 3 + 2), x[4] = x[0], MulPs(x[4], x[3]);
-        x[3] = B(r * 3 + 1), x[5] = x[1], MulPs(x[5], x[3]);
-        x[3] = B(r * 3), x[6] = x[2], MulPs(x[6], x[3]);
-        AddPs(x[6], x[5]), AddPs(x[6], x[4]);
-        PutRow(out + r * 0x10, x[6]);
-    }
-    x[3] = B(11), MulPs(x[0], x[3]), x[3] = x[0];
-    x[0] = B(10), MulPs(x[1], x[0]);
-    x[0] = B(9), MulPs(x[2], x[0]);
-    x[0] = Row(pr + 0x30);
-    AddPs(x[0], x[2]), AddPs(x[0], x[1]), AddPs(x[0], x[3]);
-    PutRow(out + 0x30, x[0]);
-}
-
-// a root bone's rows (out) from its base pose alone (the rows' fourth words, which BoneMatrix_Store leaves, are not
-// set but the translation's)
-void PoseAlone(uint32_t pose, uint32_t out) {
-    for (uint32_t r = 0; r < 3; r++)
-        for (uint32_t k = 0; k < 3; k++) at<uint32_t>(out, r * 0x10 + k * 4) = at<uint32_t>(pose, r * 0x0C + k * 4);
-    PutRow(out + 0x30, Row(pose + 0x24));
-}
-
 // a model's first level's parts (+8 of its first level with parts)
 uint32_t XModel_FirstParts(uint32_t model) {
     return at<uint32_t>(at<uint32_t>(model + XModel_FirstLod(model) * 4, 0x24), 8);
-}
-
-// XModel_CalcBoneChildren (cdecl: model, matrices, parent): every bone after the parent (the first level's parts' +8
-// skeleton: count +0x10, 12-byte entries from +0x14 with the parent at +8) whose parent it is gets its matrix (0x40
-// bytes each) from its base pose (0x30 bytes each from the parts' +4, count +0) under the parent's matrix
-// (PoseUnderParent through BoneMatrix_Load and BoneMatrix_Store), then its own children the same way; with parent -1
-// the root bones take their pose alone. Returns the bone count. esp the function's entry esp
-uint32_t XModel_CalcBoneChildren(uint32_t model, uint32_t matrices, int32_t parent, uint32_t esp) {
-    // the game's frame (16-aligned), where its rows are kept
-    const uint32_t frame = ((esp - 4) & ~0xFu) - 0x180;
-    GameEsp ge(frame);
-    const uint32_t parts = XModel_FirstParts(model);
-    const int32_t count = at<int32_t>(parts, 0x10);
-    for (int32_t b = parent + 1; b < count; b++) {
-        const uint32_t dst = matrices + uint32_t(b) * 0x40;
-        const uint32_t i = uint32_t(b) < at<uint32_t>(parts, 0x10) ? uint32_t(b) : 0;
-        const int32_t p = at<int32_t>(at<uint32_t>(parts, 0x14), i * 12 + 8);
-        if (p != parent) continue;
-        const uint32_t j = uint32_t(b) < at<uint32_t>(parts, 0) ? uint32_t(b) : 0;
-        const uint32_t pose = at<uint32_t>(parts, 4) + j * 0x30;
-        if (p < 0) {
-            PoseAlone(pose, frame + 0x140);
-            BoneMatrix_Store(dst, frame + 0x140);
-            continue;
-        }
-        BoneMatrix_Load(matrices + uint32_t(p) * 0x40, frame + 0x100);
-        PoseUnderParent(frame + 0x100, pose, frame + 0xC0);
-        BoneMatrix_Store(dst, frame + 0xC0);
-        Call(0x0023DB60, {model, matrices, uint32_t(b)});
-    }
-    return uint32_t(count);
 }
 
 // XModel_CalcSkeleton (cdecl: model, matrices, attach): every bone's matrix (0x40 bytes each) from its base pose under
@@ -727,14 +538,9 @@ uint32_t XModel_CalcSkeleton(uint32_t model, uint32_t matrices, uint32_t attach,
         const uint32_t j = uint32_t(b) < at<uint32_t>(parts, 0) ? uint32_t(b) : 0;
         const uint32_t pose = at<uint32_t>(parts, 4) + j * 0x30;
         if (p < 0 && attach == 0) {
-            PoseAlone(pose, frame + 0x1A0);
-            BoneMatrix_Store(dst, frame + 0x1A0);
             continue;
         }
         const uint32_t pr = p >= 0 ? frame + 0x1E0 : frame + 0x220, out = p >= 0 ? frame + 0x120 : frame + 0x160;
-        BoneMatrix_Load(p >= 0 ? matrices + uint32_t(p) * 0x40 : attach, pr);
-        PoseUnderParent(pr, pose, out);
-        BoneMatrix_Store(dst, out);
     }
     return uint32_t(count);
 }
@@ -1079,17 +885,6 @@ DECOMP_FUNC(0001D0F0) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(0023B1E0) {
-    ctx.eax = decomp::XModel_GetBoneCount(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the level in eax, the model in edx
-DECOMP_FUNC(00014260) {
-    ctx.eax = decomp::XModel_GetLodParts(ctx.edx, int32_t(ctx.eax));
-    decomp::ReturnCdecl(ctx);
-}
-
 // the parts in edx, the name in ebx
 DECOMP_FUNC(000291D0) {
     ctx.eax = decomp::XModelParts_FindBoneByName(ctx.edx, ctx.ebx);
@@ -1099,11 +894,6 @@ DECOMP_FUNC(000291D0) {
 // the object in ecx, the flags in edi
 DECOMP_FUNC(0023A560) {
     ctx.eax = decomp::DObj_AnyModelHasFlags(ctx.ecx, ctx.edi);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00240F00) {
-    ctx.eax = decomp::DObj_CalcBasePose(decomp::Arg(ctx, 0), ctx.esp + 4, ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -1130,11 +920,6 @@ DECOMP_FUNC(0023A2A0) {
     ctx.esp += 4 + 8;
 }
 
-DECOMP_FUNC(00237CD0) {
-    ctx.eax = decomp::DObj_GetBoneBasePose(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp + 8);
-    ctx.esp += 4 + 8;
-}
-
 DECOMP_FUNC(0023CEA0) {
     ctx.eax = decomp::XModel_Free(decomp::Arg(ctx, 0));
     ctx.esp += 4 + 4;
@@ -1146,13 +931,6 @@ DECOMP_FUNC(002BE7C0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the axis in eax
-DECOMP_FUNC(0023D7B0) {
-    ctx.eax = decomp::DObj_GetTransformedBounds(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
-                                                ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the object in eax
 DECOMP_FUNC(0023A440) {
     ctx.eax = decomp::DObj_GetBoneIndex(ctx.eax, decomp::Arg(ctx, 0), ctx.esp + 4);
@@ -1161,13 +939,11 @@ DECOMP_FUNC(0023A440) {
 
 // the source in eax, the destination in ecx
 DECOMP_FUNC(0029C790) {
-    decomp::BoneMatrix_Load(ctx.eax, ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
 
 // the destination in eax (returned), the source in ecx
 DECOMP_FUNC(0029C9E0) {
-    decomp::BoneMatrix_Store(ctx.eax, ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -1176,19 +952,8 @@ DECOMP_FUNC(00240C00) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(00240D70) {
-    ctx.eax = decomp::DObj_UpdateSkeleton(decomp::Arg(ctx, 0), int32_t(decomp::Arg(ctx, 1)));
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(00242540) {
     decomp::XModel_TransformBones(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(0023DB60) {
-    using decomp::Arg;
-    ctx.eax = decomp::XModel_CalcBoneChildren(Arg(ctx, 0), Arg(ctx, 1), int32_t(Arg(ctx, 2)), ctx.esp);
     decomp::ReturnCdecl(ctx);
 }
 

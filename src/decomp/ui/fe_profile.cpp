@@ -32,7 +32,6 @@ void Zero8(uint32_t self, std::initializer_list<uint32_t> offsets) {
 }  // namespace
 uint32_t UIMenu_Init(uint32_t self, int32_t count, uint32_t owner, uint32_t width, uint32_t height, uint16_t word,
                      uint32_t flags);
-uint32_t UIGridMenu_Init(uint32_t self, int32_t count, uint32_t owner, uint32_t flags);
 namespace {
 
 // the usual front-end menu: count items, 320 by 240, word 8, no flags
@@ -43,7 +42,6 @@ void SetXmm0(float v) { t_ctx->xmm[0].f[0] = v, t_ctx->xmm[0].u[1] = t_ctx->xmm[
 
 // CreateProfileMenu_Construct (a grid of 40 keys, vtable 0x0082a068; flag 0x80)
 uint32_t CreateProfileMenu_Construct(uint32_t self, uint32_t owner) {
-    UIGridMenu_Init(self, 0x28, owner, 0);
     at<uint8_t>(self, 0x2A) |= 0x80;
     Zero32(self, {0x3C, 0x38, 0x1AC, 0x194});
     Zero8(self, {0x198, 0x1A8, 0x1B0, 0x34});
@@ -159,13 +157,6 @@ void AddButton(uint32_t text, uint32_t callback) {
     at<uint32_t>(dialog, 0x34) += 1;
 }
 
-// the current dialog's first button made the default
-void SetDefaultButton() {
-    const uint32_t dialog = CurrentDialog();
-    at<uint16_t>(dialog, 0x22) = 1;
-    at<uint8_t>(dialog, 0x5A) = 1;
-}
-
 // the current dialog laid out (Dialog_LayoutButtons with the flag 1); eax its
 uint32_t Layout() {
     return CallRegs(0x0031F4B0, {{&X86Context::eax, 1}, {&X86Context::edi, CurrentDialog()}}, {});
@@ -176,28 +167,6 @@ uint32_t ShowOkDialog(uint32_t title, uint32_t callback) {
     ShowDialog(title);
     AddButton(kTextOk, callback);
     return Layout();
-}
-
-// a question with YES and NO buttons, YES the default
-uint32_t ShowYesNoDialog(uint32_t title, uint32_t yes, uint32_t no) {
-    ShowDialog(title);
-    AddButton(kTextYes, yes);
-    AddButton(kTextNo, no);
-    SetDefaultButton();
-    return Layout();
-}
-
-// AutosaveMenu_StartProfileLoad, ProfileMenu_StartProfileLoad: the "checking the Xbox" message without buttons, then
-// the profile (0x95f480) read: the saved-games flag 0x8d50dd cleared, its file list built (eax and esi the profile)
-// and the read of its storage started (0xd26f0 on the profile + 4); eax the last call's
-uint32_t StartProfileLoad() {
-    Frame frame({t_ctx->esi, t_ctx->edi});
-    ShowDialog(0x0082B064);  // "MEM_XBOX_CHECK_WARNING"
-    Layout();
-    const uint32_t profile = title_global<uint32_t>(0x0095F480);
-    title_global<uint8_t>(0x008D50DD) = 0;
-    CallRegs(0x0031ACF0, {{&X86Context::eax, profile}, {&X86Context::esi, profile}}, {});
-    return Call(0x000D26F0, {profile + 4});
 }
 
 // ProfileMenu_ShowFormatSuccessDialog: "format succeeded" without buttons, closed by itself: its timer (+0x54) from
@@ -211,13 +180,6 @@ uint32_t ProfileMenu_ShowFormatSuccessDialog() {
     return Layout();
 }
 
-// the autosave screen's OK messages: no save data, format succeeded, delete succeeded (that one first clears the
-// menu's +0x39, the menu in eax)
-uint32_t AutosaveMenu_ShowNoSaveDataDialog() {
-    Frame frame({t_ctx->esi, t_ctx->edi});
-    return ShowOkDialog(0x0082B094, 0x003125D0);  // "MEM_XBOX_ERROR_NO_SAVE_DATA"
-}
-
 uint32_t AutosaveMenu_ShowFormatSuccessDialog() {
     Frame frame({t_ctx->esi, t_ctx->edi});
     return ShowOkDialog(0x0082AFC8, 0x003380D0);  // "MEM_FORMAT_SUCCESS"
@@ -229,16 +191,6 @@ uint32_t AutosaveMenu_ShowDeleteSuccessDialog(uint32_t menu) {
     return ShowOkDialog(0x0082AFAC, 0x00338300);  // "MEM_DELETE_SUCCESSFUL_XBOX"
 }
 
-// AutosaveMenu_ShowNoSaveDialog: unless the menu (eax) has already warned (+0x34), "insert a memory unit" with
-// "continue without saving"; eax the menu when skipped
-uint32_t AutosaveMenu_ShowNoSaveDialog(uint32_t menu) {
-    if (at<uint8_t>(menu, 0x34) != 0) return menu;
-    Frame frame({t_ctx->esi, t_ctx->edi});
-    ShowDialog(0x0082B0C0);  // "MEM_ERROR_INSERT_CARD"
-    AddButton(0x0082B0F4, 0x003125D0);  // "MEM_CONTINUE_WO_SAVING"
-    return Layout();
-}
-
 // ProfileMenu_ShowDeleteSuccessDialog: the profile screen (screen 0xf of the front end, 0x95f8f8 +4) told the
 // delete went through (+0x39), then "delete succeeded"
 uint32_t ProfileMenu_ShowDeleteSuccessDialog() {
@@ -246,117 +198,6 @@ uint32_t ProfileMenu_ShowDeleteSuccessDialog() {
     Frame frame({t_ctx->esi, t_ctx->edi});
     at<uint8_t>(screen, 0x39) = 1;
     return ShowOkDialog(0x0082AFAC, 0x00339F20);  // "MEM_DELETE_SUCCESSFUL_XBOX"
-}
-
-// ProfileMenu_ShowSaveSuccessDialog: the saved slot (+0x50) kept in 0x8dce40, the menu (eax) marked saved (+0x38),
-// then "save succeeded" or, when a save was overwritten (+0x54), "overwrite succeeded"
-uint32_t ProfileMenu_ShowSaveSuccessDialog(uint32_t menu) {
-    title_global<uint32_t>(0x008DCE40) = at<uint32_t>(menu, 0x50);
-    at<uint8_t>(menu, 0x38) = 1;
-    const uint32_t title = at<uint8_t>(menu, 0x54) != 0 ? kOverwriteSuccess : kSaveSuccess;
-    Frame frame({t_ctx->esi, t_ctx->edi});
-    return ShowOkDialog(title, 0x0030D240);
-}
-
-// AutosaveMenu_OnSaveSucceeded: the menu in eax. Unless it shows a result (+0x36), the reload flag 0x95ee08 set when
-// the front end's screen 7 is in mode 4 and the "reboot" command run (eax its); else "save succeeded" or
-// "overwrite succeeded" (+0x50) with OK
-uint32_t AutosaveMenu_OnSaveSucceeded(uint32_t menu) {
-    if (at<uint8_t>(menu, 0x36) == 0) {
-        const uint32_t screen = at<uint32_t>(at<uint32_t>(title_global<uint32_t>(0x0095F8FC), 4), 0x1C);
-        title_global<uint8_t>(0x0095EE08) = at<uint32_t>(screen, 0x48) == 4 ? 1 : 0;
-        return CallEax(kExecCommand, kReboot, {});
-    }
-    const uint32_t title = at<uint8_t>(menu, 0x50) != 0 ? kOverwriteSuccess : kSaveSuccess;
-    Frame frame({t_ctx->esi, t_ctx->edi});
-    return ShowOkDialog(title, 0x00312580);
-}
-
-// AutosaveMenu_ShowSaveWarning, ProfileMenu_ShowSaveWarning (the menu in esi): the play time so far (0x95fd14 made
-// the time since 0x8ddaa8, less what it held), plus the slot's saved time when the slot is used (the profile's
-// used flags +0x11e7, its slots +0x28c, 0x3cc bytes each: days +0x50, hours +0x4c, minutes +0x48, seconds +0x44),
-// split into days, hours, minutes and seconds (0x8dce58..64, the seconds in eax), the slot's labels set up
-// (SaveSlot_Init), then "save" or, over a used slot, "overwrite" asked without buttons; eax the layout's
-uint32_t ShowSaveWarning(uint32_t menu, uint32_t flag_off, bool profile_menu) {
-    X86Context& c = *t_ctx;
-    float t = g(0x008DDAA8);
-    t = t - g(0x0095FD14);
-    title_global<float>(0x0095FD14) = t;
-    const uint32_t profile = title_global<uint32_t>(0x0095F480);
-    Frame frame({c.ebx, c.edi});
-    const auto index = [&] { return profile_menu ? uint32_t(int32_t(at<int16_t>(menu, 0x22))) : at<uint32_t>(menu, 0x4C); };
-    if (at<uint8_t>(menu, flag_off) != 0) {
-        const uint32_t i = index();
-        if (at<uint8_t>(i + profile, 0x11E7) != 0) {
-            const uint32_t slot = at<uint8_t>(profile + i, 0x11E7) != 0 ? i * 0x3CC + profile + 0x28C : 0;
-            uint32_t total = at<uint32_t>(slot, 0x4C) + at<uint32_t>(slot, 0x50) * 24;
-            total = total * 0x3C + at<uint32_t>(slot, 0x48);
-            total = total * 0x3C + at<uint32_t>(slot, 0x44);
-            const float saved = float(Wrap(total));
-            t = saved + t;
-        }
-    }
-    CallEax(profile_menu ? 0x0030D140 : 0x0030CDF0, uint32_t(sse_cvtt(t)), {0x008DCE58, 0x008DCE5C, 0x008DCE60, 0x008DCE64});
-    CallReg(&X86Context::ebx, profile, 0x0030C4D0, {index(), 0});  // SaveSlot_Init (ebx the profile)
-    ShowDialog(at<uint8_t>(menu, flag_off) != 0 ? 0x0082AE24 : 0x0082AE0C);  // "MEM_XBOX_OVERWRITE_WARNING", "..._SAVE_WARNING"
-    return Layout();
-}
-
-// the YES/NO questions
-uint32_t AutosaveMenu_ShowUnformattedDialog() {
-    Frame frame({t_ctx->esi, t_ctx->edi});
-    return ShowYesNoDialog(0x0082B07C, 0x0030CEE0, 0x003125D0);  // "MEM_ERROR_UNFORMATTED"
-}
-
-uint32_t ProfileMenu_ShowUnformattedDialog() {
-    Frame frame({t_ctx->esi, t_ctx->edi});
-    return ShowYesNoDialog(0x0082B07C, 0x0030D2E0, 0x0031B250);
-}
-
-// AutosaveMenu_CheckStorage (the menu in esi): the profile's file list rebuilt, the menu's pending flags cleared
-// (+0x84, +0x85, +0x38, +0x52), the storage's device changes polled (0xd0c90 with 8, then 0xd1b40 into a frame
-// record). Nothing there (-2, or 0 with no device in the record's +0x18): by the menu's mode (+0x48) the slots
-// opened (1), "no save data" (2) or "unformatted" (0); else the profile's save looked for (0x30c300): when found
-// the profile load starts, else by the mode the slots opened (0, 1) or "no save data" with the menu marked (2).
-// The menu's state (+0x44) is 1 once the slots are opened; eax the last call's
-uint32_t AutosaveMenu_CheckStorage(uint32_t menu) {
-    X86Context& c = *t_ctx;
-    const uint32_t entry = c.esp;
-    const uint32_t record = entry - 0x20;
-    Frame frame({});
-    kernel::W32(entry - 0x24, c.ebx);
-    c.esp = entry - 0x24;
-    uint32_t eax = CallEax(0x0031ACF0, title_global<uint32_t>(0x0095F480), {});
-    at<uint8_t>(menu, 0x84) = 0;
-    at<uint8_t>(menu, 0x85) = 0;
-    at<uint8_t>(menu, 0x38) = 0;
-    Call(0x000D0C90, {8});
-    at<uint8_t>(menu, 0x52) = 0;
-    c.esp = entry - 0x28;  // the game's 8 still pushed
-    const uint32_t r = Call(0x000D1B40, {record});
-    c.esp = entry - 0x24;
-    const auto open_slots = [&] {
-        eax = CallEax(0x0030CF70, menu, {});
-        at<uint32_t>(menu, 0x44) = 1;
-    };
-    if (r == 0xFFFFFFFEu || (r == 0 && kernel::R32(entry - 8) == 0)) {
-        const uint32_t mode = at<uint32_t>(menu, 0x48);
-        if (mode == 1) open_slots();
-        else if (mode == 2) eax = Call(0x00333D00, {});  // AutosaveMenu_ShowNoSaveDataDialog
-        else if (mode == 0) eax = Call(0x00333C10, {});  // AutosaveMenu_ShowUnformattedDialog
-        else eax = r;
-        return eax;
-    }
-    eax = Call(0x0030C300, {});
-    if (uint8_t(eax) != 0) return Call(0x00333BB0, {});  // AutosaveMenu_StartProfileLoad
-    const uint32_t mode = at<uint32_t>(menu, 0x48);
-    if (mode == 1 || mode == 0) {
-        open_slots();
-    } else if (mode == 2) {
-        at<uint8_t>(menu, 0x38) = 1;
-        eax = Call(0x00333D00, {});
-    }
-    return eax;
 }
 
 // AutosaveMenu_Update (thiscall; the time on the stack, ret 4): the storage polled (0xd24a0); a pending "no memory
@@ -389,23 +230,8 @@ void AutosaveMenu_Update(uint32_t menu, uint32_t time) {
 }  // namespace
 }  // namespace
 
-DECOMP_FUNC(00333BB0) {
-    ctx.eax = decomp::StartProfileLoad();
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00335180) {
-    ctx.eax = decomp::StartProfileLoad();
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(003388F0) {
     ctx.eax = decomp::ProfileMenu_ShowFormatSuccessDialog();
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00333D00) {
-    ctx.eax = decomp::AutosaveMenu_ShowNoSaveDataDialog();
     decomp::ReturnCdecl(ctx);
 }
 
@@ -420,54 +246,8 @@ DECOMP_FUNC(00339C70) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the menu in eax
-DECOMP_FUNC(00333640) {
-    ctx.eax = decomp::AutosaveMenu_ShowNoSaveDialog(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(00339FA0) {
     ctx.eax = decomp::ProfileMenu_ShowDeleteSuccessDialog();
-    decomp::ReturnCdecl(ctx);
-}
-
-// the menu in eax
-DECOMP_FUNC(00334FE0) {
-    ctx.eax = decomp::ProfileMenu_ShowSaveSuccessDialog(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the menu in eax
-DECOMP_FUNC(003339F0) {
-    ctx.eax = decomp::AutosaveMenu_OnSaveSucceeded(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the menu in esi
-DECOMP_FUNC(003334B0) {
-    ctx.eax = decomp::ShowSaveWarning(ctx.esi, 0x50, false);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the menu in esi
-DECOMP_FUNC(00334B70) {
-    ctx.eax = decomp::ShowSaveWarning(ctx.esi, 0x54, true);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00333C10) {
-    ctx.eax = decomp::AutosaveMenu_ShowUnformattedDialog();
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(003351E0) {
-    ctx.eax = decomp::ProfileMenu_ShowUnformattedDialog();
-    decomp::ReturnCdecl(ctx);
-}
-
-// the menu in esi
-DECOMP_FUNC(00333EE0) {
-    ctx.eax = decomp::AutosaveMenu_CheckStorage(ctx.esi);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -779,14 +559,7 @@ uint32_t FrontEndMenu_Dtor(uint32_t menu, uint32_t vtable, uint32_t panel_offset
 // panel +0x3C, child +0x40
 uint32_t ProfileMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00828ED0, 0x3C, false, {{0x40, false}}); }
 
-// panel +0x38, child +0x3C
-uint32_t CreateProfileMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x0082A068, 0x38, false, {{0x3C, false}}); }
 }  // namespace
-
-DECOMP_FUNC(00330980) {
-    ctx.eax = decomp::CreateProfileMenu_Dtor(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
 
 DECOMP_FUNC(00013310) {
     const uint32_t menu = ctx.ecx;
@@ -1077,61 +850,8 @@ DECOMP_FUNC(00337F00) {
 namespace decomp {
 namespace {
 
-// a call that leaves eax, ecx and edx as the callee leaves them (the caller reads them on); the regs set first
-uint32_t CallLeave(uint32_t fn, std::initializer_list<RegArg> regs, std::initializer_list<uint32_t> args) {
-    X86Context& c = *t_ctx;
-    const uint32_t saved[5] = {c.ebx, c.esi, c.edi, c.ebp, c.esp};
-    for (const RegArg& r : regs) c.*r.reg = r.value;
-    for (const uint32_t* p = args.end(); p != args.begin();) {
-        c.esp -= 4;
-        kernel::W32(c.esp, *--p);
-    }
-    c.esp -= 4;
-    kernel::W32(c.esp, 0xFFFFFFF0u);
-    {
-        X86GuestFp guest_fp(c);
-        x86_icall(c, kernel::g_base, fn);
-    }
-    c.ebx = saved[0], c.esi = saved[1], c.edi = saved[2], c.ebp = saved[3], c.esp = saved[4];
-    return c.eax;
-}
-
-// CreateProfileMenu_ToggleCase: the keyboard's case flag (+0x1a8) flipped and its 26 letter keys (items 10 to 35 of
-// the menu's +4) given their letter (+0x30 text): lower case when the flag was set, else upper. The one-letter text
-// is built in the game's own frame (a word below the return address, its slot first holding ecx), so the keys get
-// the same pointer; eax and edx as the last call leaves them, ecx that frame word
-void CreateProfileMenu_ToggleCase(uint32_t menu) {
-    X86Context& c = *t_ctx;
-    const uint32_t entry = c.esp;
-    const uint32_t slot = entry - 4;  // the game's push ecx
-    kernel::W32(slot, c.ecx);
-    kernel::G<uint8_t>(entry - 1) = 0;
-    const uint32_t text = entry - 2;
-    const bool was_lower = at<uint8_t>(menu, 0x1A8) != 0;
-    at<uint8_t>(menu, 0x1A8) = was_lower ? 0 : 1;
-    c.esp = entry - 8;  // the game's depth at its calls (push ecx, push ebx)
-    for (uint32_t key = 10; key <= 0x23; key++) {
-        kernel::G<uint8_t>(text) = uint8_t(key + (was_lower ? 0x57 : 0x37));
-        const uint32_t item = at<uint32_t>(at<uint32_t>(menu, 4), key * 4);
-        const uint32_t vt = at<uint32_t>(item, 0);
-        if (was_lower)
-            CallLeave(at<uint32_t>(vt, 0x30), {{&X86Context::ecx, item}, {&X86Context::edx, vt}, {&X86Context::eax, text}},
-                      {text});
-        else
-            CallLeave(at<uint32_t>(vt, 0x30), {{&X86Context::ecx, item}, {&X86Context::eax, vt}, {&X86Context::edx, text}},
-                      {text});
-    }
-    c.esp = entry;
-    c.ecx = kernel::R32(slot);
-}
 }  // namespace
 }  // namespace
-
-// the menu in esi
-DECOMP_FUNC(0030D4C0) {
-    decomp::CreateProfileMenu_ToggleCase(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from a1_r26.cpp ----
 // Agent 1, round 26: small front end functions (0x30BE60-0x338960): menu and dialog callbacks, save and profile

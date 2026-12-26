@@ -186,31 +186,9 @@ void Snd_GetChannelVolume(X86Context& c) {
     return Ret(c);
 }
 
-// SoundParams_Init (002B6D10): a sound parameter record set to its defaults: -1 ids, flags 0 and 1, volume and pitch
-// 1.0, radius 50 to 1500 (in: EAX)
-void SoundParams_Init(X86Context& c) {
-    LoadSS(c, 1, R32(0x83EC30u));
-    LoadSS(c, 0, R32(0x83EB20u));
-    c.ecx = 0u;
-    W32(c.eax + 0x14u, c.xmm[1].u[0]);
-    LoadSS(c, 1, R32(0x83EDB0u));
-    W32(c.eax, 0xFFFFFFFFu);
-    W32(c.eax + 0x4u, 0xFFFFFFFFu);
-    W8(c.eax + 0x8u, uint8_t((c.ecx & 0xFF)));
-    W8(c.eax + 0x9u, uint8_t(0x1u));
-    W32(c.eax + 0xCu, c.xmm[0].u[0]);
-    W32(c.eax + 0x10u, c.xmm[0].u[0]);
-    W32(c.eax + 0x18u, c.xmm[1].u[0]);
-    W32(c.eax + 0x1Cu, c.xmm[0].u[0]);
-    W32(c.eax + 0x2Cu, c.ecx);
-    W32(c.eax + 0x28u, c.ecx);
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(002AD990) { decomp::Snd_GetChannelVolume(ctx); }
-DECOMP_FUNC(002B6D10) { decomp::SoundParams_Init(ctx); }
-
 // ---- from fx.cpp ----
 // The effects system: effect definitions and systems, their emitters and particle pools, random numbers and the
 // effects the game plays.
@@ -332,12 +310,6 @@ uint32_t SndArena_Reset() {
     return 0;
 }
 
-// a sound reference's (eax) parameter 0 or 0x1a (SndVoice_GetParam of its voice +4, default 1)
-uint32_t SoundRef_GetParam(uint32_t ref, uint32_t param) {
-    t_ctx->ecx = at<uint32_t>(ref, 4);
-    return CallRegs(0x000C59B0, {{&X86Context::ecx, at<uint32_t>(ref, 4)}}, {at<uint32_t>(ref, 4), param, 0x3F800000});
-}
-
 // the listener's origin (0x8bda6c) set and the mixer's listener flags (0x380000 in 0x8bda18) raised; eax the origin's
 // z, ecx the mixer's next word, edx its y
 uint32_t Snd_SetListenerOrigin(uint32_t origin) {
@@ -418,47 +390,6 @@ uint32_t SndHw_ReleaseSlot(uint32_t index) {
     return s;
 }
 
-// the channels (eax) that are not paused stopped (S_StopChannel with the channel in edi); eax as the code leaves it
-uint32_t S_StopUnpausedChannels(uint32_t channels) {
-    StackDepth pushes(8);  // esi, edi
-    uint32_t eax = channels;
-    uint32_t ch = channels;
-    for (uint32_t n = 0x200; n != 0; n--, ch += 0x30) {
-        eax = (eax & 0xFFFFFF00u) | at<uint8_t>(ch, 8);
-        if ((eax & 0xFF) == 0)
-            eax = CallRegs(0x002C3400, {{&X86Context::eax, eax}, {&X86Context::esi, n}, {&X86Context::edi, ch}}, {});
-    }
-    return eax;
-}
-
-// every channel (eax) with a voice resumed (SndVoice_Resume) and marked running, or paused (SndVoice_Pause) and marked
-// paused (+8); eax as the code leaves it
-uint32_t S_SetAllChannelsPaused(uint32_t channels, bool pause) {
-    StackDepth pushes(8);  // esi, edi
-    uint32_t eax = channels;
-    uint32_t ch = channels;
-    for (uint32_t n = 0x200; n != 0; n--, ch += 0x30) {
-        eax = at<uint32_t>(ch, 0);
-        if (eax == 0xFFFFFFFFu) continue;
-        eax = CallRegs(pause ? 0x000C41B0 : 0x000C4220, {{&X86Context::esi, ch}, {&X86Context::edi, n}}, {eax});
-        at<uint8_t>(ch, 8) = pause ? 1 : 0;
-    }
-    return eax;
-}
-
-// whether a sound reference (eax) is done: not paused (+8) and its voice (+0) gone or in none of the states 2 to 5;
-// al the answer, the other bytes of eax as the code leaves them
-uint32_t SoundRef_IsDone(uint32_t ref) {
-    const uint8_t paused = at<uint8_t>(ref, 8);
-    t_ctx->ecx = (t_ctx->ecx & 0xFFFFFF00u) | paused;
-    if (paused != 0) return ref & 0xFFFFFF00u;
-    const uint32_t voice = at<uint32_t>(ref, 0);
-    if (voice == 0xFFFFFFFFu) return 0xFFFFFF01u;
-    const uint32_t s = Call(kVoiceState, {voice});
-    if (s == 4 || s == 2 || s == 3 || s == 5) return s & 0xFFFFFF00u;
-    return (s & 0xFFFFFF00u) | 1;
-}
-
 // the sound memory's base and size from two sizes, each a whole number of 0x240-byte blocks (rounded up, and the
 // second less one block, both by the code's multiply by 0x38e38e39), and the bank allocator's words (0x8bed04 0x40,
 // 0x8bed08 -1); eax the multiply's low half, ecx the second size less 0x240, edx the second result
@@ -523,22 +454,6 @@ uint32_t SndBank_IsLoading(uint32_t handle) {
     ctx.edx = at<uint32_t>(slot, 4);
     ctx.ecx = ctx.edx != 3 ? 1 : 0;
     return ctx.ecx;
-}
-
-// a sound menu (ecx) built on the menu base (0x315210, 3 items, 0x140 x 0xf0, its owner in eax): flags 0x180 of +0x2a,
-// its vtable, 5 sliders (+0x33), no bank or list (+0x34, +0x38, +0x3c) and the volume at 50 (+0x40); eax the menu
-uint32_t SoundMenu_Construct(uint32_t menu, uint32_t owner) {
-    StackDepth pushes(8);  // esi, edi
-    CallRegs(0x00315210, {{&X86Context::eax, owner}, {&X86Context::ecx, menu}, {&X86Context::esi, menu}, {&X86Context::edi, 3}},
-             {owner, 0x140, 0xF0, 8, 0});
-    at<uint16_t>(menu, 0x2A) |= 0x180;
-    at<uint32_t>(menu, 0) = 0x00829FA0;
-    at<uint8_t>(menu, 0x33) = 5;
-    at<uint32_t>(menu, 0x34) = 0;
-    at<uint32_t>(menu, 0x38) = 0;
-    at<uint32_t>(menu, 0x40) = 0x32;
-    at<uint32_t>(menu, 0x3C) = 0;
-    return menu;
 }
 
 // a load request set up: its file (+4, flag 2 when it has a slot), offsets (+0x10, +0x14), no handles (+8, +0xc), the
@@ -653,38 +568,6 @@ uint32_t SndVoice_Pause(uint32_t handle) {
     return v;
 }
 
-// whether a sound reference (esi) is busy: its voice playing (states 2 to 5) or the reference paused (+8), and its
-// sound (+4) flagged 3 (SndBank_GetEntryFlag3)
-uint32_t SoundRef_IsBusy(uint32_t ref) {
-    const uint32_t voice = at<uint32_t>(ref, 0);
-    bool playing = false;
-    if (voice != 0xFFFFFFFFu) {
-        const uint32_t s = Call(kVoiceState, {voice});
-        playing = s == 4 || s == 2 || s == 3 || s == 5;
-    }
-    if (!playing && at<uint8_t>(ref, 8) == 0) return 0;
-    return Call(0x000C5A80, {at<uint32_t>(ref, 4)}) != 0 ? 1 : 0;
-}
-
-// a sound handle (at esi) stopped: when its slot (low 12 bits, below 0x200) is live with the handle's generation and
-// a channel (0x962860 + slot*8), the channel stopped (S_StopChannel, edi) and the handle cleared
-uint32_t S_StopSoundHandle(uint32_t ptr) {
-    const uint32_t h = at<uint32_t>(ptr, 0);
-    const uint32_t slot = h & 0xFFF;
-    if (int32_t(slot) >= 0x200) return slot;
-    StackDepth push_edi(4);
-    const uint32_t gen = title_global<uint32_t>(slot * 8 + 0x00962864);
-    if (h >> 12 != gen) return slot;
-    const uint32_t ch = title_global<uint32_t>(slot * 8 + 0x00962860);
-    if (ch == 0) return 0;
-    const uint32_t r = CallRegs(0x002C3400,
-                                {{&X86Context::eax, slot}, {&X86Context::ecx, h >> 12}, {&X86Context::edx, gen},
-                                 {&X86Context::esi, ptr}, {&X86Context::edi, ch}},
-                                {});
-    at<uint32_t>(ptr, 0) = 0;
-    return r;
-}
-
 // a sound's index by name (eax, "" for none) in a bank (esi: count +0x40, entries of 0x28 bytes +0x44), by binary
 // search (0x1f123f with the name compare 0xc5790); -1 when it is missing
 uint32_t SndBank_FindSound(uint32_t name, uint32_t bank) {
@@ -751,36 +634,6 @@ uint32_t Snd_MaskBitIndex64(uint32_t set, uint32_t lo, uint32_t hi) {
     if ((s0 & lo) != lo || (s1 & hi) != hi) return 0xFFFFFFFFu;
     const uint64_t below = ((uint64_t(hi) << 32 | lo) * 2) - 1;
     return Call(0x000C8C10, {uint32_t(below) & s0, uint32_t(below >> 32) & s1}) - 1;
-}
-
-// a sound bank manager destroyed (stdcall): every loaded bank of each of its sets (+8 sets of 0x84 bytes, 6 banks
-// from +0x78, their files 0x18 before) freed (SndBank_Free, 0xcac90) and cleared, then the base (0x28d7d0)
-uint32_t SoundBankManager_Dtor(uint32_t manager) {
-    X86Context& ctx = *t_ctx;
-    StackDepth push_ebp(4);
-    at<uint32_t>(manager, 0) = 0x008327A8;
-    uint32_t i = 0;
-    if (int32_t(at<uint32_t>(manager, 8)) > 0) {
-        StackDepth pushes(12);  // ebx, esi, edi
-        for (; int32_t(i) < int32_t(at<uint32_t>(manager, 8)); i++) {
-            for (uint32_t j = 0; j < 6; j++) {
-                const uint32_t p = manager + 0x78 + i * 0x84 + j * 4;
-                const uint32_t bank = at<uint32_t>(p, 0);
-                if (bank == 0xFFFFFFFFu) continue;
-                {
-                    StackDepth arg(4);
-                    kernel::W32(ctx.esp, bank);
-                    Call(0x000C5CA0, {});
-                }
-                Call(0x000CAC90, {at<uint32_t>(p - 0x18, 0), kernel::R32(ctx.esp - 4)});
-                at<uint32_t>(p, 0) = 0xFFFFFFFFu;
-                at<uint32_t>(p - 0x18, 0) = 0xFFFFFFFFu;
-            }
-        }
-    }
-    return CallRegs(0x0028D7D0,
-                    {{&X86Context::eax, at<uint32_t>(manager, 8)}, {&X86Context::ecx, manager}, {&X86Context::ebp, i}},
-                    {});
 }
 
 // a vector (ecx) normalized into `out` (eax): its length on the x87 stack (kept as a float in a local), the vector
@@ -903,40 +756,6 @@ uint32_t Snd_PopCount64(uint32_t lo, uint32_t hi) {
     v = ((v >> 16) & 0x0000FFFF0000FFFFull) + (v & 0x0000FFFF0000FFFFull);
     t_ctx->ecx = uint32_t(v);
     return uint32_t(v >> 32) + uint32_t(v);
-}
-
-// all channels (ebx, 0x200 of 0x30 bytes) stopped (S_StopChannel), the music handle (at 0x95f4cc) stopped and its
-// fade (+0x14, +0x18, +0x1c 2) reset, then the channels updated (S_UpdateChannels)
-uint32_t S_StopAllSounds(uint32_t channels) {
-    X86Context& ctx = *t_ctx;
-    StackDepth pushes(8);  // esi, edi
-    uint32_t eax = ctx.eax;
-    uint32_t ch = channels;
-    for (uint32_t n = 0x200; n != 0; n--, ch += 0x30)
-        eax = CallRegs(0x002C3400, {{&X86Context::eax, eax}, {&X86Context::esi, n}, {&X86Context::edi, ch}}, {});
-    uint32_t music = title_global<uint32_t>(0x0095F4CC);
-    const uint32_t ptr = music;
-    const uint32_t h = at<uint32_t>(ptr, 0);
-    const uint32_t slot = h & 0xFFF;
-    eax = slot;
-    if (int32_t(slot) < 0x200 && h >> 12 == title_global<uint32_t>(slot * 8 + 0x00962864)) {
-        const uint32_t ent = title_global<uint32_t>(slot * 8 + 0x00962860);
-        eax = ent;
-        if (ent != 0) {
-            eax = CallRegs(0x002C3400,
-                           {{&X86Context::eax, slot}, {&X86Context::ecx, h >> 12},
-                            {&X86Context::edx, title_global<uint32_t>(slot * 8 + 0x00962864)}, {&X86Context::esi, ptr},
-                            {&X86Context::edi, ent}},
-                           {});
-            music = title_global<uint32_t>(0x0095F4CC);
-            at<uint32_t>(ptr, 0) = 0;
-        }
-    }
-    ctx.xmm[0].u[0] = ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
-    at<uint32_t>(music, 0x1C) = 2;
-    at<uint32_t>(music, 0x14) = 0;
-    at<uint32_t>(music, 0x18) = 0;
-    return CallRegs(0x002C8C20, {{&X86Context::eax, eax}, {&X86Context::edx, music}, {&X86Context::esi, ptr}}, {channels});
 }
 
 // the level's sounds freed (eax the sound state): all sounds stopped, its bank (+0x6014) freed, the arena emptied, its
@@ -1751,17 +1570,6 @@ uint32_t Snd_UpdateListenerAxis() {
 // empty sound system stubs (a lone ret)
 void SndArena_EmptyStub() {}
 void SndSys_EmptyStub() {}
-void Snd_Printf() {}
-
-// the sound clock (0x92082c, ms) set from the system time in ms (0x1f12cb), through a 64-bit multiply and divide by
-// 1000: the multiply signed, the divide not, so a time with its top bit set does not stay as it is; eax the time
-uint32_t Snd_UpdateTime() {
-    const uint32_t ms = Call(0x001F12CB, {});
-    const uint64_t v = uint64_t(int64_t(int32_t(ms)) * 1000) / 1000;
-    title_global<uint32_t>(0x0092082C) = uint32_t(v);
-    t_ctx->edx = uint32_t(v >> 32);
-    return uint32_t(v);
-}
 
 // a loaded sound bank relocated (the load request's bank at +0x18): the request's base, data base (+0x14) and stream
 // base (+0x20) kept in the bank (+0x80, +0x84, +0x88), its not-streamed flag (+0x8c, from bit 1 of +4); the bank's
@@ -1885,81 +1693,8 @@ uint32_t S_AmbientPlay(uint32_t fade, uint32_t name, float time) {
     return r;
 }
 namespace {
-// a crossfade track's channel (handle at fade + off) set to the alias volume (0xc59b0, param 0) times the fade's
-// volume (+8) and the track's level (fade + level, x87), stored in the caller's argument slot `slot`, times the
-// voice's scale (+0x1c, 0xc44f0): nothing when the handle is dead. `call` finds the channel with 0x13890 instead of
-// the inline table walk. eax as the code leaves it
-uint32_t CrossfadeApply(uint32_t fade, uint32_t off, uint32_t level, uint32_t slot, bool call) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t h = at<uint32_t>(fade, off);
-    if (!ChannelLive(h)) return h & 0xFFF;
-    auto lookup = [&]() -> uint32_t {
-        if (call) return CallEax(0x00013890, fade + off, {});
-        const uint32_t hh = at<uint32_t>(fade, off);
-        const uint32_t i = hh & 0xFFF;
-        return int32_t(i) < 0x200 && hh >> 12 == title_global<uint32_t>(i * 8 + 0x00962864) ? title_global<uint32_t>(i * 8 + 0x00962860) : 0;
-    };
-    const uint32_t ch = lookup();
-    Call(0x000C59B0, {at<uint32_t>(ch, 4), 0, 0x3F800000});
-    double v = X87_ST(0);
-    v = X87(v * double(at<float>(fade, 8)));
-    v = X87(v * double(at<float>(fade, level)));
-    x87_pop(ctx);
-    const float vol = float(v);
-    kernel::W32(slot, Bits(vol));
-    const uint32_t ch2 = lookup();
-    if (at<uint32_t>(ch2, 0) == 0xFFFFFFFFu) return 0xFFFFFFFFu;
-    const float scaled = at<float>(ch2, 0x1C) * vol;
-    const uint32_t r = Call(0x000C44F0, {at<uint32_t>(ch2, 0), 0, Bits(scaled)});
-    at<float>(ch2, 0x10) = vol;
-    return r;
-}
 }  // namespace
 
-// the music crossfade (`fade`, eax: old track handle +0, new track handle +4, volume +8, the two levels +0xc and
-// +0x10, length +0x14, time +0x18, state +0x1c) moved on by `dt`: state 1 fades the old track in (+0xc falls to 0
-// as +0x10 rises to 1), state 2 the other way, and when the time reaches the length the state ends (0) with the
-// levels at their ends, and in state 2 the new track's sound stopped (0x2c3400) and its handle cleared. Both tracks'
-// voices then set to their levels. Other states do nothing. `slot` is the caller's argument slot of dt, which the
-// code reuses for the levels; eax as the code leaves it
-uint32_t S_UpdateCrossfade(uint32_t fade, uint32_t slot) {
-    const uint32_t state = at<uint32_t>(fade, 0x1C);
-    if (state != 1 && state != 2) return state;
-    const float one = g(0x0083EB20);
-    const float t = std::bit_cast<float>(kernel::R32(slot)) + at<float>(fade, 0x18);
-    const float len = at<float>(fade, 0x14);
-    const float up = t / len;
-    const float down = one - up;
-    at<float>(fade, 0x18) = t;
-    const bool running = t < len || std::isnan(t) || std::isnan(len);
-    if (state == 1) {
-        at<float>(fade, 0x10) = up;
-        at<float>(fade, 0x0C) = down;
-        if (!running) {
-            at<float>(fade, 0x10) = one;
-            at<float>(fade, 0x0C) = 0.0f;
-            at<uint32_t>(fade, 0x1C) = 0;
-        }
-        CrossfadeApply(fade, 0, 0x0C, slot, false);
-        return CrossfadeApply(fade, 4, 0x10, slot, false);
-    }
-    at<float>(fade, 0x0C) = up;
-    at<float>(fade, 0x10) = down;
-    if (!running) {
-        at<float>(fade, 0x10) = 0.0f;
-        at<float>(fade, 0x0C) = one;
-        at<uint32_t>(fade, 0x1C) = 0;
-        StackDepth push_ebx(4);
-        using R = X86Context;
-        if (CallRegs(0x00013890, {{&R::eax, fade + 4}, {&R::ebx, fade + 4}, {&R::esi, fade}}, {}) != 0) {
-            const uint32_t ch = CallRegs(0x00013890, {{&R::eax, fade + 4}, {&R::ebx, fade + 4}, {&R::esi, fade}}, {});
-            CallRegs(0x002C3400, {{&R::eax, ch}, {&R::ebx, fade + 4}, {&R::esi, fade}, {&R::edi, ch}}, {});
-            at<uint32_t>(fade, 4) = 0;
-        }
-    }
-    CrossfadeApply(fade, 0, 0x0C, slot, true);
-    return CrossfadeApply(fade, 4, 0x10, slot, true);
-}
 namespace {
 }  // namespace
 
@@ -2012,12 +1747,6 @@ DECOMP_FUNC(000C36E0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the reference in eax (SoundRef_GetParam1a)
-DECOMP_FUNC(00023E50) {
-    ctx.eax = decomp::SoundRef_GetParam(ctx.eax, 0x1A);
-    decomp::ReturnCdecl(ctx);
-}
-
 // cdecl: the origin
 DECOMP_FUNC(000C65C0) {
     ctx.eax = decomp::Snd_SetListenerOrigin(decomp::Arg(ctx, 0));
@@ -2054,30 +1783,6 @@ DECOMP_FUNC(000C8580) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the channels in eax
-DECOMP_FUNC(002C8D30) {
-    ctx.eax = decomp::S_StopUnpausedChannels(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the channels in eax (S_ResumeAllChannels)
-DECOMP_FUNC(002B6BA0) {
-    ctx.eax = decomp::S_SetAllChannelsPaused(ctx.eax, false);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the channels in eax (S_PauseAllChannels)
-DECOMP_FUNC(002B6BE0) {
-    ctx.eax = decomp::S_SetAllChannelsPaused(ctx.eax, true);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the reference in eax
-DECOMP_FUNC(002B6CD0) {
-    ctx.eax = decomp::SoundRef_IsDone(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 // cdecl: the two sizes
 DECOMP_HOOKED_FUNC(000C8320) {
     ctx.eax = decomp::SndMem_Init(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
@@ -2099,12 +1804,6 @@ DECOMP_FUNC(0001EEE0) {
 // cdecl: the request handle
 DECOMP_FUNC(000C5C20) {
     ctx.eax = decomp::SndBank_IsLoading(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the menu in ecx, its owner in eax
-DECOMP_FUNC(00330F80) {
-    ctx.eax = decomp::SoundMenu_Construct(ctx.ecx, ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -2154,18 +1853,6 @@ DECOMP_FUNC(000C41B0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the reference in esi
-DECOMP_FUNC(002B6C80) {
-    ctx.eax = decomp::SoundRef_IsBusy(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the handle's address in esi
-DECOMP_FUNC(002C8BC0) {
-    ctx.eax = decomp::S_StopSoundHandle(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the name in eax, the bank in esi
 DECOMP_FUNC(000C57B0) {
     ctx.eax = decomp::SndBank_FindSound(ctx.eax, ctx.esi);
@@ -2188,12 +1875,6 @@ DECOMP_FUNC(00012950) {
 DECOMP_FUNC(000C8D30) {
     ctx.eax = decomp::Snd_MaskBitIndex64(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
-}
-
-// stdcall: the manager
-DECOMP_FUNC(002B6D60) {
-    ctx.eax = decomp::SoundBankManager_Dtor(decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
 }
 
 // the vector in ecx, the result in eax (two copies of the same code)
@@ -2234,12 +1915,6 @@ DECOMP_FUNC(000C5560) {
 }
 DECOMP_FUNC(000C8C10) {
     ctx.eax = decomp::Snd_PopCount64(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the channels in ebx
-DECOMP_FUNC(002C8D60) {
-    ctx.eax = decomp::S_StopAllSounds(ctx.ebx);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -2341,27 +2016,10 @@ DECOMP_FUNC(000C72F0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// cdecl, arguments ignored
-DECOMP_FUNC(000CB0F0) {
-    decomp::Snd_Printf();
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(000CB200) {
-    ctx.eax = decomp::Snd_UpdateTime();
-    decomp::ReturnCdecl(ctx);
-}
-
 // cdecl: the load request
 DECOMP_FUNC(000C8DE0) {
     ctx.eax = decomp::SndBank_Relocate(ctx.esp);
     decomp::ReturnCdecl(ctx);
-}
-
-// the crossfade in eax; stdcall: the frame time
-DECOMP_FUNC(002C8830) {
-    ctx.eax = decomp::S_UpdateCrossfade(ctx.eax, ctx.esp + 4);
-    ctx.esp += 4 + 4;
 }
 
 // ---- from snd_ambient.cpp ----
@@ -2397,313 +2055,9 @@ constexpr uint32_t kGroups = 99;  // the level's emitter groups, pointers at lev
 // hundredths, +0x50 the running effect's id, +0x54 the state, +0x58 the time left
 enum State : uint32_t { kFirstDelay = 0, kStarted = 1, kRunning = 2, kWaiting = 3, kTriggerOff = 4, kDone = 5 };
 
-// ucomiss a, b; lahf: the flags of the compare in ah (sf 0, zf, pf, the fixed bit 1, cf)
-void LahfUcomiss(X86Context& c, float a, float b) {
-    const bool u = a != a || b != b;
-    const uint32_t zf = u || a == b, pf = u, cf = u || a < b;
-    SetHigh8(c.eax, zf << 6 | pf << 2 | 2u | cf);
-}
-
-// cvtsi2ss xmm, r32: the low lane only
-void CvtSi(X86Context& c, int r, uint32_t v) { c.xmm[r].f[0] = float(int32_t(v)); }
-
-// FXCmd_PlaySoundAlias for the emitter in ebp, from the frame at esp (the group number at +0x10, the owner at +0x14):
-// the game's pushes, ecx the owner, eax the alias; the caller pops the four arguments
-void PlayAlias(X86Context& c, uint32_t ret, bool set_running) {
-    c.ecx = R32(c.esp + 0x10);
-    c.eax = R32(c.ebp + 0x40);
-    Push(c, 0);
-    Push(c, c.ecx);
-    c.ecx = R32(c.esp + 0x1C);  // +0x14 before the two pushes: the owner
-    Push(c, 0);
-    Push(c, c.eax);
-    if (set_running) W32(c.ebp + 0x54, kRunning);
-    CallAt(c, kPlaySoundAlias, ret);
-}
 }  // namespace
 
-// S_UpdateAmbientEmitters(level, frame time), stdcall. Nothing with a frame time of 0. Else clears level +0x198 and
-// +0x19c and, for each of the 99 groups (level +4) with emitters (+0x30 the count, +0x34 the 0x60-byte emitters),
-// each emitter not done: finds its running effect by id; then by state
-//   0: counts the first delay down by 1.0 a frame; at or below 0 resolves the trigger key into its entry (none found:
-//      no trigger), and with the trigger off goes to 4, else starts the alias, keeps the id and goes to 1;
-//   1: with the effect running goes to 2, else is done (5);
-//   2: running with the trigger off, frees the effect and goes to 4; stopped with the trigger off goes to 4; stopped
-//      with it on, repeats (bit 0 of +0x48) after a random wait between +0x4c and +0x4e hundredths (state 3), or at
-//      once with a wait of 0, or is done without the repeat bit;
-//   3: counts the wait down by the frame time and at or below 0 starts the alias again (state 2);
-//   4: with the trigger on, goes to 2.
-// A running effect then hands the emitter to each of its components (vtable +0x24).
-void S_UpdateAmbientEmitters(X86Context& c) {
-    c.xmm[3] = {};
-    LoadSS(c, 0, R32(c.esp + 8));
-    c.esp -= 0x14;
-    LahfUcomiss(c, c.xmm[0].f[0], c.xmm[3].f[0]);
-    if (c.xmm[0].f[0] == c.xmm[3].f[0]) {  // test ah, 0x44; jnp: equal and ordered
-        c.esp += 0x14;
-        return;
-    }
-    c.eax = R32(c.esp + 0x18);  // level
-    c.edx = R32(kViewEnt);
-    Push(c, c.ebx);
-    c.ecx = 0;
-    Push(c, c.ebp);
-    W32(c.eax + 0x198, 0);
-    W32(c.eax + 0x19C, 0);
-    c.edx = R32(c.edx + 8);
-    Push(c, c.esi);
-    c.esi = R32(kEffectList);
-    c.eax += 4;
-    Push(c, c.edi);
-    // the frame at esp: +0x10 the group number, +0x14 the owner entity, +0x18 the emitter number, +0x1c the group's
-    // slot, +0x20 the group; +0x28 the level and +0x2c the frame time (the arguments)
-    W32(c.esp + 0x14, c.edx);
-    W32(c.esp + 0x10, 0);
-    W32(c.esp + 0x1C, c.eax);
-
-    do {
-        c.eax = R32(c.eax);  // the group
-        W32(c.esp + 0x20, c.eax);
-        if (c.eax != 0) {
-            c.ecx = R32(c.eax + 0x30);
-            c.ebp = 0;
-            W32(c.esp + 0x18, 0);
-            if (c.ecx != 0) {
-                do {
-                    // the emitter (number 0 when past the count)
-                    if (!(c.ebp < R32(c.eax + 0x30))) c.ebp = 0;
-                    c.edx = R32(c.eax + 0x34);
-                    c.ebp = c.ebp * 0x60;
-                    c.eax = R32(c.ebp + c.edx + 0x54);
-                    c.ebp += c.edx;
-                    if (c.eax != kDone) {
-                        // FX_FindEffectById inline: the running effect with the emitter's id, in ebx (or 0)
-                        c.edx = R32(c.esi);
-                        c.eax = 0;
-                        bool found = false;
-                        if (c.edx != 0) {
-                            c.edi = R32(c.ebp + 0x50);
-                            c.ecx = c.esi + 4;
-                            do {
-                                c.ebx = R32(c.ecx);
-                                if (R32(c.ebx + 0x4C) == c.edi) {
-                                    c.ebx = R32(c.esi + c.eax * 4 + 4);
-                                    found = true;
-                                    break;
-                                }
-                                c.eax++;
-                                c.ecx += 4;
-                            } while (c.eax < c.edx);
-                        }
-                        if (!found) c.ebx = 0;
-
-                        bool next = false;  // straight to the next emitter, past the components' update
-                        c.eax = R32(c.ebp + 0x54);
-                        switch (c.eax) {
-                        case kFirstDelay: {
-                            LoadSS(c, 0, R32(c.ebp + 0x58));
-                            c.xmm[0].f[0] = c.xmm[0].f[0] - F(kOne);
-                            const bool waiting = c.xmm[0].f[0] > c.xmm[3].f[0];  // comiss; jnbe
-                            W32(c.ebp + 0x58, c.xmm[0].u[0]);
-                            if (waiting) {
-                                next = true;
-                                break;
-                            }
-                            // the trigger's key resolved into its entry of level +0x190's table
-                            c.edi = R32(c.ebp + 0x44);
-                            c.eax = 0;
-                            if (c.edi != 0) {
-                                c.ecx = R32(c.esp + 0x28);
-                                W32(c.ebp + 0x44, c.eax);
-                                c.edx = R32(c.ecx + 0x190);
-                                if (R32(c.edx) > c.eax) {
-                                    for (;;) {
-                                        c.ecx = c.eax < R32(c.edx) ? c.eax : 0;
-                                        c.esi = R32(c.edx + 4);
-                                        c.ecx = c.ecx * 3;
-                                        if (R32(c.esi + c.ecx * 4 + 4) == c.edi) {
-                                            if (!(c.eax < R32(c.edx))) c.eax = 0;
-                                            c.ecx = R32(c.edx + 4);
-                                            c.eax = c.eax * 3;
-                                            c.edx = c.ecx + c.eax * 4;
-                                            W32(c.ebp + 0x44, c.edx);
-                                            break;
-                                        }
-                                        c.ecx = R32(c.esp + 0x28);
-                                        c.ecx = R32(c.ecx + 0x190);
-                                        c.esi = R32(c.ecx);
-                                        c.eax++;
-                                        if (!(c.eax < c.esi)) break;
-                                    }
-                                    c.esi = R32(kEffectList);
-                                }
-                            }
-                            c.eax = R32(c.ebp + 0x44);
-                            if (c.eax != 0) {
-                                c.ecx = R32(c.eax + 8);
-                                if (c.ecx == 0) {  // the trigger is off
-                                    W32(c.ebp + 0x54, kTriggerOff);
-                                    break;
-                                }
-                            }
-                            PlayAlias(c, 0x002EA65F, false);
-                            c.esi = R32(kEffectList);
-                            W32(c.ebp + 0x50, c.eax);
-                            c.edx = R32(c.esi);
-                            c.esp += 0x10;
-                            // FX_FindEffectById inline for the new id
-                            c.ecx = 0;
-                            found = false;
-                            if (c.edx != 0) {
-                                c.edi = c.esi + 4;
-                                do {
-                                    c.ebx = R32(c.edi);
-                                    if (R32(c.ebx + 0x4C) == c.eax) {
-                                        c.ebx = R32(c.esi + c.ecx * 4 + 4);
-                                        found = true;
-                                        break;
-                                    }
-                                    c.ecx++;
-                                    c.edi += 4;
-                                } while (c.ecx < c.edx);
-                            }
-                            if (!found) c.ebx = 0;
-                            W32(c.ebp + 0x54, kStarted);
-                            break;
-                        }
-                        case kStarted:
-                            if (c.ebx != 0) {
-                                W32(c.ebp + 0x54, kRunning);
-                            } else {
-                                W32(c.ebp + 0x54, kDone);
-                                next = true;
-                            }
-                            break;
-                        case kRunning: {
-                            c.eax = R32(c.ebp + 0x44);
-                            c.eax = c.eax != 0 ? R32(c.eax + 8) : 1;  // no trigger: on
-                            SetLow8(c.eax, c.eax != 0);
-                            const bool on = (c.eax & 0xFF) != 0;
-                            next = true;
-                            if (c.ebx != 0) {
-                                if (on) {
-                                    next = false;
-                                    break;
-                                }
-                                // running with the trigger off: freed
-                                c.edx = R32(c.ebp + 0x50);
-                                Push(c, c.edx);
-                                CallAt(c, kFreeEffects, 0x002EA72B);
-                                c.esi = R32(kEffectList);
-                                W32(c.ebp + 0x50, 0);
-                                W32(c.ebp + 0x54, kTriggerOff);
-                            } else if (!on) {
-                                W32(c.ebp + 0x54, kTriggerOff);
-                            } else if (!(R8(c.ebp + 0x48) & 1)) {
-                                W32(c.ebp + 0x54, kDone);
-                            } else {
-                                // the random wait before the repeat
-                                c.edx = R16(c.ebp + 0x4C);
-                                c.eax = R16(c.ebp + 0x4E);
-                                LoadSS(c, 2, R32(kHundredth));
-                                CvtSi(c, 0, c.eax);
-                                CvtSi(c, 1, c.edx);
-                                c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[2].f[0];
-                                c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[2].f[0];
-                                CallAt(c, kRandomBetween, 0x002EA700);
-                                LahfUcomiss(c, c.xmm[0].f[0], c.xmm[3].f[0]);
-                                if (!(c.xmm[0].f[0] == c.xmm[3].f[0])) {
-                                    W32(c.ebp + 0x54, kWaiting);
-                                    W32(c.ebp + 0x58, c.xmm[0].u[0]);
-                                } else {
-                                    // a wait of 0: started again at once
-                                    PlayAlias(c, 0x002EA776, true);
-                                    c.esi = R32(kEffectList);
-                                    c.esp += 0x10;
-                                    c.edi = c.eax;
-                                    W32(c.ebp + 0x50, c.eax);
-                                    CallAt(c, kFindEffect, 0x002EA789);
-                                    c.ebx = c.eax;
-                                    next = false;
-                                }
-                            }
-                            break;
-                        }
-                        case kWaiting: {
-                            LoadSS(c, 0, R32(c.ebp + 0x58));
-                            c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esp + 0x2C);
-                            const float zero = c.xmm[3].f[0], left = c.xmm[0].f[0];
-                            const bool waiting = zero != zero || left != left || zero < left;  // comiss; jb
-                            W32(c.ebp + 0x58, c.xmm[0].u[0]);
-                            if (waiting) break;
-                            PlayAlias(c, 0x002EA776, true);
-                            c.esi = R32(kEffectList);
-                            c.esp += 0x10;
-                            c.edi = c.eax;
-                            W32(c.ebp + 0x50, c.eax);
-                            CallAt(c, kFindEffect, 0x002EA789);
-                            c.ebx = c.eax;
-                            break;
-                        }
-                        case kTriggerOff:
-                            c.eax = R32(c.ebp + 0x44);
-                            if (c.eax != 0) {
-                                c.ecx = R32(c.eax + 8);
-                                if (c.ecx != 0) W32(c.ebp + 0x54, kRunning);
-                            }
-                            break;
-                        default:  // above 4
-                            break;
-                        }
-
-                        // the running effect's components get the emitter: component->vtable[0x24 / 4](emitter)
-                        if (!next && c.ebx != 0) {
-                            c.eax = R32(c.ebx);
-                            c.edi = 0;
-                            if (c.eax != 0) {
-                                c.esi = c.ebx + 4;
-                                do {
-                                    c.ecx = R32(c.esi);
-                                    c.edx = R32(c.ecx);
-                                    Push(c, c.ebp);
-                                    CallAt(c, R32(c.edx + 0x24), 0x002EA7B9);
-                                    c.eax = R32(c.ebx);
-                                    c.edi++;
-                                    c.esi += 4;
-                                } while (c.edi < c.eax);
-                                c.esi = R32(kEffectList);
-                            }
-                        }
-                    }
-                    // the next emitter
-                    c.ebp = R32(c.esp + 0x18);
-                    c.eax = R32(c.esp + 0x20);
-                    c.ecx = R32(c.eax + 0x30);
-                    c.xmm[3] = {};
-                    c.ebp++;
-                    W32(c.esp + 0x18, c.ebp);
-                } while (c.ebp < c.ecx);
-            }
-        }
-        // the next group
-        c.ecx = R32(c.esp + 0x10) + 1;
-        c.eax = R32(c.esp + 0x1C) + 4;
-        W32(c.esp + 0x10, c.ecx);
-        W32(c.esp + 0x1C, c.eax);
-    } while (int32_t(c.ecx) < int32_t(kGroups));
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebp = Pop(c);
-    c.ebx = Pop(c);
-    c.esp += 0x14;
-}
 }  // namespace
-
-// stdcall (level, frame time): ret 8
-DECOMP_FUNC(002EA4F0) {
-    decomp::S_UpdateAmbientEmitters(ctx);
-    decomp::regs::Ret(ctx, 8);
-}
 
 // ---- from sys_small.cpp ----
 // Small system functions: collision pools and trace settings, physics resets, the sound system, the file system and
@@ -3035,54 +2389,8 @@ namespace {
 
 using namespace decomp::regs;
 
-// Snd_RegisterSurfaceSounds (002B6B20): best name from what it does: for each of the 22 surface types (table
-// 0x8D4D08: "bark" to "opaqueglass", "default" for the first) the sound named "prefix_surface" (prefix the argument,
-// Com_sprintf "%s_%s") looked up (0xC5810) and its handle stored in the array (edi) (in: EAX)
-void Snd_RegisterSurfaceSounds(X86Context& c) {
-    c.esp = c.esp - 0x100u;
-    Push(c, c.ebx);
-    Push(c, c.ebp);
-    c.ebp = R32(c.esp + 0x10Cu);
-    Push(c, c.esi);
-    c.esi = 0x8D4D18u;
-    Push(c, c.edi);
-    c.edi = c.eax;
-    c.esi = c.esi - 0x10u;
-    c.ebx = 0x8D4D18u;
-loc_002B6B40:
-    if (int32_t(c.ebx) <= int32_t(0x8D4D18u)) goto loc_002B6B54;
-    if (int32_t(c.esi) >= int32_t(0x8D4E78u)) goto loc_002B6B54;
-    c.eax = R32(c.esi);
-    goto loc_002B6B59;
-loc_002B6B54:
-    c.eax = 0x831F70u;
-loc_002B6B59:
-    Push(c, c.eax);
-    Push(c, c.ebp);
-    c.eax = c.esp + 0x18u;
-    Push(c, 0x82D7D0u);
-    Push(c, c.eax);
-    CallAt(c, 0x001EE901, 0x002B6B6A);
-    c.ecx = c.esp + 0x20u;
-    Push(c, c.ecx);
-    CallAt(c, 0x000C5810, 0x002B6B74);
-    W32(c.edi, c.eax);
-    c.esi = c.esi + 0x10u;
-    c.esp = c.esp + 0x14u;
-    c.ebx = c.ebx + 0x10u;
-    c.edi = c.edi + 0x4u;
-    if (int32_t(c.esi) < int32_t(0x8D4E78u)) goto loc_002B6B40;
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebp = Pop(c);
-    c.ebx = Pop(c);
-    c.esp = c.esp + 0x100u;
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002B6B20) { decomp::Snd_RegisterSurfaceSounds(ctx); }
-
 // ---- from eng_small6.cpp ----
 // Small engine helpers (messages, parsing, keys, client, script, animation and text) in 0x2A0000-0x2F3FFF,
 // decompiled from drafts of tools/decomp/draft.py.
@@ -3564,72 +2872,6 @@ void SoundBank_Construct(X86Context& c) {
     return Ret(c);
 }
 
-// S_StopChannelByHandle (002C8E10): the channel of a sound handle (the argument, serial checked against 0x962860)
-// stopped (S_StopChannel) (ret 4)
-void S_StopChannelByHandle(X86Context& c) {
-    c.ecx = R32(c.esp + 0x4u);
-    c.eax = c.ecx;
-    c.eax = c.eax & 0xFFFu;
-    if (int32_t(c.eax) >= int32_t(0x200u)) goto loc_002C8E5B;
-    c.edx = R32(c.eax * 8 + 0x962864u);
-    c.ecx = c.ecx >> 12u;
-    if (c.ecx != c.edx) goto loc_002C8E5B;
-    c.edx = R32(c.eax * 8 + 0x962860u);
-    if (c.edx == 0) goto loc_002C8E5B;
-    Push(c, c.edi);
-    c.edi = 0u;
-    if (int32_t(c.eax) >= int32_t(0x200u)) goto loc_002C8E55;
-    if (c.ecx != R32(c.eax * 8 + 0x962864u)) goto loc_002C8E55;
-    c.edi = R32(c.eax * 8 + 0x962860u);
-loc_002C8E55:
-    CallAt(c, 0x002C3400, 0x002C8E5A);
-    c.edi = Pop(c);
-loc_002C8E5B:
-    return Ret(c, 0x4);
-}
-
-// S_StopChannelThunk (002C8E60): a jump to S_StopChannel
-void S_StopChannelThunk(X86Context& c) {
-    return Jump(c, 0x002C3400);
-}
-
-// S_PlaySoundByHash (002C8E70): a sound by its hash (S_FindSoundByHash) played (S_PlaySoundAlias) with the ten
-// arguments into esi, or esi's handle cleared when it is not found (ret 0x28) (in: EAX, ESI)
-void S_PlaySoundByHash(X86Context& c) {
-    if (c.eax != 0) {
-        Push(c, c.eax);
-        CallAt(c, 0x000C5810, 0x002C8E7A);
-        c.esp = c.esp + 0x4u;
-        if (c.eax != 0xFFFFFFFFu) goto loc_002C8E8D;
-    }
-    W32(c.esi, 0x0u);
-    c.eax = c.esi;
-    return Ret(c, 0x28);
-loc_002C8E8D:
-    c.ecx = R32(c.esp + 0x28u);
-    c.edx = R32(c.esp + 0x24u);
-    Push(c, c.ecx);
-    c.ecx = R32(c.esp + 0x24u);
-    Push(c, c.edx);
-    c.edx = R32(c.esp + 0x24u);
-    Push(c, c.ecx);
-    c.ecx = R32(c.esp + 0x24u);
-    Push(c, c.edx);
-    c.edx = R32(c.esp + 0x24u);
-    Push(c, c.ecx);
-    c.ecx = R32(c.esp + 0x24u);
-    Push(c, c.edx);
-    c.edx = R32(c.esp + 0x24u);
-    Push(c, c.ecx);
-    c.ecx = R32(c.esp + 0x24u);
-    Push(c, c.edx);
-    Push(c, c.ecx);
-    c.ecx = R32(c.esp + 0x28u);
-    Push(c, c.esi);
-    CallAt(c, 0x002C30A0, 0x002C8EC4);
-    c.eax = c.esi;
-    return Ret(c, 0x28);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(002A8290) { decomp::Snd_IsAliasDefault(ctx); }
@@ -3660,10 +2902,6 @@ DECOMP_FUNC(002BD460) { decomp::SndVoice_SetVelocityHandle(ctx); }
 DECOMP_FUNC(002BD4A0) { decomp::SndVoice_SetOriginHandle(ctx); }
 DECOMP_FUNC(002BDA00) { decomp::Snd_InitVoiceRecord(ctx); }
 DECOMP_FUNC(002C36D0) { decomp::SoundBank_Construct(ctx); }
-DECOMP_FUNC(002C8E10) { decomp::S_StopChannelByHandle(ctx); }
-DECOMP_FUNC(002C8E60) { decomp::S_StopChannelThunk(ctx); }
-DECOMP_FUNC(002C8E70) { decomp::S_PlaySoundByHash(ctx); }
-
 // ---- from scr_misc_api.cpp ----
 // Game script interface functions (agent 1, round 24): weapons by name, level changes, client names, queued
 // script events and waits on entities, objectives, noclip, players' ammo and teleport, shakes and rumbles, hud

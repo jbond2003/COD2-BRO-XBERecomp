@@ -511,20 +511,6 @@ uint32_t GameplayMenu_RestoreSelection(uint32_t menu) {
     return CallRegs(0x0030E390, {{kEbx, menu}}, {});
 }
 
-// AdvancedOptionsMenu_ResumeGame: the advanced settings applied (0x331340), the pause flag 0x95f919 cleared, the
-// bindings rebuilt (0x2b6ba0 with the table 0x95f4c4 in eax), the config written, the subtitle setting taken from
-// the profile
-uint32_t AdvancedOptionsMenu_ResumeGame(uint32_t menu) {
-    Depth_fe_options d(4);  // push esi
-    CallRegs(0x00331340, {{kEcx, menu}, {kEsi, menu}}, {});
-    title_global<uint8_t>(0x0095F919) = 0;
-    CallRegs(0x002B6BA0, {{kEax, title_global<uint32_t>(0x0095F4C4)}, {kEsi, menu}}, {});
-    Call(0x0029C030, {0x0082CA00, 0x0082E098, 1});
-    const uint32_t profiles = title_global<uint32_t>(0x0095F8FC);
-    const uint8_t subtitles = at<uint8_t>(at<uint32_t>(at<uint32_t>(profiles, 4), 0), 0x40);
-    title_global<uint8_t>(0x008DCE69) = subtitles;
-    return WithAl(profiles, subtitles);
-}
 }  // namespace
 }  // namespace
 
@@ -537,12 +523,6 @@ DECOMP_FUNC(00339110) {
 DECOMP_FUNC(00339050) {
     ctx.eax = decomp::GameplayMenu_RestoreSelection(ctx.ecx);
     decomp::ReturnCdecl(ctx);
-}
-
-// the menu in ecx, one stack argument not read (ret 4)
-DECOMP_FUNC(00331590) {
-    ctx.eax = decomp::AdvancedOptionsMenu_ResumeGame(ctx.ecx);
-    ctx.esp += 8;
 }
 
 // ---- from fe_screens.cpp ----

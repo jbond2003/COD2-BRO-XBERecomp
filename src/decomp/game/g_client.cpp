@@ -656,74 +656,6 @@ namespace {
 
 using namespace decomp::regs;
 
-// Player_Touch (002538F0): the player touches a sentient: an actor's claimed node taken when it is at it
-void Player_Touch(X86Context& c) {
-    Push(c, c.ebp);
-    c.ebp = R32(c.esp + 0xCu);
-    Push(c, c.esi);
-    Push(c, c.edi);
-    c.edi = R32(c.esp + 0x10u);
-    c.edx = c.ebp;
-    CallAt(c, 0x0024D3C0, 0x00253902);
-    if (c.eax == 0) {
-        c.eax = R32(c.edi + 0x23Cu);
-        c.ecx = R32(0x98540Cu);
-        W32(c.eax + 0x620u, c.ecx);
-    }
-    c.edx = R32(c.edi + 0x23Cu);
-    c.eax = R32(0x98540Cu);
-    W32(c.edx + 0x624u, c.eax);
-    c.esi = R32(c.ebp + 0x240u);
-    if (c.esi == 0) goto loc_002539FE;
-    c.eax = R32(c.esi + 0x1390u);
-    if (c.eax != 0) goto loc_002539FE;
-    c.eax = R32(c.esi + 0x7D8u);
-    if (c.eax != 0) goto loc_002539FE;
-    if ((R32(c.esi + 0x310u) & 0x2000000u) == 0) goto loc_002539FE;
-    Push(c, c.ebx);
-    c.edx = c.esi;
-    CallAt(c, 0x00201D40, 0x0025396B);
-    if (c.eax != 0) {
-        c.eax = R32(c.edi + 0x23Cu);
-        LoadSS(c, 1, R32(c.eax + 0x5B4u));
-        c.xmm[1].f[0] = c.xmm[1].f[0] - F(c.edi + 0x144u);
-        LoadSS(c, 0, R32(c.eax + 0x5B0u));
-        c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.edi + 0x140u);
-        c.eax = c.eax + 0x5B0u;
-        c.xmm[2] = c.xmm[1];
-        c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[1].f[0];
-        c.xmm[1] = c.xmm[0];
-        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];
-        c.xmm[2].f[0] = c.xmm[2].f[0] + c.xmm[1].f[0];
-        if (c.xmm[2].f[0] >= F(0x83EB94u)) goto loc_002539FD;
-        c.eax = R32(c.ebp + 0x244u);
-        c.ebx = R32(c.edi + 0x244u);
-        CallAt(c, 0x002048C0, 0x002539C6);
-    }
-    c.ecx = R32(c.edi + 0x244u);
-    c.edx = R32(c.ecx + 0x4u);
-    Push(c, c.edx);
-    CallAt(c, 0x000123D0, 0x002539D5);
-    c.ecx = c.eax;
-    c.eax = R32(c.ebp + 0x244u);
-    c.edx = 0x1u;
-    c.edx = c.edx << (c.ecx & 31);
-    c.ecx = R32(c.eax + 0x4u);
-    c.ebx = 0x1u;
-    c.ebx = c.ebx << (c.ecx & 31);
-    c.edx = ~c.edx;
-    c.esp = c.esp + 0x4u;
-    if ((c.ebx & c.edx) == 0) goto loc_002539FD;
-    W32(c.esi + 0x1390u, c.edi);
-loc_002539FD:
-    c.ebx = Pop(c);
-loc_002539FE:
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebp = Pop(c);
-    return Ret(c);
-}
-
 // G_ClientStopUsingTurret (0025B3F0): the player leaves a turret: event, teleport back, view angles, relink and
 // notify (in: EAX)
 void G_ClientStopUsingTurret(X86Context& c) {
@@ -793,7 +725,6 @@ loc_0025B45D:
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002538F0) { decomp::Player_Touch(ctx); }
 DECOMP_FUNC(0025B3F0) { decomp::G_ClientStopUsingTurret(ctx); }
 
 // ---- from g_small5.cpp ----
@@ -812,23 +743,8 @@ namespace {
 
 using namespace decomp::regs;
 
-// G_ClientImpacts (00251920): ClientImpacts with the argument, the entity's touch count (+0x7C) and list (+0x80)
-// (in: EAX)
-void G_ClientImpacts(X86Context& c) {
-    c.edx = R32(c.eax + 0x7Cu);
-    c.ecx = c.eax + 0x80u;
-    c.eax = R32(c.esp + 0x4u);
-    Push(c, c.ecx);
-    Push(c, c.edx);
-    Push(c, c.eax);
-    CallAt(c, 0x00250BF0, 0x00251935);
-    c.esp = c.esp + 0xCu;
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(00251920) { decomp::G_ClientImpacts(ctx); }
-
 // ---- from g_uselist.cpp ----
 // The server game's use list: Player_GetUseList, the entities a player could use (press the use button on) right
 // now, best first. Player_UpdateCursorHints takes the hint from its first entry.

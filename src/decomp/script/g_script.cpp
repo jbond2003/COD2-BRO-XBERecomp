@@ -1666,8 +1666,6 @@ void LoadSS_fe_small(X86Context& c, int x, uint32_t a) {
 
 // comiss a, b: true when a > b (ordered), as jbe falls through
 bool Above(float a, float b) { return !(a != a || b != b) && a > b; }
-// true when a < b or unordered (jb taken)
-bool BelowOrUnordered(float a, float b) { return a != a || b != b || a < b; }
 
 // a word field in eax
 void GetWordField(X86Context& c, uint32_t off) {
@@ -1749,24 +1747,6 @@ void DifficultyMenu_Call(X86Context& c) {
     c.esp += 8;
 }
 
-// HandleTable256_CopyNext (dst): dst's +0xc set to this one's
-void HandleTable_CopyC(X86Context& c) {
-    c.eax = R32_fe_small(c.ecx + 0xC);
-    c.ecx = R32_fe_small(c.esp + 4);
-    W32_fe_small(c.ecx + 0xC, c.eax);
-    c.esp += 8;
-}
-
-// the script string +0xc of the argument set from this one's (ScriptString_Copy; ret 4)
-void HandleTable_CopyString(X86Context& c) {
-    c.ecx += 0xC;
-    Push_fe_small(c, c.ecx);
-    c.ecx = R32_fe_small(c.esp + 8);
-    c.ecx += 0xC;
-    CallAt_fe_small(c, 0x0011D600, 0x00014B80);
-    c.esp += 8;
-}
-
 // ---- 0x300000: HUD elements, menus and dialogs ----
 
 // NameMap_Insert: 0x2d5ad0 with the map 0x95f4e0 in eax (a tail jump)
@@ -1815,42 +1795,6 @@ void HudElem_SetTextFromTable(X86Context& c) {
     c.esp += 0x20;
     W32_fe_small(0x0098600C, 0);
     c.esp += 4;
-}
-
-// the two texts of a split play time (esi +0x40, +0x44) set to the empty string 0x82dfeb (their vtable +0x78)
-void FE_ClearSplitTimes(X86Context& c) {
-    c.ecx = R32_fe_small(c.esi + 0x40);
-    c.eax = R32_fe_small(c.ecx);
-    Push_fe_small(c, 0x0082DFEB);
-    CallAt_fe_small(c, R32_fe_small(c.eax + 0x78), 0x0030CFBD);
-    c.ecx = R32_fe_small(c.esi + 0x44);
-    c.edx = R32_fe_small(c.ecx);
-    Push_fe_small(c, 0x0082DFEB);
-    CallAt_fe_small(c, R32_fe_small(c.edx + 0x78), 0x0030CFCA);
-    c.esp += 4;
-}
-
-// an empty method
-void Nop(X86Context& c) { c.esp += 4; }
-
-// UIMenu_SetSelectable (on, arg): the byte +0x15 set, vtable +0x94, then when it is set vtable +0x98 with arg (ret 8)
-void UIMenu_SetActive(X86Context& c) {
-    SetLow8_fe_small(c.eax, R8_fe_small(c.esp + 4));
-    Push_fe_small(c, c.esi);
-    c.esi = c.ecx;
-    c.edx = R32_fe_small(c.esi);
-    W8_fe_small(c.esi + 0x15, uint8_t(c.eax));
-    CallAt_fe_small(c, R32_fe_small(c.edx + 0x94), 0x0030F0C2);
-    SetLow8_fe_small(c.eax, R8_fe_small(c.esi + 0x15));
-    if (uint8_t(c.eax) != 0) {
-        c.ecx = R32_fe_small(c.esp + 0xC);
-        c.eax = R32_fe_small(c.esi);
-        Push_fe_small(c, c.ecx);
-        c.ecx = c.esi;
-        CallAt_fe_small(c, R32_fe_small(c.eax + 0x98), 0x0030F0D8);
-    }
-    c.esi = Pop_fe_small(c);
-    c.esp += 0xC;
 }
 
 // HudManager_UpdateFade: when +0x60 is above 0x83eb34 and there is a component at +0x3c, its vtable +0x3c (a tail jump)
@@ -2048,25 +1992,6 @@ void HudCompTankShells_Setup(X86Context& c) {
     c.esp += 8;
 }
 
-// PauseMenu_Select (i): when the HUD's fade (+0x40 of 0x95f900's +0x1c) is at least 0x83eafc and i is below the
-// count (+0x34), the handler +0x38[i] runs (eax i) and, when it returns true, the pause menu closes (0x31f6e0, eax
-// 0x95f900) (ret 4)
-void PauseMenu_Select(X86Context& c) {
-    c.eax = R32_fe_small(0x0095F900);
-    c.edx = R32_fe_small(c.eax + 0x1C);
-    LoadSS_fe_small(c, 0, c.edx + 0x40);
-    if (!BelowOrUnordered(c.xmm[0].f[0], RF(0x0083EAFC))) {
-        c.eax = R32_fe_small(c.esp + 4);
-        if (int32_t(c.eax) < int32_t(R32_fe_small(c.ecx + 0x34))) {
-            CallAt_fe_small(c, R32_fe_small(c.ecx + c.eax * 4 + 0x38), 0x00329FC3);
-            if (uint8_t(c.eax) != 0) {
-                c.eax = R32_fe_small(0x0095F900);
-                CallAt_fe_small(c, 0x0031F6E0, 0x00329FD1);
-            }
-        }
-    }
-    c.esp += 8;
-}
 }  // namespace
 }  // namespace
 
@@ -2094,15 +2019,9 @@ DECOMP_FUNC(00011F80) { GetByteField(ctx, 0x1A); }
 DECOMP_FUNC(00011FB0) { GetByteField(ctx, 0x04); }
 DECOMP_FUNC(00012120) { HudCompHint_SetVisible(ctx); }
 DECOMP_FUNC(00012F10) { DifficultyMenu_Call(ctx); }
-DECOMP_FUNC(000148A0) { HandleTable_CopyC(ctx); }
-DECOMP_FUNC(00014B70) { HandleTable_CopyString(ctx); }
 DECOMP_FUNC(00301640) { NameMap_InsertGlobal(ctx); }
 DECOMP_FUNC(003039E0) { HudElem_SetShaderTimer(ctx); }
 DECOMP_FUNC(00306FD0) { HudElem_SetTextFromTable(ctx); }
-DECOMP_FUNC(0030CFB0) { FE_ClearSplitTimes(ctx); }
-DECOMP_FUNC(0030E770) { Nop(ctx); }
-DECOMP_FUNC(0030F090) { UIMenuItem_SetByteAndRefresh(ctx, 0x16, 0x0030F09F); }
-DECOMP_FUNC(0030F0B0) { UIMenu_SetActive(ctx); }
 DECOMP_FUNC(00311AB0) { HudManager_UpdateFade(ctx); }
 DECOMP_FUNC(00313D10) { InGameScreens_UpdateCurrent(ctx); }
 DECOMP_FUNC(00314AE0) { Menu_SetDirection(ctx); }
@@ -2118,8 +2037,6 @@ DECOMP_FUNC(0031ED00) { Menu_SetDirectionTimed(ctx, 0x40); }
 DECOMP_FUNC(0031EDC0) { GameplayMenu_SetDirection(ctx); }
 DECOMP_FUNC(0031F8B0) { Menu_SetDirectionTimed(ctx, 0x38); }
 DECOMP_FUNC(003242E0) { HudCompTankShells_Setup(ctx); }
-DECOMP_FUNC(00329FA0) { PauseMenu_Select(ctx); }
-
 // ---- from g_ents_small.cpp ----
 // Small game entity and renderer command helpers: trigger touch and use callbacks passed on, damage forwarded to an
 // owner, artillery and hurt thinks, turret idle and use checks, anim tree handles, string table and screenshot
@@ -2445,19 +2362,6 @@ void G_Trigger(uint32_t self, uint32_t other) {
     title_global<uint32_t>(pair + 0x0C) = at<uint32_t>(other, 0xC4);
 }
 
-// the six script-string fields' name hashes (each hash in the word after it, its text at the string + 6); the last
-// in eax
-uint32_t G_UpdateEntityStringHashes(uint32_t ent) {
-    static constexpr uint32_t kFields[6] = {0x25C, 0x274, 0x264, 0x26C, 0x27C, 0x284};
-    uint32_t hash = 0;
-    for (uint32_t field : kFields) {
-        const uint32_t string = at<uint32_t>(ent, field);
-        hash = CallReg(&X86Context::edx, string != 0 ? string + 6 : 0, kHashName, {});
-        at<uint32_t>(ent, field + 4) = hash;
-    }
-    return hash;
-}
-
 // clears references to the entity: the actors' (0x00985380, 0x84 bytes each up to 0x2940: +8 and +0xc, and +0x4c
 // against its +0x244), the 32 clients' of 0x00985384 (+0x7c8 / +0x7cc while +0x1360 is not negative), 0x00985370's
 // +0x5f4, the vehicles' (Vehicle_ClearEntityRefs) and the 32 entity numbers at 0x00985e30
@@ -2588,12 +2492,6 @@ DECOMP_FUNC(0024FE00) {
 // self in eax, other on the stack
 DECOMP_FUNC(00250CF0) {
     decomp::G_Trigger(ctx.eax, decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the entity in esi; the last hash in eax
-DECOMP_FUNC(002FB310) {
-    ctx.eax = decomp::G_UpdateEntityStringHashes(ctx.esi);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -10137,32 +10035,6 @@ void ScrWait_TickFrames(X86Context& c) {
     c.esp += 8;
 }
 
-// ScrField_Compare (a, b, c): 0x2b9a30 (stdcall, a and c; eax 1 when a's or b's first word is 0, else 0)
-void ScrField_Compare(X86Context& c) {
-    const uint32_t esp0 = c.esp;
-    c.edx = R32_scr_builtins(esp0 + 4);
-    const uint32_t first = R32_scr_builtins(c.edx);
-    c.eax = 0;
-    c.ecx = R32_scr_builtins(esp0 + 8);
-    W32_scr_builtins(esp0 - 4, c.esi);
-    const uint32_t esi0 = c.esi;
-    if (first == 0 || R32_scr_builtins(c.ecx) == 0) c.eax = 1;
-    c.esi = R32_scr_builtins(esp0 + 0x0C);
-    c.esp = esp0 - 4;
-    Raw(0x002B9A30, {c.edx, c.esi}, 0x002FAF36);
-    c.esi = esi0;
-    c.esp = esp0;
-}
-
-// ScrField_GetIndexOrDefault (out): 0x2f6160's value, or 0x8dda38's when it gives -1
-void ScrField_GetIndexOrDefault(X86Context& c) {
-    Raw(0x002F6160, {}, 0x002FB605);
-    c.ecx = c.eax;
-    c.eax = R32_scr_builtins(c.esp + 4);
-    if (c.ecx == 0xFFFFFFFFu) c.ecx = R32_scr_builtins(0x008DDA38);
-    W32_scr_builtins(c.eax, c.ecx);
-}
-
 // ScrString_FromConfigName (out string, name): the out string (0x11eb50, ecx the string) made from the entry 0x2984f0
 // finds by name in the table at 0x95f5d8: its +0x08 text, or +0x0c when that is empty, or none. Returns the string
 void ScrString_FromConfigName(X86Context& c) {
@@ -10239,14 +10111,6 @@ void NameMap_Set(X86Context& c) {
 }  // namespace
 DECOMP_FUNC(002F5620) {
     decomp::ScrWait_TickFrames(ctx);
-}
-DECOMP_FUNC(002FAF10) {
-    decomp::ScrField_Compare(ctx);
-    decomp::ReturnCdecl(ctx);
-}
-DECOMP_FUNC(002FB600) {
-    decomp::ScrField_GetIndexOrDefault(ctx);
-    decomp::ReturnCdecl(ctx);
 }
 DECOMP_FUNC(002FD740) {
     decomp::ScrString_FromConfigName(ctx);
@@ -16185,68 +16049,6 @@ void Objective_ClearSlot(X86Context& c) {
     W32_scr_regs(c.eax + 0x0094CC88, 0);
 }
 
-// ScrField_SetName (entity, _, value holder): the script string at off set from the holder, and its name index
-// (0x292fe0 of the text past its 6-byte header, or of none) stored next to it
-void ScrField_SetNameAt(X86Context& c, uint32_t off, uint32_t ret1, uint32_t ret2, uint32_t ret3) {
-    const uint32_t esp0 = c.esp;
-    const uint32_t esi0 = c.esi, edi0 = c.edi;
-    W32_scr_regs(esp0 - 4, c.esi);
-    c.esi = R32_scr_regs(esp0 + 0x0C);
-    W32_scr_regs(esp0 - 8, c.edi);
-    c.edi = R32_scr_regs(esp0 + 4);
-    c.esp = esp0 - 8;
-    c.ecx = c.edi + off;
-    Raw_scr_regs(kScrStringSet, {c.esi}, ret1);
-    c.eax = R32_scr_regs(c.esi);
-    if (c.eax != 0) {
-        c.edx = c.eax + 6;
-        Raw_scr_regs(0x00292FE0, {}, ret2);
-    } else {
-        c.edx = 0;
-        Raw_scr_regs(0x00292FE0, {}, ret3);
-    }
-    W32_scr_regs(c.edi + off + 4, c.eax);
-    c.edi = edi0, c.esi = esi0;
-    c.esp = esp0;
-}
-
-// ScrField_SetHealth (entity, _, value holder): a value of 0 or less warned about (0x2a93d0 with the entity's number
-// +0x224 and its name +0x264); the health and max health (+0x350, +0x354) set when the health is above 0 or the max
-// is 0
-void ScrField_SetHealth(X86Context& c) {
-    const uint32_t esp0 = c.esp;
-    const uint32_t esi0 = c.esi, edi0 = c.edi;
-    c.eax = R32_scr_regs(esp0 + 0x0C);
-    W32_scr_regs(esp0 - 4, c.esi);
-    c.esi = R32_scr_regs(esp0 + 4);
-    W32_scr_regs(esp0 - 8, c.edi);
-    c.esp = esp0 - 8;
-    c.edi = R32_scr_regs(c.eax);
-    if (int32_t(c.edi) <= 0) {
-        c.eax = R32_scr_regs(c.esi + 0x264);
-        if (c.eax == 0 || c.eax + 6 == 0) {
-            c.eax = 0x00832314;
-        } else {
-            c.eax = R32_scr_regs(c.esi + 0x264);
-            c.eax = c.eax != 0 ? c.eax + 6 : 0;
-        }
-        c.ecx = R32_scr_regs(c.esi + 0x224);
-        Raw_scr_regs(0x002A93D0, {0x008322C8, c.edi, c.ecx, c.eax}, 0x002FB20A);
-    }
-    c.eax = R32_scr_regs(c.esi + 0x350);
-    bool set = int32_t(c.eax) > 0;
-    if (!set) {
-        c.eax = R32_scr_regs(c.esi + 0x354);
-        set = c.eax == 0;
-    }
-    if (set) {
-        W32_scr_regs(c.esi + 0x354, c.edi);
-        W32_scr_regs(c.esi + 0x350, c.edi);
-    }
-    c.edi = edi0, c.esi = esi0;
-    c.esp = esp0;
-}
-
 
 // ScrField_GetGameType (_, string): the game type's (0x950b3c) name (0x8d20d0 table) as the string
 void ScrField_GetGameType(X86Context& c) {
@@ -16282,48 +16084,6 @@ void Level_ScrCall(X86Context& c) {
     c.esp = esp0;
 }
 
-// ScrField_GetWeaponName (string, weapon id): the weapon def (0x95f4d8, 0x95f4d4 the last index) whose id (+4)
-// matches; its name (+0x57c) set into the string, or 0x82dfeb when none. The game keeps only the index's low byte,
-// so the first def counts as none. Returns the string
-void ScrField_GetWeaponName(X86Context& c) {
-    const uint32_t esp0 = c.esp, esi0 = c.esi, edi0 = c.edi;
-    c.ecx = R32_scr_regs(0x0095F4D4);
-    W32_scr_regs(esp0 - 4, c.esi);
-    c.esi = R32_scr_regs(0x0095F4D8);
-    c.eax = 0;
-    W32_scr_regs(esp0 - 8, c.edi);
-    c.esp = esp0 - 8;
-    bool found = false;
-    if (int32_t(c.ecx) >= 0) {
-        c.edx = R32_scr_regs(esp0 + 8);
-        do {
-            c.edi = R32_scr_regs(c.esi + c.eax * 4);
-            if (c.edx == R32_scr_regs(c.edi + 4)) {
-                found = true;
-                break;
-            }
-            c.eax++;
-        } while (int32_t(c.eax) <= int32_t(c.ecx));
-    }
-    if (!found) c.eax = SetLow(c.eax, 0);
-    c.eax &= 0xFF;
-    if (c.eax == 0) {
-        c.esi = R32_scr_regs(esp0 + 4);
-        c.ecx = c.esi;
-        Raw_scr_regs(0x0011EB50, {0x0082DFEB}, 0x002FBB0E);
-    } else {
-        c.eax = R32_scr_regs(c.esi + c.eax * 4);
-        c.ecx = R32_scr_regs(c.eax + 0x57C);
-        c.esi = R32_scr_regs(esp0 + 4);
-        const uint32_t text = c.ecx;
-        c.ecx = c.esi;
-        Raw_scr_regs(0x0011EB50, {text}, 0x002FBB28);
-    }
-    c.edi = edi0;
-    c.eax = c.esi;
-    c.esi = esi0;
-    c.esp = esp0;
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(002F5420) {
@@ -16338,18 +16098,6 @@ DECOMP_FUNC(002F5E40) {
     decomp::Objective_ClearSlot(ctx);
     decomp::ReturnCdecl(ctx);
 }
-DECOMP_FUNC(002FB0E0) {
-    decomp::ScrField_SetNameAt(ctx, 0x264, 0x002FB0F6, 0x002FB104, 0x002FB114);
-    decomp::ReturnCdecl(ctx);
-}
-DECOMP_FUNC(002FB120) {
-    decomp::ScrField_SetNameAt(ctx, 0x274, 0x002FB136, 0x002FB144, 0x002FB154);
-    decomp::ReturnCdecl(ctx);
-}
-DECOMP_FUNC(002FB1C0) {
-    decomp::ScrField_SetHealth(ctx);
-    decomp::ReturnCdecl(ctx);
-}
 DECOMP_FUNC(002F52B0) {
     decomp::ScrField_GetGameType(ctx);
     decomp::ReturnCdecl(ctx);
@@ -16362,11 +16110,6 @@ DECOMP_FUNC(00300140) {
     decomp::Level_ScrCall(ctx);
     decomp::ReturnCdecl(ctx);
 }
-DECOMP_FUNC(002FBAD0) {
-    decomp::ScrField_GetWeaponName(ctx);
-    decomp::ReturnCdecl(ctx);
-}
-
 // ---- from scr_small.cpp ----
 // Small script side helpers: the BRO script function table cleared, the game import slots the script code fills, an
 // object's zone check, flags and a word of an entity's +0x23c part set by handle, a script camera shake, and two
@@ -17270,24 +17013,7 @@ DECOMP_FUNC(002FB2A0) { G_GetThirdClientValue(ctx); }
 // linked through the node 0x80 bytes before it: +0 the next, +4 the previous, +0xec a flag, +0xf0 its cell.
 namespace decomp {
 
-// R_SetFogColor: the fog's colour (0x008db10c..0x008db114) from three bytes as integers, each times 1/255
-// (0x0083eb30)
-void R_SetFogColor(int32_t r, int32_t g8, int32_t b) {
-    const float scale = g(0x0083EB30);
-    title_global<float>(0x008DB10C) = float(r) * scale;
-    title_global<float>(0x008DB110) = float(g8) * scale;
-    title_global<float>(0x008DB114) = float(b) * scale;
-}
 }  // namespace
-
-// R_SetFogColor (r, g, b; cdecl): xmm0 the scale, xmm1 the last colour
-DECOMP_FUNC(00238350) {
-    using decomp::Arg;
-    decomp::R_SetFogColor(int32_t(Arg(ctx, 0)), int32_t(Arg(ctx, 1)), int32_t(Arg(ctx, 2)));
-    ctx.xmm[0].u[0] = decomp::title_global<uint32_t>(0x0083EB30);
-    ctx.xmm[1].u[0] = decomp::title_global<uint32_t>(0x008DB114);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from a1_r25.cpp ----
 // Agent 1, round 25: more of the game's script interface functions (the table filled at 0x309xxx, after those of

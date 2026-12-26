@@ -196,40 +196,6 @@ void HudCompCompass_UpdateObjectives(uint32_t compass) {
     }
 }
 
-// the stance icon (this: +0x04 shown, +0x0c its three pictures 8 bytes apart, +0x24 the stance, +0x28 the time it
-// changed, +0x2c the last flags, +0x30 fading): the stance from the player's flags (0x0097257c & 0x10003: 1 prone 2,
-// 2 crouched 1, else standing 0), the change time reset to cg.time (0x0097253c) when the flags change or it lies
-// ahead; for a second after a change the stance's picture faded by its virtual +0x78 (the ms left times 0.001 and
-// 0.8, 0x0083eb4c and 0x0083ebc0). eax, ecx and edx as the game's code leaves them where no call follows
-void HudCompStance_Update(uint32_t self) {
-    X86Context& ctx = *t_ctx;
-    if (at<uint8_t>(self, 0x04) == 0) {
-        ctx.eax &= ~0xFFu;
-        ctx.ecx = 0;
-        return;
-    }
-    const int32_t now = title_global<int32_t>(0x0097253C);
-    if (at<int32_t>(self, 0x28) > now || at<uint32_t>(self, 0x2C) != (title_global<uint32_t>(0x0097257C) & 0x10003))
-        at<int32_t>(self, 0x28) = now;
-    const uint32_t flags = title_global<uint32_t>(0x0097257C) & 0x10003;
-    at<uint32_t>(self, 0x2C) = flags;
-    at<uint32_t>(self, 0x24) = (flags & 1) ? 2 : (flags & 2) ? 1 : 0;
-    const uint32_t changed = at<uint32_t>(self, 0x28);
-    const uint32_t time = title_global<uint32_t>(0x0097253C);
-    if (Wrap(changed + 1000) <= Wrap(time)) {
-        at<uint8_t>(self, 0x30) = 0;
-        ctx.eax = changed, ctx.ecx = 0, ctx.edx = time;
-        return;
-    }
-    const uint32_t picture = at<uint32_t>(self, 0x0C + at<uint32_t>(self, 0x24) * 8);
-    float fade = float(Wrap(changed - time + 1000));
-    fade = fade * g(0x0083EB4C);
-    fade = fade * g(0x0083EBC0);
-    ctx.xmm[0].f[0] = fade;
-    ctx.eax = CallReg(&X86Context::ecx, picture, at<uint32_t>(at<uint32_t>(picture, 0), 0x78), {Bits(fade)});
-    at<uint8_t>(self, 0x30) = 1;
-}
-
 // the HUD manager's components (this +0x04 ... +0x40) shown (1) or hidden (0) in the order given, each by its virtual
 // +0x14 (the game loads the virtual tables into eax and edx in turn); after the first, the compass (+0x04) gets its
 // +0x3c flag. eax: the last call's answer
@@ -312,12 +278,6 @@ DECOMP_FUNC(00317AC0) {
 DECOMP_FUNC(003111A0) {
     decomp::HudCompCompass_UpdateMarkerPulse(ctx.ecx);
     decomp::ReturnCdecl(ctx);
-}
-
-// this in ecx, one stack argument (unused) that the callee removes
-DECOMP_FUNC(003116F0) {
-    decomp::HudCompStance_Update(ctx.ecx);
-    ctx.esp += 4 + 4;
 }
 
 // this in ecx, the mode in eax
@@ -520,33 +480,6 @@ uint32_t HudCompAmmo_Setup(uint32_t comp, uint32_t panel) {
     return VCall(at<uint32_t>(comp, 0x10), 0x60, {0x3F19999A});
 }
 
-// the draw state reset for a pass of 2D pictures: 0x62fc0, 0x5e430, 0x5e4b0 and 0x5e490, each with 0
-void ResetDrawState() {
-    Call(0x00062FC0, {0});
-    Call(0x0005E430, {0});
-    Call(0x0005E4B0, {0});
-    Call(0x0005E490, {0});
-}
-
-// HudCompBomberMap_Draw (thiscall): while shown (+4) and with its map (+0x30): the map, then its ten markers (+8..)
-// drawn (+0x44), the draw state popped (0x5e730); then its three overlay pictures (+0x34, +0x38, +0x3c) the same
-// way. eax the last call's, else as the tests leave it
-uint32_t HudCompBomberMap_Draw(uint32_t comp, uint32_t eax) {
-    X86Context& c = *t_ctx;
-    Frame frame({c.esi});
-    if (at<uint8_t>(comp, 4) == 0) return (eax & ~0xFFu);
-    if (at<uint32_t>(comp, 0x30) == 0) return 0;
-    Frame regs({c.ebx, c.edi});
-    ResetDrawState();
-    VCall(at<uint32_t>(comp, 0x30), 0x44);
-    for (uint32_t i = 0; i < 10; i++) VCall(at<uint32_t>(comp, 8 + i * 4), 0x44);
-    Call(0x0005E730, {});
-    ResetDrawState();
-    VCall(at<uint32_t>(comp, 0x34), 0x44);
-    VCall(at<uint32_t>(comp, 0x38), 0x44);
-    VCall(at<uint32_t>(comp, 0x3C), 0x44);
-    return Call(0x0005E730, {});
-}
 }  // namespace
 }  // namespace
 
@@ -554,12 +487,6 @@ uint32_t HudCompBomberMap_Draw(uint32_t comp, uint32_t eax) {
 DECOMP_FUNC(003244C0) {
     ctx.eax = decomp::HudCompAmmo_Setup(ctx.ecx, decomp::Arg(ctx, 0));
     ctx.esp += 4 + 4;
-}
-
-// the component in ecx
-DECOMP_FUNC(00310D60) {
-    ctx.eax = decomp::HudCompBomberMap_Draw(ctx.ecx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
 }
 
 // ---- from fe_hud_r22.cpp ----
@@ -1059,11 +986,8 @@ uint32_t VCall_hud(uint32_t object, uint32_t slot, std::initializer_list<uint32_
 
 // a UI element's draw: a picture (vtable +0x44) or a text (+0x3c)
 void Draw(uint32_t element) { VCall_hud(element, 0x44); }
-void DrawText(uint32_t element) { VCall_hud(element, 0x3C); }
 
 bool Visible(uint32_t self) { return at<uint8_t>(self, 4) != 0; }
-// the component's own "shown" test (vtable +0x10), a byte
-bool Shown(uint32_t self) { return (VCall_hud(self, 0x10) & 0xFF) != 0; }
 uint32_t Element(uint32_t self, uint32_t offset) { return at<uint32_t>(self, offset); }
 }  // namespace
 
@@ -1076,99 +1000,6 @@ void HudCompTankIcon_Draw(uint32_t self) {
     if (!Visible(self)) return;
     Draw(Element(self, 8));
     Draw(Element(self, 0xC));
-}
-
-// the tank's shells: the loaded picture (+8) while +0x10 is set, else the empty one (+0xc); nothing without +8
-void HudCompTankShells_Draw(uint32_t self) {
-    if (!Visible(self) || Element(self, 8) == 0) return;
-    Draw(Element(self, at<uint8_t>(self, 0x10) ? 8 : 0xC));
-}
-
-// the tank's health: the bar's back (+0xc), the bar (+8), the frame (+0x10); nothing without +0xc
-void HudCompTankHealth_Draw(uint32_t self) {
-    Pushed esi(self);
-    if (!Visible(self) || Element(self, 0xC) == 0) return;
-    Draw(Element(self, 0xC));
-    Draw(Element(self, 8));
-    Draw(Element(self, 0x10));
-}
-
-// the tank's reticle (+8) while the player is in a vehicle (pm_flags 0x972610 bit 0x100000) and not in its third
-// person view (0x972a38 == 1); with a lock (+0x40 >= 0) the four corner pictures (+0xc..+0x18) too
-void HudCompTankReticle_Draw(uint32_t self) {
-    Pushed esi(self);
-    if (!Visible(self) || Element(self, 8) == 0) return;
-    if (!(title_global<uint32_t>(0x00972610) & 0x100000) || title_global<int32_t>(0x00972A38) == 1) return;
-    Draw(Element(self, 8));
-    if (at<int32_t>(self, 0x40) < 0) return;
-    Pushed edi(0);
-    for (uint32_t i = 0; i < 4; i++) Draw(Element(self, 0xC + i * 4));
-}
-
-// the weapon's name (a text, +8) and its picture (+0xc) while shown and not hidden by +0x14
-void HudCompWeaponName_Draw(uint32_t self) {
-    Pushed esi(self);
-    if (!Shown(self) || at<uint8_t>(self, 0x14)) return;
-    DrawText(Element(self, 8));
-    Draw(Element(self, 0xC));
-}
-
-// the stance: the picture pair of the current stance (+0x24, 8 bytes a stance from +8), its second picture only
-// while +0x30 is set
-void HudCompStance_Draw(uint32_t self) {
-    Pushed esi(self);
-    if (!Visible(self)) return;
-    Draw(Element(self, 8 + uint32_t(at<int32_t>(self, 0x24)) * 8));
-    if (!at<uint8_t>(self, 0x30)) return;
-    Draw(Element(self, 0xC + uint32_t(at<int32_t>(self, 0x24)) * 8));
-}
-
-// the grenades: two pictures (+8, +0xc) and the count (a text, +0x10), unless hidden by +0x18
-void HudCompGrenades_Draw(uint32_t self) {
-    Pushed esi(self);
-    if (!Visible(self) || at<uint8_t>(self, 0x18)) return;
-    Draw(Element(self, 8));
-    Draw(Element(self, 0xC));
-    DrawText(Element(self, 0x10));
-}
-
-// the ammo: its picture (+8) and the two counts (texts, +0xc and +0x10), unless hidden by +0x1c
-void HudCompAmmo_Draw(uint32_t self) {
-    Pushed esi(self);
-    if (!Visible(self) || at<uint8_t>(self, 0x1C)) return;
-    Draw(Element(self, 8));
-    DrawText(Element(self, 0xC));
-    DrawText(Element(self, 0x10));
-}
-
-// the hint: the button's picture (+0x21c, one of 0x84 from +8) and the hint's text (+0x218), while shown and not
-// hidden by +0x224
-void HudCompHint_Draw(uint32_t self) {
-    Pushed esi(self);
-    if (!Shown(self) || at<uint8_t>(self, 0x224)) return;
-    const int32_t button = at<int32_t>(self, 0x21C);
-    if (button >= 0 && button < 0x84) Draw(Element(self, 8 + uint32_t(button) * 4));
-    DrawText(Element(self, 0x218));
-}
-
-// the health: the damage overlay (+8) while the damage (+0x18) is above 0 ([0x83eafc]), the two bar pictures (+0xc,
-// +0x10), the flash (+0x14) while +0x20 is set
-void HudCompHealth_Draw(uint32_t self) {
-    Pushed esi(self);
-    if (!Visible(self)) return;
-    if (at<float>(self, 0x18) > g(0x0083EAFC)) Draw(Element(self, 8));
-    Draw(Element(self, 0xC));
-    Draw(Element(self, 0x10));
-    if (at<uint8_t>(self, 0x20)) Draw(Element(self, 0x14));
-}
-
-// the grenade cooking meter: six pictures (+8..+0x1c) and the grenade (+0x20), unless hidden by +0x2d
-void HudCompGrenadeCook_Draw(uint32_t self) {
-    Pushed ebx(self);
-    if (!Visible(self) || at<uint8_t>(self, 0x2D)) return;
-    Pushed esi(0), edi(0);
-    for (uint32_t i = 0; i < 6; i++) Draw(Element(self, 8 + i * 4));
-    Draw(Element(self, 0x20));
 }
 
 // the compass's update: unless only the objectives show (+0x3c), the needle (0x3180a0, esi), the actors' markers
@@ -1184,23 +1015,6 @@ void HudCompCompass_Update(uint32_t self) {
         CallRegs(0x00339450, {{&X86Context::eax, self}, {&X86Context::esi, self}}, {});
     }
     CallRegs(0x003379B0, {{&X86Context::eax, self}, {&X86Context::esi, self}}, {});
-}
-
-// a meter of 12 pips (pairs of on and off pictures from +0xc): the first `count` on (vtable +0x34 with 1 on the first,
-// 0 on the second), the rest off. The game stores each flag byte into the count's own argument word (arg) and passes
-// the whole word, so the upper bytes are the count's.
-void HudCompMeter_SetCount(uint32_t self, uint32_t arg) {
-    Pushed ebp(t_ctx->ebp), edi(t_ctx->edi);
-    if (Element(self, 8) == 0) return;
-    const int32_t count = int32_t(kernel::R32(arg));
-    Pushed ebx(t_ctx->ebx), esi(t_ctx->esi);
-    for (int32_t i = 0; i < 12; i++) {
-        const uint8_t on = i < count ? 1 : 0;
-        at<uint8_t>(arg, 0) = on;
-        const uint32_t word = kernel::R32(arg);
-        VCall_hud(Element(self, 0xC + uint32_t(i) * 8), 0x34, {word});
-        VCall_hud(Element(self, 0x10 + uint32_t(i) * 8), 0x34, {(word & 0xFFFFFF00u) | (on ? 0u : 1u)});
-    }
 }
 
 // the attached component (+0x3c) destroyed (its deleting destructor, vtable +0, with 1) and let go, +0x44 cleared
@@ -1255,67 +1069,6 @@ uint32_t HudCompCompass_Ctor(uint32_t self) {
     return self;
 }
 
-// the objective markers (+0x1210, 16 of 0x1c bytes: +0 x, +4 y, +8 alpha, +0xc shown, +0x10 the arrow's alpha, +0x14
-// its angle, +0x18 the arrow shown, +0x19 and +0x1a the kind): each placed and drawn with the picture of its kind (+0x20,
-// +0x24, else +0x28), then with the arrow shown the arrow picture (+0x1c) reset, faded, placed, turned (+0x5c with 1)
-// and drawn
-void HudCompCompass_DrawMarkerList(uint32_t self) {
-    constexpr auto kEcx = &X86Context::ecx;
-    constexpr auto kEax = &X86Context::eax;
-    constexpr auto kEdx = &X86Context::edx;
-    for (uint32_t i = 0; i < 16; i++) {
-        const uint32_t m = self + 0x1210 + i * 0x1C;
-        if (at<uint8_t>(m, 0xC) == 0) continue;
-        const uint32_t pic = at<uint8_t>(m, 0x19) ? Element(self, 0x20) : at<uint8_t>(m, 0x1A) ? Element(self, 0x24) : Element(self, 0x28);
-        if (pic != 0) {
-            const uint32_t vt = at<uint32_t>(pic, 0);
-            CallRegs(at<uint32_t>(vt, 0x8C), {{kEcx, pic}, {kEax, vt}}, {at<uint32_t>(m, 0), at<uint32_t>(m, 4)});
-            const uint32_t vt1 = at<uint32_t>(pic, 0);
-            CallRegs(at<uint32_t>(vt1, 0x78), {{kEcx, pic}, {kEax, vt1}}, {at<uint32_t>(m, 8)});
-            const uint32_t vt2 = at<uint32_t>(pic, 0);
-            CallRegs(at<uint32_t>(vt2, 0x44), {{kEcx, pic}, {kEdx, vt2}}, {});
-        }
-        if (at<uint8_t>(m, 0x18) == 0) continue;
-        uint32_t arrow = Element(self, 0x1C);
-        uint32_t vt = at<uint32_t>(arrow, 0);
-        CallRegs(at<uint32_t>(vt, 0x90), {{kEcx, arrow}, {kEax, vt}}, {});
-        arrow = Element(self, 0x1C);
-        vt = at<uint32_t>(arrow, 0);
-        CallRegs(at<uint32_t>(vt, 0x78), {{kEcx, arrow}, {kEdx, vt}, {kEax, at<uint32_t>(m, 0x10)}}, {at<uint32_t>(m, 0x10)});
-        arrow = Element(self, 0x1C);
-        vt = at<uint32_t>(arrow, 0);
-        CallRegs(at<uint32_t>(vt, 0x8C), {{kEcx, arrow}, {kEdx, vt}, {kEax, at<uint32_t>(m, 0)}}, {at<uint32_t>(m, 0), at<uint32_t>(m, 4)});
-        arrow = Element(self, 0x1C);
-        vt = at<uint32_t>(arrow, 0);
-        CallRegs(at<uint32_t>(vt, 0x5C), {{kEcx, arrow}, {kEdx, vt}, {kEax, at<uint32_t>(m, 0x14)}}, {at<uint32_t>(m, 0x14), 1});
-        arrow = Element(self, 0x1C);
-        vt = at<uint32_t>(arrow, 0);
-        CallRegs(at<uint32_t>(vt, 0x44), {{kEcx, arrow}, {kEdx, vt}}, {});
-    }
-}
-
-// an icon with a count: its count (+0x10, one more with the extra icon +0x14) of icons in rows of 8 leftwards and
-// upwards from (580, 410), 24 pixels apart; the extra one (+0x18 its place) drawn with the second picture (+0xc),
-// the others with the first (+8); nothing when hidden or without the second picture
-void HudCompIconCount_Draw(uint32_t self) {
-    if (!Visible(self) || Element(self, 0xC) == 0) return;
-    int32_t n = at<int32_t>(self, 0x10);
-    if (at<uint8_t>(self, 0x14)) n++;
-    for (int32_t i = 0; i < n; i++) {
-        const uint32_t col = uint32_t(i) % 8, row = uint32_t(i) / 8;
-        const float x = float(int32_t(0x244 - col * 24));
-        const float y = float(int32_t(0x19A - row * 24));
-        const bool extra = at<uint8_t>(self, 0x14) && uint32_t(i) == at<uint32_t>(self, 0x18);
-        const uint32_t pic = Element(self, extra ? 0xC : 8);
-        const uint32_t vt = at<uint32_t>(pic, 0);
-        CallRegs(at<uint32_t>(vt, 0x8C), {{&X86Context::ecx, pic}, {extra ? &X86Context::edx : &X86Context::eax, vt}},
-                 {Bits(x), Bits(y)});
-        const uint32_t pic2 = Element(self, extra ? 0xC : 8);
-        const uint32_t vt2 = at<uint32_t>(pic2, 0);
-        CallRegs(at<uint32_t>(vt2, 0x44), {{&X86Context::ecx, pic2}, {extra ? &X86Context::edx : &X86Context::eax, vt2}}, {});
-    }
-}
-
 // HudCompMeter's constructor: visible, its vtable 0x8299b8, no panel (+8), the 12 pip pairs (+0xc..) empty,
 // +0xe4, +0xe8 and the float +0xec zero
 void HudCompMeter_Ctor(uint32_t self) {
@@ -1366,65 +1119,9 @@ DECOMP_FUNC(00311330) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(003113A0) {
-    decomp::HudCompTankShells_Draw(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(003113D0) {
-    decomp::HudCompTankHealth_Draw(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00311350) {
-    decomp::HudCompTankReticle_Draw(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00311400) {
-    decomp::HudCompWeaponName_Draw(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(003116C0) {
-    decomp::HudCompStance_Draw(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00311610) {
-    decomp::HudCompGrenades_Draw(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00311640) {
-    decomp::HudCompAmmo_Draw(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(003110E0) {
-    decomp::HudCompHint_Draw(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00311670) {
-    decomp::HudCompHealth_Draw(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(003115B0) {
-    decomp::HudCompGrenadeCook_Draw(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the compass in ecx, the frame time on the stack unused (ret 4)
 DECOMP_FUNC(00339C30) {
     decomp::HudCompCompass_Update(ctx.ecx);
-    ctx.esp += 4 + 4;
-}
-
-// the meter in eax, the count on the stack (ret 4)
-DECOMP_FUNC(00311090) {
-    decomp::HudCompMeter_SetCount(ctx.eax, ctx.esp + 4);
     ctx.esp += 4 + 4;
 }
 
@@ -1460,18 +1157,6 @@ DECOMP_FUNC(00324480) {
 // this in edx; eax this
 DECOMP_FUNC(00318400) {
     ctx.eax = decomp::HudCompCompass_Ctor(ctx.edx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the compass in edi
-DECOMP_FUNC(00311270) {
-    decomp::HudCompCompass_DrawMarkerList(ctx.edi);
-    decomp::ReturnCdecl(ctx);
-}
-
-// this in ecx
-DECOMP_FUNC(00310B80) {
-    decomp::HudCompIconCount_Draw(ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
 

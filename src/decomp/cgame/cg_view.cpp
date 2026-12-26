@@ -311,62 +311,8 @@ namespace {
 constexpr uint32_t kPerm = 0x0093E758;  // the noise's permutation (256 ints)
 constexpr uint32_t kGrad = 0x0093EFF0;  // its gradients (floats)
 
-// CameraShake_NoiseSample (edi the channel: +0 its phase, +4 its octaves, +8 its speed, +0xc its amplitude): a phase
-// outside 0..0x83ee50 is drawn again (rand, kept in 0..0x3fff as the game's signed remainder does); t is the time
-// (0x97253c, ms) times 0x83eb4c times the speed plus the phase. Each octave i (1..octaves) samples the noise at i t
-// (an x87 product at the game's precision, the table made first when 0x95f560 is 0): the lattice cell's two
-// gradients blended by the smooth curve (c1 - c2 f) f f, scaled by the octave's weight (1, then times 0x83eb24 each
-// octave) and summed. Answers the sum times the amplitude
-float CameraShake_NoiseSample(uint32_t channel) {
-    if (0.0f > at<float>(channel, 0) || at<float>(channel, 0) > g(0x0083EE50)) {
-        int32_t r = int32_t(Call(0x001EFCC0, {}) & 0x80003FFFu);
-        if (r < 0) r = int32_t((uint32_t(r - 1) | 0xFFFFC000u) + 1);
-        at<float>(channel, 0) = float(r);
-    }
-    float t = float(title_global<int32_t>(0x0097253C)) * g(0x0083EB4C);
-    t = t * at<float>(channel, 8);
-    t = t + at<float>(channel, 0);
-    float sum = 0.0f;
-    float weight = g(0x0083EB20);
-    for (uint32_t i = 1; i <= at<uint32_t>(channel, 4); i++) {
-        double n = double(int32_t(i));
-        if (int32_t(i) < 0) n = X87(n + double(g(0x0083EB2C)));
-        const float x = float(X87(n * double(t)));
-        if (title_global<uint32_t>(0x0095F560) == 0) Call(0x002A7DA0, {});
-        float f = x + g(0x0083ED4C);
-        const int32_t cell = sse_cvtt(f);
-        const uint32_t i0 = uint32_t(cell) & 0xFF;
-        f = f - float(cell);
-        const float g0 = title_global<float>(kGrad + title_global<uint32_t>(kPerm + i0 * 4) * 4);
-        const uint32_t i1 = (i0 + 1) & 0xFF;
-        const float g1 = title_global<float>(kGrad + title_global<uint32_t>(kPerm + i1 * 4) * 4);
-        const float k = f * g(0x0083EBA8);
-        float b = f - g(0x0083EB20);
-        b = b * g1;
-        const float a = g0 * f;
-        b = b - a;
-        float s = g(0x0083EC9C) - k;
-        s = s * f;
-        s = s * f;
-        b = b * s;
-        b = b + a;
-        b = b * weight;
-        sum = b + sum;
-        weight = weight * g(0x0083EB24);
-    }
-    return at<float>(channel, 0x0C) * sum;
-}
 }  // namespace
 }  // namespace
-
-// the channel in edi; the answer in xmm0, eax the octaves as the game's loop leaves it
-DECOMP_FUNC(002B7060) {
-    const float v = decomp::CameraShake_NoiseSample(ctx.edi);
-    ctx.eax = decomp::at<uint32_t>(ctx.edi, 4);
-    ctx.xmm[0].f[0] = v;
-    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from cg_view.cpp ----
 // The client game's view: camera shakes, shell shock, the view's place and angles. Adapted from cg_view.cpp of
@@ -660,7 +606,6 @@ bool WeaponLagAxis(float& angle, float& velocity, float max, float dt, float pus
 }  // namespace
 
 void CG_ShellShockScreenParams(int32_t elapsed, uint32_t params, int32_t duration);
-void CG_OffsetThirdPersonView();
 
 float BobAmplitude(float speed, float cap);
 double CG_BobCycleLateral(float cycle, float speed, float cap);
@@ -1443,117 +1388,6 @@ void CG_DrawSkyBoxPortal(uint32_t entry_esp) {
     ctx.esp = saved_esp;
 }
 
-// Quake III's CG_OffsetThirdPersonView, as this game has it: the eye raised by the view height, a focus point 512
-// ahead (pitch at most 45; a dead player looks along the stat at 0x00972654), the view pulled back by
-// cg_thirdPersonRange at cg_thirdPersonAngle and traced against the world (a 0x98ee80..0x98ee70 box; on a hit traced
-// again, a little higher), the pitch made to look at the focus point (the game's inlined atan2) and the yaw turned
-void CG_OffsetThirdPersonView() {
-    uint32_t init = title_global<uint32_t>(0x0098EE90);
-    if (!(init & 1)) {
-        init |= 1;
-        for (uint32_t i = 0; i < 4; i++) title_global<float>(0x0098EE80 + i * 4) = g(0x0083F184);
-        title_global<uint32_t>(0x0098EE90) = init;
-    }
-    if (!(init & 2)) {
-        init |= 2;
-        for (uint32_t i = 0; i < 4; i++) title_global<float>(0x0098EE70 + i * 4) = g(0x0083100C);
-        title_global<uint32_t>(0x0098EE90) = init;
-    }
-    title_global<float>(0x00972BB8) = g(0x00972BB8) + g(0x009725FC);
-    const float pitch = g(0x00972BF0);
-    float focus_pitch = pitch;
-    float yaw = g(0x00972BF4);
-    if (title_global<int32_t>(0x00972574) >= 4) {
-        yaw = float(title_global<int32_t>(0x00972654));
-        title_global<float>(0x00972BF4) = yaw;
-    }
-    if (pitch > g(0x0083EF1C)) focus_pitch = g(0x0083EF1C);
-    GuestArray<float, 4> sc({});  // sin, cos of the yaw, then of the focus pitch
-    const uint32_t a = sc.addr();
-    CallRegs(kSinCos, {{&X86Context::eax, a}, {&X86Context::ecx, a + 4}}, {Bits(yaw * g(0x0083EDD8))});
-    CallRegs(kSinCos, {{&X86Context::eax, a + 8}, {&X86Context::ecx, a + 12}},
-             {Bits(focus_pitch * g(0x0083EDD8))});
-    const float sy = at<float>(a, 0), cy = at<float>(a, 4), sp = at<float>(a, 8), cp = at<float>(a, 12);
-    title_global<float>(0x00972BF0) = float(X87(double(g(0x00972BF0)) * title_global<double>(0x0083ECB0)));
-    const float distance = g(0x0083EBF4);
-    const float forward[3] = {cp * cy, cp * sy, 0.0f - sp};
-    float focus[3];
-    for (uint32_t i = 0; i < 3; i++) {
-        const float f = forward[i] * distance;
-        focus[i] = f + g(0x00972BB0 + i * 4);
-    }
-    float view[3] = {g(0x00972BB0), g(0x00972BB4), g(0x00972BB8) + g(0x0083ED78)};
-    GuestArray<float, 9> vectors({});  // forward, right, up of the halved angles
-    const uint32_t v = vectors.addr();
-    CallRegs(kAngleVectors, {{&X86Context::edi, v + 12}, {&X86Context::esi, v + 24}}, {0x00972BF0, v});
-    const float angle = g(0x0094C8C0) / g(0x0083EB60) * g(0x0083ED00);
-    CallRegs(kSinCos, {{&X86Context::eax, a}, {&X86Context::ecx, a + 4}}, {Bits(angle)});
-    const float range = g(0x0094ADF0);
-    const float forward_scale = range * at<float>(a, 4);
-    const float side_scale = range * at<float>(a, 0);
-    const float back = 0.0f - forward_scale;
-    const float side = 0.0f - side_scale;
-    for (uint32_t i = 0; i < 3; i++) {
-        const float f = back * at<float>(v, i * 4);
-        const float moved = f + view[i];
-        const float s = side * at<float>(v, 12 + i * 4);
-        view[i] = s + moved;
-    }
-    // the view pulled back no further than the world allows (CG_TracePoint: mask 0x11 in eax, the end in ecx)
-    GuestArray<float, 3> end({view[0], view[1], view[2]});
-    GuestArray<float, 16> trace({});
-    const auto trace_to_end = [&] {
-        CallRegs(0x00286D00, {{&X86Context::eax, 0x11}, {&X86Context::ecx, end.addr()}},
-                 {trace.addr(), 0x00972BB0, 0x0098EE80, 0x0098EE70, title_global<uint32_t>(0x009725CC)});
-    };
-    trace_to_end();
-    if (!(title_global<double>(0x0083EB10) == double(at<float>(trace.addr(), 0x20)))) {
-        at<float>(end.addr(), 0) = at<float>(trace.addr(), 0);
-        at<float>(end.addr(), 4) = at<float>(trace.addr(), 4);
-        const float up = (g(0x0083EB20) - at<float>(trace.addr(), 0x20)) * g(0x0083EEAC);
-        at<float>(end.addr(), 8) = up + at<float>(trace.addr(), 8);
-        trace_to_end();
-        for (uint32_t i = 0; i < 3; i++) view[i] = at<float>(trace.addr(), i * 4);
-    }
-    const float d0 = float(X87(double(focus[0]) - double(view[0])));
-    for (uint32_t i = 0; i < 3; i++) title_global<float>(0x00972BB0 + i * 4) = view[i];
-    const float d2 = focus[2] - view[2];
-    const float d1 = float(X87(double(focus[1]) - double(view[1])));
-    const double d11 = X87(double(d1) * double(d1));
-    const double d00 = X87(double(d0) * double(d0));
-    float length = float(CrtSqrtX87(X87(d11 + d00)));
-    if (g(0x0083EB20) > length) length = g(0x0083EB20);
-    title_global<float>(0x00972BF0) = Atan2Crt(d2, length) * g(0x0083F0E0);
-    title_global<float>(0x00972BF4) = g(0x00972BF4) - g(0x0094C8C0);
-}
-
-// the right vector of angles without their pitch: the yaw's and the roll's sine and cosine (0x000110f0, the radians
-// from degrees by 0x0083edd8, its two answers into eax's and ecx's slots), right = (r1 y1, 0 - r1 y2, 0 - r2) from the
-// roll's (r1, r2) and the yaw's (y1, y2) as the game computes it (0 minus each, not a negation). The game's frame below the return address (esp, at entry) takes the four values; xmm0..xmm2
-// are left as the game's code leaves them
-void AnglesToRightNoPitch(uint32_t angles, uint32_t right, uint32_t esp) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t saved_esp = ctx.esp;
-    const uint32_t frame = esp - 0x14;  // the argument slot, then the four sines and cosines
-    ctx.esp = esp - 0x10;
-    const float yaw = at<float>(angles, 4) * g(0x0083EDD8);
-    CallRegs(0x000110F0, {{&X86Context::eax, frame + 8}, {&X86Context::ecx, frame + 0x0C}}, {Bits(yaw)});
-    const float roll = at<float>(angles, 8) * g(0x0083EDD8);
-    const uint32_t eax = CallRegs(0x000110F0, {{&X86Context::eax, frame + 0x10}, {&X86Context::ecx, frame + 4}}, {Bits(roll)});
-    ctx.esp = saved_esp;
-    const float sr = at<float>(frame, 4);
-    const float x = sr * at<float>(frame, 8);
-    const float y = sr * at<float>(frame, 0x0C);
-    at<float>(right, 0) = x;
-    const float ny = 0.0f - y;
-    const float nz = 0.0f - at<float>(frame, 0x10);
-    at<float>(right, 4) = ny;
-    at<float>(right, 8) = nz;
-    ctx.eax = eax;
-    ctx.xmm[0].f[0] = y, ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
-    ctx.xmm[1].f[0] = nz, ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
-    ctx.xmm[2].f[0] = ny, ctx.xmm[2].u[1] = ctx.xmm[2].u[2] = ctx.xmm[2].u[3] = 0;
-}
 }  // namespace
 
 // elapsed in edx, the parameters in ecx, the duration on the stack
@@ -1641,12 +1475,6 @@ DECOMP_FUNC(0027B3C0) {
 // its frame from the entry esp
 DECOMP_FUNC(0027AFD0) {
     decomp::CG_DrawSkyBoxPortal(ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the angles in edi, the right vector out in esi
-DECOMP_FUNC(00013CE0) {
-    decomp::AnglesToRightNoPitch(ctx.edi, ctx.esi, ctx.esp);
     decomp::ReturnCdecl(ctx);
 }
 

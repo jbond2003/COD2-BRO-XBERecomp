@@ -89,60 +89,11 @@ uint32_t Scr_StrLen(uint32_t s) {
     return n + 1;
 }
 
-// a string (ecx) given a rep, no count taken; returns the string
-uint32_t ScriptString_FromRep(uint32_t self, uint32_t rep) {
-    at<uint32_t>(self, 0) = rep;
-    return self;
-}
-
-// a string (ecx) made a copy of another: cleared first, then the other's rep shared; returns the string
-uint32_t ScriptString_Copy(uint32_t self, uint32_t other) {
-    at<uint32_t>(self, 0) = 0;
-    const uint32_t rep = at<uint32_t>(other, 0);
-    if (rep != 0) {
-        at<uint32_t>(self, 0) = rep;
-        at<uint32_t>(rep, 4) = at<uint32_t>(rep, 4) + 1;
-    }
-    return self;
-}
-
 // a character of a string (ecx) set when the index is inside its text. eax: the rep
 uint32_t ScriptString_SetChar(uint32_t self, uint32_t index, uint32_t c) {
     const uint32_t rep = at<uint32_t>(self, 0);
     if (rep != 0 && index < at<uint16_t>(rep, 2)) at<uint8_t>(rep + index, 6) = uint8_t(c);
     return rep;
-}
-
-// a rep (ecx) set up: the short (+0), the length (+2), one owner and a copy of the text (or no text); returns the rep
-uint32_t ScriptStringRep_Init(uint32_t self, uint32_t first, uint32_t length, uint32_t text) {
-    at<uint16_t>(self, 0) = uint16_t(first);
-    at<uint16_t>(self, 4) = 1;
-    at<uint16_t>(self, 2) = uint16_t(length);
-    if (text == 0) {
-        at<uint8_t>(self, 6) = 0;
-        return self;
-    }
-    for (uint32_t i = 0;; i++) {
-        const uint8_t c = B(text + i);
-        at<uint8_t>(self + 6 + i, 0) = c;
-        if (c == 0) break;
-    }
-    return self;
-}
-
-// a text appended to a rep (ecx): copied after its text ("(null)", 0x82350c, for none) and the given length added to
-// its length. eax as the code leaves it (the old length with its low byte cleared)
-uint32_t ScriptStringRep_Append(uint32_t self, uint32_t text, uint32_t length) {
-    if (text == 0) text = 0x0082350C;
-    const uint32_t old = at<uint16_t>(self, 2);
-    const uint32_t out = old + self + 6;
-    for (uint32_t i = 0;; i++) {
-        const uint8_t c = B(text + i);
-        at<uint8_t>(out + i, 0) = c;
-        if (c == 0) break;
-    }
-    at<uint16_t>(self, 2) = uint16_t(at<uint16_t>(self, 2) + uint16_t(length));
-    return old & ~0xFFu;
 }
 
 // the first index from `start` of a character in a string (ecx), or -1
@@ -173,20 +124,6 @@ uint32_t ScriptKeyTable_Find(uint32_t table, uint32_t key) {
     for (uint32_t i = 0; i < n; i++)
         if (at<uint32_t>(e + i * 8, 0) == key) return e + i * 8 + 4;
     return 0;
-}
-
-// a text's first place in a string (ecx) from `start` (strstr, 0x1efb10), as an index, or -1 (also for a start past
-// the end)
-uint32_t ScriptString_Find(uint32_t self, uint32_t text, uint32_t start) {
-    StackDepth pushes(4);  // esi
-    const uint32_t rep = at<uint32_t>(self, 0);
-    const uint32_t len = rep != 0 ? at<uint16_t>(rep, 2) : 0;
-    if (start > len) return 0xFFFFFFFFu;
-    const uint32_t base = rep != 0 ? rep + 6 : 0;
-    const uint32_t found = Call(0x001EFB10, {base + start, text});
-    if (found == 0) return 0xFFFFFFFFu;
-    const uint32_t rep2 = at<uint32_t>(self, 0);
-    return found - (rep2 != 0 ? rep2 + 6 : 0);
 }
 
 // a text's last place in a string (ecx), as an index, or -1
@@ -289,33 +226,9 @@ DECOMP_FUNC(0011D520) {
     decomp::ReturnCdecl(ctx);
 }
 
-// thiscall: the string in ecx, the rep (ret 4)
-DECOMP_FUNC(0011D5D0) {
-    ctx.eax = decomp::ScriptString_FromRep(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
-
-// thiscall: the string in ecx, the other (ret 4)
-DECOMP_FUNC(0011D5E0) {
-    ctx.eax = decomp::ScriptString_Copy(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
-
 // thiscall: the string in ecx, the index and the character (ret 8)
 DECOMP_FUNC(0011D7A0) {
     ctx.eax = decomp::ScriptString_SetChar(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    ctx.esp += 4 + 8;
-}
-
-// thiscall: the rep in ecx, the short, the length and the text (ret 12)
-DECOMP_FUNC(0011D540) {
-    ctx.eax = decomp::ScriptStringRep_Init(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
-    ctx.esp += 4 + 12;
-}
-
-// thiscall: the rep in ecx, the text and the length (ret 8)
-DECOMP_FUNC(0011D580) {
-    ctx.eax = decomp::ScriptStringRep_Append(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     ctx.esp += 4 + 8;
 }
 
@@ -335,12 +248,6 @@ DECOMP_FUNC(0011DB40) {
 DECOMP_FUNC(0011DB70) {
     ctx.eax = decomp::ScriptKeyTable_Find(ctx.ecx, decomp::Arg(ctx, 0));
     ctx.esp += 4 + 4;
-}
-
-// thiscall: the string in ecx, the text and the start (ret 8)
-DECOMP_FUNC(0011D6A0) {
-    ctx.eax = decomp::ScriptString_Find(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    ctx.esp += 4 + 8;
 }
 
 // thiscall: the string in ecx, the text (ret 4)

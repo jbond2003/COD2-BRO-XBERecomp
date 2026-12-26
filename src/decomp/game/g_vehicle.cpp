@@ -22,63 +22,6 @@ namespace {
 
 using namespace decomp::regs;
 
-// Use_Func_Rotate (002581A0): func_rotate use callback: starts the rotation, linked.
-void Use_Func_Rotate(X86Context& c) {
-    Push(c, c.edi);
-    c.edi = R32(c.esp + 0x8u);
-    c.eax = R32(c.edi + 0x2A0u);
-    if (((c.eax & 0xFF) & 0x4u) != 0) {
-        c.ecx = R32(c.edi + 0x2FCu);
-        W32(c.edi + 0x58u, c.ecx);
-        goto loc_002581D2;
-    }
-    if (((c.eax & 0xFF) & 0x8u) != 0) {
-        c.edx = R32(c.edi + 0x2FCu);
-        W32(c.edi + 0x50u, c.edx);
-        goto loc_002581D2;
-    }
-    c.ecx = R32(c.edi + 0x2FCu);
-    W32(c.edi + 0x54u, c.ecx);
-loc_002581D2:
-    if (((c.eax & 0xFF) & 0x2u) != 0) {
-        W32(c.edi + 0x2A4u, R32(c.edi + 0x2A4u) & 0xFFFFFFEFu);
-    }
-    CallAt(c, 0x002D7FE0, 0x002581E2);
-    c.edi = Pop(c);
-    return Ret(c);
-}
-
-// Use_Static (002581F0): use callback: toggles the link.
-void Use_Static(X86Context& c) {
-    uint32_t ua = 0;
-    Push(c, c.edi);
-    c.edi = R32(c.esp + 0x8u);
-    c.ecx = R32(c.edi + 0xD0u);
-    ua = c.ecx;
-    c.eax = c.edi + 0xD0u;
-    if (ua != 0) {
-        W32(c.eax, 0x0u);
-        c.edi = Pop(c);
-        return Jump(c, 0x002AACB0);
-    }
-    CallAt(c, 0x002D7FE0, 0x00258216);
-    c.edi = Pop(c);
-    return Ret(c);
-}
-
-// Use_DropNamedItem (002589E0): use callback: think 0x11 next frame.
-void Use_DropNamedItem(X86Context& c) {
-    Push(c, c.edi);
-    c.edi = R32(c.esp + 0x8u);
-    W32(c.edi + 0x32Cu, 0x11u);
-    c.eax = R32(0x98540Cu);
-    c.eax = c.eax + 1u;
-    W32(c.edi + 0x328u, c.eax);
-    CallAt(c, 0x002D7FE0, 0x00258A00);
-    c.edi = Pop(c);
-    return Ret(c);
-}
-
 // Use_ToggleLink (00258BA0): use callback: toggles the link (linking clears byte +0x297).
 void Use_ToggleLink(X86Context& c) {
     uint32_t ua = 0;
@@ -408,9 +351,6 @@ loc_0026D47E:
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002581A0) { decomp::Use_Func_Rotate(ctx); }
-DECOMP_FUNC(002581F0) { decomp::Use_Static(ctx); }
-DECOMP_FUNC(002589E0) { decomp::Use_DropNamedItem(ctx); }
 DECOMP_FUNC(00258BA0) { decomp::Use_ToggleLink(ctx); }
 DECOMP_FUNC(00259000) { decomp::SelectSpawnPoint(ctx); }
 DECOMP_FUNC(00259180) { decomp::BoxEntity_SetSolidity(ctx); }
@@ -441,94 +381,12 @@ namespace {
 constexpr uint32_t kPm = 0x0092EFF4;            // pm: +0 the player state, +8 the buttons, +0xa the weapon
 constexpr uint32_t kWeaponDefs = 0x0095F4D8;    // bg_weaponDefs: the weapon defs' pointers
 
-uint32_t Pm() { return title_global<uint32_t>(kPm); }
 }  // namespace
 uint32_t PM_ViewHeightLerpTime(uint32_t ps, int32_t height, uint32_t fast);
 
-// the footstep scale's stance test, which comes out 1 whatever the stance (the game compares and drops the result)
-uint32_t PM_FootstepStanceScale() { return 1; }
-
-// how far the view is through its change of height (ps +0xb0 the start time, +0xb4 the height it heads for, +0xb8
-// fast), by the command's time, 0 to 1 (by PM_ViewHeightLerpTime); 0 with no change under way, and for a and b (-1
-// for any) that do not match the change as the branches below test it; whole: the answer fills all of xmm0
-float PM_ViewHeightLerpFrac(int32_t a, int32_t b, bool* whole) {
-    const uint32_t pm = Pm();
-    const uint32_t ps = at<uint32_t>(pm, 0);
-    const int32_t start = at<int32_t>(ps, 0xB0);
-    *whole = true;
-    if (start == 0) return 0.0f;
-    if (a != -1 && b != -1) {
-        if (b != at<int32_t>(ps, 0xB4)) return 0.0f;
-        if (b == at<int32_t>(ps, 0x424)) {
-            bool lerp = a == at<int32_t>(ps, 0x420) && at<uint32_t>(ps, 0xB8) == 0;
-            if (!lerp) {
-                if (a != at<int32_t>(ps, 0x428)) return 0.0f;
-                if (at<uint32_t>(ps, 0xB8) == 0) return 0.0f;
-            }
-        }
-    }
-    const int32_t time = int32_t(PM_ViewHeightLerpTime(ps, at<int32_t>(ps, 0xB4), at<uint32_t>(ps, 0xB8)));
-    const float frac = float(Wrap(at<uint32_t>(pm, 0x04) - uint32_t(start))) / float(time);
-    if (0.0f > frac) return 0.0f;
-    if (frac > g(0x0083EB20)) return g(0x0083EB20);
-    *whole = false;
-    return frac;
-}
 bool Owns(uint32_t ps, uint32_t weapon);
 
-// a weapon taken from the player (BG_RemoveWeaponFromSlot): 0 when not owned; else its slot (BG_GetWeaponSlot) given
-// the first owned weapon with no slot of its own when its def has +0xa0, else emptied; the weapon and its chain of
-// alternates (+0x718) no longer owned; 1
-uint32_t BG_RemoveWeaponFromSlot(uint32_t weapon, uint32_t ps) {
-    const uint32_t bit = 1u << (weapon & 0x1F);
-    const uint32_t word = uint32_t(int32_t(weapon) >> 5);
-    if (!(at<uint32_t>(ps, 0x3F0 + word * 4) & bit)) return 0;
-    const uint32_t def = at<uint32_t>(title_global<uint32_t>(kWeaponDefs), weapon * 4);
-    const uint32_t slot = CallRegs(0x002B5400, {{&X86Context::edi, ps}}, {weapon, 1});
-    if (slot) {
-        uint32_t fill = 0;
-        if (at<uint32_t>(def, 0xA0)) {
-            for (int32_t w = 1; w <= title_global<int32_t>(0x0095F4D4); w++) {
-                if (Owns(ps, uint32_t(w)) && CallRegs(0x002B5400, {{&X86Context::edi, ps}}, {uint32_t(w), 1}) == 0) {
-                    fill = uint32_t(w);
-                    break;
-                }
-            }
-        }
-        at<uint8_t>(ps, 0x3F8 + slot) = uint8_t(fill);
-    }
-    at<uint32_t>(ps, 0x3F0 + word * 4) = at<uint32_t>(ps, 0x3F0 + word * 4) & ~bit;
-    uint32_t alt = at<uint32_t>(def, 0x718);
-    while (alt) {
-        const uint32_t a = ps + 0x3F0 + uint32_t(int32_t(alt) >> 5) * 4;
-        const uint32_t abit = 1u << (alt & 0x1F);
-        if (!(at<uint32_t>(a, 0) & abit)) break;
-        at<uint32_t>(a, 0) = at<uint32_t>(a, 0) & ~abit;
-        alt = at<uint32_t>(at<uint32_t>(title_global<uint32_t>(kWeaponDefs), alt * 4), 0x718);
-    }
-    return 1;
-}
 }  // namespace
-
-DECOMP_FUNC(002B5EA0) {
-    ctx.eax = decomp::PM_FootstepStanceScale();
-    decomp::ReturnCdecl(ctx);
-}
-
-// a in eax, b in ecx; the fraction in xmm0
-DECOMP_FUNC(002B5ED0) {
-    bool whole = false;
-    const float frac = decomp::PM_ViewHeightLerpFrac(int32_t(ctx.eax), int32_t(ctx.ecx), &whole);
-    if (whole) ctx.xmm[0] = {};
-    ctx.xmm[0].f[0] = frac;
-    decomp::ReturnCdecl(ctx);
-}
-
-// the weapon in eax, the player state in ecx; 1 when it was owned
-DECOMP_FUNC(002B5530) {
-    ctx.eax = decomp::BG_RemoveWeaponFromSlot(ctx.eax, ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from cg_com_small3.cpp ----
 // Small client game, view, rumble, cvar, string and common helpers, decompiled from drafts of tools/decomp/draft.py and checked against the original with made-up cases
@@ -2785,38 +2643,6 @@ void Vehicle_ReleaseRagdollBody(X86Context& c) {
     return Ret(c);
 }
 
-// Vehicle_DecayTurnRate (00248730): the vehicle's +0x1F0 lowered by the argument's milliseconds and +0x1F4 raised by
-// 450 times it (2.5 times more while +0x1F4 is 0..90 and +0x1F0 above 0.6), when +0x1F0 is positive (in: EAX)
-void Vehicle_DecayTurnRate(X86Context& c) {
-    float fa = 0, fb = 0;
-    c.eax = R32(c.eax + 0x248u);
-    LoadSS(c, 0, R32(c.eax + 0x1F0u));
-    c.xmm[2] = X86Xmm{};
-    if (!(c.xmm[0].f[0] > c.xmm[2].f[0])) goto loc_002487C0;
-    c.xmm[0].f[0] = float(int32_t(R32(c.esp + 0x4u)));
-    LoadSS(c, 1, R32(c.eax + 0x1F0u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB4Cu);
-    LoadSS(c, 3, R32(c.eax + 0x1F4u));
-    fa = c.xmm[3].f[0]; fb = c.xmm[2].f[0];
-    c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[0].f[0];
-    W32(c.eax + 0x1F0u, c.xmm[1].u[0]);
-    if (!(fa >= fb)) goto loc_002487A8;
-    LoadSS(c, 2, R32(0x83EB64u));
-    if (!(c.xmm[2].f[0] >= c.xmm[3].f[0])) goto loc_002487A8;
-    if (!(c.xmm[1].f[0] > F(0x83EBA4u))) goto loc_002487A8;
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EBA0u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EAF8u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[3].f[0];
-    W32(c.eax + 0x1F4u, c.xmm[0].u[0]);
-    return Ret(c);
-loc_002487A8:
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EBA0u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.eax + 0x1F4u);
-    W32(c.eax + 0x1F4u, c.xmm[0].u[0]);
-loc_002487C0:
-    return Ret(c);
-}
-
 // Turret_ClearUser (0024E140): the turret entity (eax): its vehicle's +0x238, its +0x297 byte, flag 0x100000 of
 // +0x10 and +0x1A0 cleared, then the turret's notify (0x97A840) (in: EAX)
 void Turret_ClearUser(X86Context& c) {
@@ -2888,28 +2714,6 @@ void Turret_AimAtDefault(X86Context& c) {
     return Ret(c);
 }
 
-// Vehicle_SetCollmap (002551D0): the vehicle's collision map (by its +0x258 name +0x48) as the entity's brush model,
-// contents 0x800000 (0xA00000 with bit 0 of +0x2A0) (in: ESI)
-void Vehicle_SetCollmap(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    c.eax = R32(c.esi + 0x258u);
-    c.eax = R32(c.eax + 0x48u);
-    Push(c, c.eax);
-    CallAt(c, 0x0024C2C0, 0x002551DF);
-    c.esp = c.esp + 0x4u;
-    if (c.eax == 0) goto loc_00255217;
-    SetLow16(c.eax, uint32_t(R16(c.eax + 0x6u)));
-    if ((c.eax & 0xFFFF) == 0) goto loc_00255217;
-    W16(c.esi + 0x6u, uint16_t((c.eax & 0xFFFF)));
-    c.eax = c.esi;
-    CallAt(c, 0x002D87A0, 0x002551FA);
-    ua = uint32_t(R8(c.esi + 0x2A0u)); ub = 0x1u;
-    W32(c.esi + 0x134u, 0x800000u);
-    if ((ua & ub) == 0) goto loc_00255217;
-    W32(c.esi + 0x134u, 0xA00000u);
-loc_00255217:
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(00224E70) { decomp::Vehicle_FreePhysObjects(ctx); }
@@ -2920,12 +2724,9 @@ DECOMP_FUNC(002257E0) { decomp::Vehicle_GetBodyPose(ctx); }
 DECOMP_FUNC(00225940) { decomp::Vehicle_MarkDirtyAndUpdate(ctx); }
 DECOMP_FUNC(00226830) { decomp::Vehicle_InitPhysics(ctx); }
 DECOMP_FUNC(00230310) { decomp::Vehicle_ReleaseRagdollBody(ctx); }
-DECOMP_FUNC(00248730) { decomp::Vehicle_DecayTurnRate(ctx); }
 DECOMP_FUNC(0024E140) { decomp::Turret_ClearUser(ctx); }
 DECOMP_FUNC(0024E2C0) { decomp::Turret_SetFiring(ctx); }
 DECOMP_FUNC(0024FD40) { decomp::Turret_AimAtDefault(ctx); }
-DECOMP_FUNC(002551D0) { decomp::Vehicle_SetCollmap(ctx); }
-
 // ---- from g_vehicle.cpp ----
 // The server game's vehicles: the vehicle slots (0x0095f694, 0x340 bytes each, g_vehicleSlotCount a word at
 // 0x00986000), the vehicle defs (0x00950a28, their count a word at 0x0095e228), the physics vehicles' frame, the
@@ -3052,44 +2853,11 @@ uint32_t Vehicle_CountActive() {
     return used;
 }
 
-// the index of the vehicle def named name (_stricmp) in ax, -1 when none (or no name); eax is what the game leaves
-// there: its upper half from before (or the last _stricmp)
-uint32_t Vehicle_FindDefIndex(uint32_t name, uint32_t eax) {
-    if (name == 0 || at<uint8_t>(name, 0) == 0) return eax | 0xFFFF;
-    for (int16_t i = 0; i < title_global<int16_t>(kVehicleDefCount); i = int16_t(i + 1)) {
-        eax = Call(kStricmp, {name, title_global<uint32_t>(kVehicleDefs + uint32_t(int32_t(i)) * 4)});
-        if (eax == 0) return uint16_t(i);
-    }
-    return eax | 0xFFFF;
-}
-
 // frees the vehicle defs (Z_Free) and clears their count
 void Vehicle_FreeDefs() {
     for (int32_t i = 0; i < int32_t(title_global<int16_t>(kVehicleDefCount)); i++)
         Call(0x000428D0, {title_global<uint32_t>(kVehicleDefs + uint32_t(i) * 4)});
     title_global<uint16_t>(kVehicleDefCount) = 0;
-}
-
-// a new weapon def at index (0x870 bytes, zeroed) in bg_weaponDefs: its index (+0), name hash of 0x0082dfeb (+4) and
-// name (+8) "", and each string field (fields of 12 bytes: +4 offset, +8 type 0) set to ""; returns it
-uint32_t BG_AllocWeaponDef(uint32_t index, uint32_t fields, int32_t count) {
-    uint32_t def = Call(0x00042C10, {0x870});
-    if (def != 0) {
-        at<uint32_t>(def, 0xAC) = 0;
-        at<uint32_t>(def, 0x1B0) = 0;
-        at<uint32_t>(def, 0x2B4) = 0;
-        at<uint32_t>(def, 0x3B8) = 0;
-    }
-    for (uint32_t i = 0; i < 0x870; i += 4) at<uint32_t>(def, i) = 0;
-    at<uint32_t>(title_global<uint32_t>(0x0095F4D8), index * 4) = def;
-    at<uint32_t>(def, 0) = index;
-    at<uint32_t>(def, 8) = kEmptyString;
-    at<uint32_t>(def, 4) = CallReg(&X86Context::edx, 0x0082DFEB, 0x00292FE0, {});
-    for (int32_t i = 0; i < count; i++) {
-        const uint32_t field = fields + uint32_t(i) * 12;
-        if (at<uint32_t>(field, 8) == 0) at<uint32_t>(def, at<uint32_t>(field, 4)) = kEmptyString;
-    }
-    return def;
 }
 
 // each physics vehicle (list 0x008feb70, count 0x008feb9c): its pose (16 words at +0x170) copied to its entity
@@ -3260,40 +3028,6 @@ void Vehicle_UpdateTurret(uint32_t ent, int32_t msec) {
     at<uint32_t>(v, 0x184) = 0;
     if (at<uint32_t>(v, 0x2FC) == 0 || at<uint8_t>(v, 0x19C) != 0) return;
     Call(0x00270560, {ent});
-}
-
-// gives the player state the weapon and its alternates (+0x718 chain, until one it has): each registered
-// (G_RegisterWeapon, precache), its bit set in +0x3f0 and the weapon's own bit cleared in +0x400, the weapon into a
-// free slot by its slot type (the game's jump table); false when it has it or it is a turret or class 9
-bool BG_GivePlayerWeapon(uint32_t ps, uint32_t weapon) {
-    const uint32_t bit = 1u << (weapon & 31);
-    const uint32_t word = uint32_t(int32_t(weapon) >> 5) * 4;
-    if (at<uint32_t>(ps, 0x3F0 + word) & bit) return false;
-    const uint32_t def = at<uint32_t>(title_global<uint32_t>(0x0095F4D8), weapon * 4);
-    const uint32_t cls = at<uint32_t>(def, 0x98);
-    if (cls == 7 || cls == 9) return false;
-    CallReg(&X86Context::ecx, weapon, 0x0024ACC0, {1});
-    at<uint32_t>(ps, 0x3F0 + word) |= bit;
-    at<uint32_t>(ps, 0x400 + word) &= ~bit;
-    const uint32_t type = at<uint32_t>(def, 0x9C);
-    if (type - 1 <= 5) {
-        if (title_global<uint32_t>(0x002B57D0 + (type - 1) * 4) == 0x002B571C) {
-            if (at<uint8_t>(ps, 0x3F9) == 0) at<uint8_t>(ps, 0x3F9) = uint8_t(weapon);
-            else if (at<uint8_t>(ps, 0x3FA) == 0) at<uint8_t>(ps, 0x3FA) = uint8_t(weapon);
-        } else if (at<uint8_t>(ps, 0x3F8 + type) == 0) {
-            at<uint8_t>(ps, 0x3F8 + type) = uint8_t(weapon);
-        }
-    }
-    for (uint32_t alt = at<uint32_t>(def, 0x718); alt != 0;) {
-        const uint32_t alt_bit = 1u << (alt & 31);
-        const uint32_t alt_word = uint32_t(int32_t(alt) >> 5) * 4;
-        if (at<uint32_t>(ps, 0x3F0 + alt_word) & alt_bit) break;
-        CallReg(&X86Context::ecx, alt, 0x0024ACC0, {1});
-        at<uint32_t>(ps, 0x3F0 + alt_word) |= alt_bit;
-        at<uint32_t>(ps, 0x400 + word) &= ~bit;
-        alt = at<uint32_t>(at<uint32_t>(title_global<uint32_t>(0x0095F4D8), alt * 4), 0x718);
-    }
-    return true;
 }
 
 // a used turret's frame (0x0026ce50, then 0x00258a70 for the user): the user's client +0x464 = 1, the refire timer
@@ -3469,17 +3203,6 @@ void Vehicle_GetBodyRock(X86Context& c) {
     at<float>(out, 8) = float(z);
 }
 
-// Vehicle_HasDefType1: 1 when the entity is a vehicle (+0x248) whose def is of type 1; ecx the def's index and edx
-// the def as the game leaves them
-uint32_t Vehicle_HasDefType1(uint32_t ent) {
-    X86Context& c = *t_ctx;
-    const uint32_t rec = at<uint32_t>(ent, 0x248);
-    if (!rec) return 0;
-    c.ecx = uint32_t(int32_t(at<int16_t>(rec, 0x178)));
-    c.edx = title_global<uint32_t>(kVehicleDefs + c.ecx * 4);
-    return at<uint16_t>(c.edx, 0x20) == 1 ? 1 : 0;
-}
-
 // G_EntityWeaponRecordFlag: for an entity of type 2, 1 when its weapon record (+0x3b0, one of the 0x34-byte records
 // from 0x0096bd10) has +0x24 equal to 1; the index found by the game's division by 0x34. ecx and edx as it leaves them
 uint32_t G_EntityWeaponRecordFlag(uint32_t ent) {
@@ -3491,78 +3214,6 @@ uint32_t G_EntityWeaponRecordFlag(uint32_t ent) {
     c.ecx = index * 0x34;
     c.edx = title_global<uint32_t>(c.ecx + 0x0096BD34);
     return c.edx == 1 ? 1 : 0;
-}
-
-// G_CheckOtherClientField100: 1 when ent (+0x29c set) is not other, both are clients (+0x23c) and ent's client has
-// +0x100 above 0; ecx and edx as the game leaves them
-uint32_t G_CheckOtherClientField100(uint32_t ent, uint32_t other) {
-    X86Context& c = *t_ctx;
-    c.edx = at<uint32_t>(ent, 0x29C);
-    if (!c.edx || ent == other) return 0;
-    const uint32_t client = at<uint32_t>(ent, 0x23C);
-    if (!client) return 0;
-    c.edx = at<uint32_t>(other, 0x23C);
-    if (!c.edx) return 0;
-    c.edx = at<uint32_t>(client, 0x100);
-    c.ecx = int32_t(c.edx) > 0 ? 1 : 0;
-    return c.ecx;
-}
-
-// Vehicle_TakesDamageFromMod: whether a vehicle takes damage from a means of death (1..0x1b, through the game's
-// byte table at 0x0024868c into its jump table at 0x00248678): 1 for a mod outside them, 0 for those the table says,
-// else 1 when the def's word +0x30, +0x34 or +0x38 is 0. ecx the def and edx as the game leaves them
-uint32_t Vehicle_TakesDamageFromMod(uint32_t ent, uint32_t mod) {
-    X86Context& c = *t_ctx;
-    const uint32_t rec = at<uint32_t>(ent, 0x248);
-    c.edx = uint32_t(int32_t(at<int16_t>(rec, 0x178)));
-    c.ecx = title_global<uint32_t>(kVehicleDefs + c.edx * 4);
-    const uint32_t i = mod - 1;
-    if (i > 0x1A) return 1;
-    const uint32_t target = title_global<uint32_t>(0x00248678 + uint32_t(title_global<uint8_t>(0x0024868C + i)) * 4);
-    switch (target) {
-    case 0x0024864C: c.edx = at<uint32_t>(c.ecx, 0x30); return c.edx == 0;
-    case 0x00248657: c.edx = at<uint32_t>(c.ecx, 0x34); return c.edx == 0;
-    case 0x00248662: c.edx = at<uint32_t>(c.ecx, 0x38); return c.edx == 0;
-    case 0x0024866D: return 0;
-    default: return 1;
-    }
-}
-
-// VehPath_GetFlagBlend: how much of a path node's flag (0x30000000 of +0x3c) applies along the segment at edi (its
-// node a short at +0, the fraction at +4) to the next node (the low 14 bits of +0x3c, signed): with no next node
-// (bit 13) 1 when the node has the flag, else 0; 1 when both have it, the fraction when only the next has it (the
-// node's two flag bits 0), 1 - fraction when only the node has it, else 0. In xmm0; eax, ecx, edx as the game leaves
-void VehPath_GetFlagBlend(uint32_t seg) {
-    X86Context& c = *t_ctx;
-    constexpr uint32_t kNodes = 0x0095C228;
-    const uint32_t node = title_global<uint32_t>(kNodes + uint32_t(int32_t(at<int16_t>(seg, 0))) * 4);
-    c.eax = node;
-    c.edx = at<uint32_t>(node, 0x3C);
-    c.ecx = c.edx << 18;
-    float result = 0.0f;
-    uint32_t copied = 0;
-    bool copy = false;
-    if (int32_t(c.ecx) < 0) {
-        if (c.edx & 0x30000000) result = g(0x0083EB20);
-    } else {
-        c.eax = at<uint32_t>(node, 0x3C);
-        const int32_t next = int32_t(c.eax << 18) >> 18;
-        c.ecx = title_global<uint32_t>(kNodes + uint32_t(next) * 4);
-        const bool next_flag = (at<uint32_t>(c.ecx, 0x3C) & 0x30000000) != 0;
-        if ((c.eax & 0x30000000) && next_flag) {
-            result = g(0x0083EB20);
-        } else {
-            c.eax = uint32_t(int32_t(c.edx << 2) >> 30);
-            if (c.eax == 0) {
-                if (next_flag) copied = at<uint32_t>(seg, 4), copy = true;
-            } else if (!next_flag) {
-                result = g(0x0083EB20) - at<float>(seg, 4);
-            }
-        }
-    }
-    c.xmm[0] = X86Xmm{};
-    c.xmm[0].f[0] = result;
-    if (copy) c.xmm[0].u[0] = copied;
 }
 
 // Vehicle_InitWheelTags: the vehicle's eight wheel bones (+0..+0x1c) found by the names at 0x008db414 in its model
@@ -3766,20 +3417,8 @@ DECOMP_FUNC(002FD650) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the name in edi; the index in ax
-DECOMP_FUNC(002487D0) {
-    ctx.eax = decomp::Vehicle_FindDefIndex(ctx.edi, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(00249E70) {
     decomp::Vehicle_FreeDefs();
-    decomp::ReturnCdecl(ctx);
-}
-
-// the index in ebx, the fields and their count on the stack; the def in eax
-DECOMP_FUNC(002B5DF0) {
-    ctx.eax = decomp::BG_AllocWeaponDef(ctx.ebx, decomp::Arg(ctx, 0), int32_t(decomp::Arg(ctx, 1)));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -3833,12 +3472,6 @@ DECOMP_FUNC(00270F90) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the weapon in eax, the player state in esi; whether it was given in eax
-DECOMP_FUNC(002B5690) {
-    ctx.eax = decomp::BG_GivePlayerWeapon(ctx.esi, ctx.eax) ? 1 : 0;
-    decomp::ReturnCdecl(ctx);
-}
-
 // the turret in ebx, the user on the stack
 DECOMP_FUNC(00271B60) {
     ctx.eax = decomp::Turret_UpdateFire(ctx.ebx, decomp::Arg(ctx, 0));
@@ -3869,32 +3502,8 @@ DECOMP_FUNC(00249EB0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the entity in eax
-DECOMP_FUNC(00248850) {
-    ctx.eax = decomp::Vehicle_HasDefType1(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(00248E10) {
     ctx.eax = decomp::G_EntityWeaponRecordFlag(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the entity in eax, the other in ecx
-DECOMP_FUNC(00247AD0) {
-    ctx.eax = decomp::G_CheckOtherClientField100(ctx.eax, ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the entity in eax, the means of death on the stack
-DECOMP_FUNC(00248620) {
-    ctx.eax = decomp::Vehicle_TakesDamageFromMod(ctx.eax, decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the segment in edi
-DECOMP_FUNC(00247D50) {
-    decomp::VehPath_GetFlagBlend(ctx.edi);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -3951,397 +3560,9 @@ constexpr uint32_t kCrtSqrt = 0x0033ACF4;  // __CIsqrt: its argument and result 
 constexpr uint32_t kVecToYaw = 0x002A1830;  // vectoyaw(ecx vec) -> xmm0
 constexpr uint32_t kSinCos = 0x000110F0;    // SinCos(eax sin, ecx cos, radians)
 
-uint32_t R32_g_vehicle_input(uint32_t a) { return kernel::R32(a); }
-void W32_g_vehicle_input(uint32_t a, uint32_t v) { kernel::W32(a, v); }
-float F32(uint32_t a) { return kernel::G<float>(a); }
-void WF32(uint32_t a, float v) { kernel::G<float>(a) = v; }
-
-// movss xmm, m32: the value in the low lane, the others cleared
-void Load(X86Context& c, int r, float v) {
-    c.xmm[r] = {};
-    c.xmm[r].f[0] = v;
-}
-void Zero(X86Context& c, int r) { c.xmm[r] = {}; }               // xorps xmm, xmm
-void Copy(X86Context& c, int d, int s) { c.xmm[d] = c.xmm[s]; }  // movaps
-
-// the x87 registers as the game's code uses them: fld m32, fabs, fstp m32 and the compare pair
-// fcomip st0, st1; fstp st0 (true when st0 is above st1, false when below, equal or unordered: the game's jbe)
-double& St(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
-void Fld(X86Context& c, float v) { x87_push(c, double(v)); }
-void Fabs(X86Context& c) { St(c, 0) = std::fabs(St(c, 0)); }
-float Fstp(X86Context& c, uint32_t addr) {
-    const float v = float(St(c, 0));
-    WF32(addr, v);
-    x87_pop(c);
-    return v;
-}
-bool AbovePop2(X86Context& c) {
-    const bool above = St(c, 0) > St(c, 1);
-    x87_pop(c);
-    x87_pop(c);
-    return above;
-}
-
-// a call from the game's frame: the arguments pushed below `esp`, the game's return address, the registers as the
-// caller set them in c; the callee leaves eax, ecx, edx, the xmm and the x87 registers as it does
-void FrameCall(X86Context& c, uint32_t esp, uint32_t ret, uint32_t fn, std::initializer_list<uint32_t> args) {
-    c.esp = esp;
-    for (const uint32_t* p = args.end(); p != args.begin();) {
-        c.esp -= 4;
-        W32_g_vehicle_input(c.esp, *--p);
-    }
-    c.esp -= 4;
-    W32_g_vehicle_input(c.esp, ret);
-    {
-        X86GuestFp guest_fp(c);
-        x86_icall(c, kernel::g_base, fn);
-    }
-    c.esp = esp;
-}
-
-// One stick axis (the command's byte at `cmd`) as -1..1 into `out`: zero inside the dead zone, else
-// sign * (|v| - 20) / (128 - 20), worked on the x87 through the argument slot `tmp` and the local `v_slot`.
-// al takes the byte (eax keeps its upper bytes), ecx the byte widened; edx and eax as the game's code leaves them.
-void StickAxis(X86Context& c, uint32_t cmd, uint32_t tmp, uint32_t v_slot, uint32_t out, bool clear_bl) {
-    float& x1 = c.xmm[1].f[0];
-    c.eax = (c.eax & 0xFFFFFF00u) | kernel::G<uint8_t>(cmd);
-    const int8_t b = int8_t(c.eax);
-    c.ecx = uint32_t(int32_t(b));
-    x1 = float(int32_t(c.ecx));
-    WF32(tmp, x1);
-    if (clear_bl) c.ebx &= 0xFFFFFF00u;
-    Fld(c, F32(tmp));
-    WF32(v_slot, x1);
-    Fabs(c);
-    Fstp(c, tmp);
-    Fld(c, F32(tmp));
-    Fld(c, g(kDeadzone));
-    if (AbovePop2(c)) {  // inside the dead zone: xmm0 (zero)
-        W32_g_vehicle_input(out, c.xmm[0].u[0]);
-        return;
-    }
-    if (b > 0) {
-        W32_g_vehicle_input(tmp, 1);
-    } else {
-        c.edx = (b >= 0 ? 1u : 0u) - 1u;  // xor edx, edx; setnl dl; dec edx
-        W32_g_vehicle_input(tmp, c.edx);
-    }
-    c.eax = R32_g_vehicle_input(v_slot);
-    W32_g_vehicle_input(v_slot, c.eax);
-    Fld(c, F32(v_slot));
-    Fabs(c);
-    Fstp(c, v_slot);
-    Fld(c, F32(v_slot));
-    St(c, 0) = X87(St(c, 0) - double(g(kDeadzone)));
-    Fld(c, g(k128));
-    St(c, 0) = X87(St(c, 0) - double(g(kDeadzone)));
-    St(c, 1) = X87(St(c, 1) / St(c, 0));  // fdivp st1, st0
-    x87_pop(c);
-    x87_push(c, double(int32_t(R32_g_vehicle_input(tmp))));  // fild: the sign
-    Fstp(c, tmp);
-    St(c, 0) = X87(St(c, 0) * double(F32(tmp)));
-    Fstp(c, out);
-}
 }  // namespace
 
-// Vehicle_PlayerInputToMove(eax vehicle entity; cmd, msec). The stick (the command's forward and right bytes, each
-// -1..1 past the dead zone) asks for a heading and a speed. With direct steering ([0x95BBA4] set) the right stick
-// turns at the def's top turn rate (+0x4c) and forward drives at its top speed (+0x44). Otherwise the heading is the
-// stick's direction from the driver's view yaw (the entity of the handle at +0x1a0, its client's +0xa0), the turn the
-// difference from the vehicle's yaw (slot +0xe4) wrapped to -180..180; beyond 50 * forward + 105 degrees the vehicle
-// backs (the turn reversed by 180, the speed negated); the speed asked is the top speed times the stick's length,
-// cut while below 0.7 of the top speed and turning hard. The steering rate ([0x95F680]) moves toward the turn by at
-// most the def's +0x50 per second and stays within +-0x4c; the yaw (+0xe4) and +0x294 step by it, as shorts; the
-// speed along the new heading (the old velocity's, signed) moves toward the one asked by at most +0x48 per second;
-// the velocity (+0x100, +0x104) is that speed along the yaw.
-void Vehicle_PlayerInputToMove(X86Context& c, uint32_t ent) {
-    float &x0 = c.xmm[0].f[0], &x1 = c.xmm[1].f[0], &x2 = c.xmm[2].f[0], &x3 = c.xmm[3].f[0];
-    float &x4 = c.xmm[4].f[0], &x5 = c.xmm[5].f[0], &x6 = c.xmm[6].f[0];
-
-    // the frame: sub esp, 0x18; push ebx, ebp, esi, edi (F: esp after them; the argument slots at F+0x2c, F+0x30)
-    const uint32_t entry = c.esp;
-    const uint32_t F = entry - 0x28;
-    const uint32_t cmd = R32_g_vehicle_input(entry + 4);
-    const uint32_t view_yaw = F + 0x10, stick = F + 0x14, limit = F + 0x18, dt_slot = F + 0x1C;
-    const uint32_t right = F + 0x20, forward = F + 0x24, a0 = F + 0x2C, a1 = F + 0x30;
-    Zero(c, 0);
-    W32_g_vehicle_input(entry - 0x1C, c.ebx);
-    W32_g_vehicle_input(entry - 0x20, c.ebp);
-    c.ebp = cmd;
-    W32_g_vehicle_input(entry - 0x24, c.esi);
-    const uint32_t veh = R32_g_vehicle_input(ent + 0x248);
-    c.esi = veh;
-    c.ecx = uint32_t(int32_t(kernel::G<int16_t>(veh + 0x178)));
-    W32_g_vehicle_input(entry - 0x28, c.edi);
-    const uint32_t def = R32_g_vehicle_input(kVehicleDefs + c.ecx * 4);
-    c.edi = def;
-
-    // the driver's view yaw, when the handle at +0x1a0 names a live entity
-    c.ecx = R32_g_vehicle_input(ent + 0x1A0);
-    c.eax = c.ecx & 0xFFF;
-    W32_g_vehicle_input(view_yaw, c.xmm[0].u[0]);
-    if (int32_t(c.eax) < 0x540) {
-        c.ebx = R32_g_vehicle_input(kEntityHandles + 4 + c.eax * 8);
-        c.edx = c.ecx >> 12;
-        if (c.edx == c.ebx) {
-            c.edx = R32_g_vehicle_input(kEntityHandles + c.eax * 8);
-            if (c.edx != 0) {
-                // G_EntityFromHandle again, inlined: the same entity
-                c.eax = c.ecx & 0xFFF;
-                c.edx = 0;
-                if (int32_t(c.eax) < 0x540) {
-                    c.ebx = R32_g_vehicle_input(kEntityHandles + 4 + c.eax * 8);
-                    c.ecx >>= 12;
-                    if (c.ecx == c.ebx) c.edx = R32_g_vehicle_input(kEntityHandles + c.eax * 8);
-                }
-                c.eax = R32_g_vehicle_input(c.edx + 0x23C);
-                Load(c, 1, F32(c.eax + 0xA0));
-                W32_g_vehicle_input(view_yaw, c.xmm[1].u[0]);
-            }
-        }
-    }
-
-    // the stick: right (byte 1) and forward (byte 0), its length and its direction from the view
-    StickAxis(c, cmd + 1, a0, stick, right, true);
-    StickAxis(c, cmd, a0, stick, forward, false);
-    Fld(c, F32(forward));
-    St(c, 0) = X87(St(c, 0) * double(F32(forward)));
-    Fld(c, F32(right));
-    St(c, 0) = X87(St(c, 0) * double(F32(right)));
-    St(c, 1) = X87(St(c, 1) + St(c, 0));  // faddp
-    x87_pop(c);
-    Fstp(c, a0);
-    Fld(c, F32(a0));
-    FrameCall(c, F, 0x00254229, kCrtSqrt, {});
-    Fstp(c, a0);
-    Fld(c, F32(a0));
-    c.ecx = right;
-    Fstp(c, stick);
-    FrameCall(c, F, 0x0025423E, kVecToYaw, {});
-
-    // the turn asked
-    c.eax = R32_g_vehicle_input(kDirectSteer);
-    Zero(c, 4);
-    x0 = x0 + F32(view_yaw);
-    x0 = x0 - g(k90);
-    Load(c, 3, g(k180));
-    Copy(c, 1, 4);
-    W32_g_vehicle_input(a0, c.xmm[1].u[0]);
-    bool turn_set = true;
-    if (c.eax != 0) {
-        Load(c, 0, F32(def + 0x4C));
-        x0 = x0 * F32(right);
-        x1 = x1 - x0;
-    } else {
-        Load(c, 2, F32(stick));
-        // ucomiss xmm2, xmm4; lahf; test ah, 0x44; jnp: a stick of length zero asks no turn
-        const bool unordered = std::isnan(x2) || std::isnan(x4);
-        const uint32_t zf = (unordered || x2 == x4) ? 1 : 0, pf = unordered ? 1 : 0;
-        const uint32_t cf = (unordered || x2 < x4) ? 1 : 0;
-        c.eax = (c.eax & 0xFFFF00FFu) | ((zf << 6 | pf << 2 | 2u | cf) << 8);
-        if (zf && !pf) {
-            turn_set = false;
-        } else {
-            x0 = x0 - F32(veh + 0xE4);
-            Copy(c, 1, 0);
-            Load(c, 0, g(kMinus180));
-            if (x0 >= x1) {
-                Load(c, 2, g(k360));
-                do x1 = x1 + x2;
-                while (x0 >= x1);
-            } else if (x1 > x3) {
-                Load(c, 0, g(k360));
-                do x1 = x1 - x0;
-                while (x1 > x3);
-            }
-        }
-    }
-    if (turn_set) W32_g_vehicle_input(a0, c.xmm[1].u[0]);
-
-    // backing: a turn beyond 50 * forward + 105 is turned by 180 the other way
-    Fld(c, F32(forward));
-    St(c, 0) = X87(St(c, 0) * double(g(k50)));
-    St(c, 0) = X87(St(c, 0) + double(g(k105)));
-    Fstp(c, limit);
-    Fld(c, F32(a0));
-    Fabs(c);
-    Fstp(c, view_yaw);
-    Fld(c, F32(view_yaw));
-    Fld(c, F32(limit));
-    std::swap(St(c, 0), St(c, 1));  // fxch st1
-    if (AbovePop2(c)) {
-        if (x1 > x4)
-            c.eax = 1;
-        else if (x4 > x1)
-            c.eax = 0xFFFFFFFFu;
-        else
-            c.eax = 0;
-        x0 = float(int32_t(c.eax));
-        x0 = x0 * x3;
-        x1 = x1 - x0;
-        W32_g_vehicle_input(a0, c.xmm[1].u[0]);
-        c.ebx = (c.ebx & 0xFFFFFF00u) | 1;
-    }
-
-    // the steering rate toward the turn, by at most +0x50 a second, within +-0x4c
-    x0 = float(int32_t(R32_g_vehicle_input(a1)));
-    x0 = x0 * g(kMsecToSec);
-    Load(c, 2, F32(def + 0x50));
-    Load(c, 5, F32(kSteerRate));
-    x2 = x2 * x0;
-    Copy(c, 3, 4);
-    x1 = x1 - x5;
-    x3 = x3 - x2;
-    WF32(dt_slot, x0);
-    if (x3 > x1)
-        Copy(c, 1, 3);
-    else if (x1 > x2)
-        Copy(c, 1, 2);
-    x1 = x1 + x5;
-    Copy(c, 2, 4);
-    x2 = x2 - F32(def + 0x4C);
-    WF32(kSteerRate, x1);
-    if (x2 > x1) {
-        Copy(c, 1, 2);
-        WF32(kSteerRate, x1);
-    } else if (x1 > F32(def + 0x4C)) {
-        Load(c, 1, F32(def + 0x4C));
-        WF32(kSteerRate, x1);
-    }
-
-    // the yaw (+0xe4, pitch and roll cleared) and +0x294 stepped by it, as shorts
-    Load(c, 2, F32(veh + 0xE4));
-    x0 = x0 * x1;
-    Load(c, 1, g(kToShort));
-    x2 = x2 + x0;
-    x2 = x2 * x1;
-    c.ecx = uint32_t(sse_cvtt(x2)) & 0xFFFF;
-    Load(c, 2, g(kToDeg));
-    x3 = float(int32_t(c.ecx));
-    x3 = x3 * x2;
-    WF32(veh + 0xE4, x3);
-    WF32(veh + 0xE0, x4);
-    WF32(veh + 0xE8, x4);
-    Load(c, 3, F32(veh + 0x294));
-    x3 = x3 - x0;
-    x3 = x3 * x1;
-    c.edx = uint32_t(sse_cvtt(x3)) & 0xFFFF;
-    x0 = float(int32_t(c.edx));
-    x0 = x0 * x2;
-    WF32(veh + 0x294, x0);
-
-    // the new heading's sine and cosine
-    Load(c, 0, F32(veh + 0xE4));
-    x0 = x0 * g(kDegToRad);
-    WF32(a1, x0);
-    c.eax = R32_g_vehicle_input(a1);
-    c.ecx = view_yaw;
-    c.eax = limit;
-    FrameCall(c, F, 0x0025444C, kSinCos, {R32_g_vehicle_input(a1)});
-
-    // the speed now: the velocity's length, negative when it points back from the heading
-    Load(c, 1, F32(veh + 0x100));
-    Load(c, 0, F32(veh + 0x104));
-    Copy(c, 2, 1);
-    x2 = x2 * x1;
-    Copy(c, 1, 0);
-    x1 = x1 * x0;
-    x2 = x2 + x1;
-    WF32(a1, x2);
-    Fld(c, F32(a1));
-    FrameCall(c, F, 0x00254480, kCrtSqrt, {});
-    Fstp(c, a1);
-    Fld(c, F32(a1));
-    Load(c, 0, F32(veh + 0x104));
-    Load(c, 4, F32(limit));
-    Load(c, 1, F32(veh + 0x100));
-    Load(c, 5, F32(view_yaw));
-    Load(c, 2, F32(veh + 0x108));
-    x0 = x0 * x4;
-    x1 = x1 * x5;
-    x0 = x0 + x1;
-    Zero(c, 1);
-    Fstp(c, a1);
-    Load(c, 6, F32(a1));
-    x2 = x2 * x1;
-    x0 = x0 + x2;
-    if (x1 > x0) {
-        x6 = x6 * g(kMinusOne);
-        WF32(a1, x6);
-    }
-
-    // the speed asked
-    c.eax = R32_g_vehicle_input(kDirectSteer);
-    if (c.eax != 0) {
-        Load(c, 0, F32(def + 0x44));
-        x0 = x0 * F32(forward);
-    } else {
-        Load(c, 2, F32(def + 0x44));
-        WF32(limit, x2);
-        if (uint8_t(c.ebx) != 0) {
-            Copy(c, 0, 1);
-            x0 = x0 - x2;
-        } else {
-            Copy(c, 0, 2);
-        }
-        Fld(c, F32(a1));
-        x0 = x0 * F32(stick);
-        Fabs(c);
-        Fstp(c, a1);
-        Fld(c, F32(a1));
-        Fld(c, F32(limit));
-        St(c, 0) = X87(St(c, 0) * double(g(k07)));
-        if (AbovePop2(c)) {  // below 0.7 of the top speed: slowed by a hard turn
-            Fld(c, F32(a0));
-            Fabs(c);
-            Fstp(c, a0);
-            Fld(c, F32(a0));
-            Fld(c, g(k85));
-            if (AbovePop2(c)) {
-                Load(c, 3, g(k85));
-                Copy(c, 2, 3);
-                x2 = x2 - F32(a0);
-                x2 = x2 / x3;
-                Copy(c, 3, 2);
-                x3 = x3 * x2;
-                x3 = x3 * g(k08);
-                x3 = x3 + g(k01);
-                x3 = x3 * x0;
-                Copy(c, 0, 3);
-            } else {
-                x0 = x0 * g(k01);
-            }
-        }
-    }
-
-    // the speed toward it by at most +0x48 a second; the velocity along the heading
-    Load(c, 3, F32(def + 0x48));
-    Load(c, 2, F32(dt_slot));
-    x2 = x2 * x3;
-    x0 = x0 - x6;
-    x1 = x1 - x2;
-    if (x1 > x0)
-        Copy(c, 0, 1);
-    else if (x0 > x2)
-        Copy(c, 0, 2);
-    x0 = x0 + x6;
-    c.edi = R32_g_vehicle_input(F);
-    x5 = x5 * x0;
-    WF32(veh + 0x100, x5);
-    x4 = x4 * x0;
-    WF32(veh + 0x104, x4);
-    c.esi = R32_g_vehicle_input(F + 4);
-    c.ebp = R32_g_vehicle_input(F + 8);
-    c.ebx = R32_g_vehicle_input(F + 12);
-    c.esp = entry;
-}
 }  // namespace
-
-// the vehicle entity in eax; the command and the frame's milliseconds on the stack
-DECOMP_FUNC(00254060) {
-    decomp::Vehicle_PlayerInputToMove(ctx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from g_vehicle_move.cpp ----
 // The server game's vehicles, their move: Vehicle_SlideMove, the vehicle's body (its vehicle slot, entity +0x248) moved
@@ -4381,9 +3602,11 @@ X86Xmm Load4(uint32_t a) {
     for (uint32_t i = 0; i < 4; i++) v.u[i] = R32_g_vehicle_move(a + i * 4);
     return v;
 }
+
 void Store4(uint32_t a, const X86Xmm& v) {
     for (uint32_t i = 0; i < 4; i++) W32_g_vehicle_move(a + i * 4, v.u[i]);
 }
+
 X86Xmm Splat(float f) {
     X86Xmm v;
     for (float& x : v.f) x = f;
@@ -6778,13 +6001,6 @@ void Vehicle_EmptyUnused_224F90(X86Context& c) {
     return Ret(c);
 }
 
-// Vehicle_EmptyUnused_248820 (00248820): an empty function (ret only); nothing in the game's code or data refers to
-// it (no caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void Vehicle_EmptyUnused_248820(X86Context& c) {
-    return Ret(c);
-}
-
 // Vehicle_EmptyUnused_248ED0 (00248ED0): an empty function (ret only); nothing in the game's code or data refers to
 // it (no caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
 // address
@@ -6818,7 +6034,6 @@ DECOMP_FUNC(00224EA0) { decomp::Vehicle_EmptyUnused_224EA0(ctx); }
 DECOMP_FUNC(00224F70) { decomp::Vehicle_EmptyUnused_224F70(ctx); }
 DECOMP_FUNC(00224F80) { decomp::Vehicle_EmptyUnused_224F80(ctx); }
 DECOMP_FUNC(00224F90) { decomp::Vehicle_EmptyUnused_224F90(ctx); }
-DECOMP_FUNC(00248820) { decomp::Vehicle_EmptyUnused_248820(ctx); }
 DECOMP_FUNC(00248ED0) { decomp::Vehicle_EmptyUnused_248ED0(ctx); }
 DECOMP_FUNC(00248F50) { decomp::Vehicle_EmptyUnused_248F50(ctx); }
 DECOMP_FUNC(00248F60) { decomp::Vehicle_EmptyUnused_248F60(ctx); }
@@ -7390,12 +6605,6 @@ void Vehicle_UpdateThenTick(X86Context& c) {
     return Jump(c, 0x0022C0F0);
 }
 
-// Vehicle_GetDefTable (00248A70): returns 0x950E00
-void Vehicle_GetDefTable(X86Context& c) {
-    c.eax = 0x950E00u;
-    return Ret(c);
-}
-
 // Vehicle_GetHandle950230 (00248B50): the word at 0x950230 + eax*4 (in: EAX)
 void Vehicle_GetHandle950230(X86Context& c) {
     c.eax = R32(c.eax * 4 + 0x950230u);
@@ -7559,7 +6768,6 @@ DECOMP_FUNC(002259D0) { decomp::Vehicle_SetWheelState(ctx); }
 DECOMP_FUNC(00225A30) { decomp::Vehicle_SetField1D30(ctx); }
 DECOMP_FUNC(00225BC0) { decomp::Vehicle_GetSpeedFactor(ctx); }
 DECOMP_FUNC(0022EBD0) { decomp::Vehicle_UpdateThenTick(ctx); }
-DECOMP_FUNC(00248A70) { decomp::Vehicle_GetDefTable(ctx); }
 DECOMP_FUNC(00248B50) { decomp::Vehicle_GetHandle950230(ctx); }
 DECOMP_FUNC(00248B60) { decomp::Vehicle_ClearHandles(ctx); }
 DECOMP_FUNC(00248C30) { decomp::Vehicle_GetDef95C0B0(ctx); }
