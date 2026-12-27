@@ -1025,6 +1025,9 @@ def main():
         for k in miss:
             va, insn, which, line = dirs[k]
             report.append('    not taken: %s %s | %s | %s:%d' % (va, insn, which, os.path.relpath(found[a][0], ROOT), line))
+        only = sorted(int(x) for x in re.findall(r'^DFAULT %08X auto (\d+)$' % a, text, re.M) if int(x) in miss)
+        if only:
+            report.append('    of these taken by runs that then crash: ' + '; '.join('%s %s' % (dirs[k][0], dirs[k][2]) for k in only))
         bad = re.findall(r'^DAUTO %08X case .*$' % a, text, re.M)
         for b in bad[:3]:
             report.append('    ' + b[:300])

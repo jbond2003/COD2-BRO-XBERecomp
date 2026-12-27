@@ -1409,6 +1409,8 @@ inline void RunAll(X86Context& live, uint8_t* base) {
             execs = s.execs;
             std::snprintf(why, sizeof why, " faults %u (not mended %u) icalls %u hangs %u other %u", s.faults, s.unfixed,
                           s.icalls, s.hangs, s.others);
+            for (int d = 0; d < f.ndirs; d++)
+                if (s.seen[size_t(d)] && !s.total[size_t(d)]) std::fprintf(stderr, "DFAULT %08X auto %d\n", f.addr, d);
             secs = Search::Now() - s.t0;
             if (const char* md = std::getenv("AT_MIN")) {
                 char path[512];
