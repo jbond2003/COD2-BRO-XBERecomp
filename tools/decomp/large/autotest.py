@@ -121,11 +121,13 @@ def bodies(addrs):
         # an exception frame's try goes round the whole
         tail = ['\t} catch (const X86Resume& r) {', '\t\tif (r.esp >= x86_frame) throw;', '\t\tx86_resume(ctx, base, r);', '\t}']
         framed = '\ttry {' in head
+        if not framed and any('\ttry {' in sub[q][2] for q in parts):  # a piece alone has the frame
+            framed = True
+            head = head + ['\tconst uint32_t x86_frame = ctx.esp;', '\ttry {']
         for q in [a] + parts:
             va = None
             ls = sub[q][2][1:-1]
-            if framed:
-                assert ls[-4:] == tail, hex(q)
+            if ls[-4:] == tail:
                 ls = ls[:-4]
             for l in ls:
                 m = re.match(r'\t// ([0-9A-F]{8}) ', l)

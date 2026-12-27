@@ -426,20 +426,6 @@ void Func_00073AF0(X86Context& c) {
     return Ret(c);  // 00073C14 ret
 }
 
-// Func_00075A98 (00075A98): not in the symbol list
-void Func_00075A98(X86Context& c) {
-    W8(c.ecx + 0x3F846C3Du, uint8_t(uint32_t(R8(c.ecx + 0x3F846C3Du)) + (c.ecx & 0xFF)));  // 00075A98 add byte ptr [ecx+0x3F846C3D], cl
-    W8(c.ebx - 0x38A00038u, uint8_t(uint32_t(R8(c.ebx - 0x38A00038u)) + (c.eax & 0xFF)));  // 00075A9E add byte ptr [ebx-0x38A00038], al
-    { uint8_t t = (uint8_t)(((uint8_t)c.eax)); c.eax = (c.eax & 0xFFFFFF00u) | (uint8_t)(((uint8_t)(c.ecx >> 8))); c.ecx = (c.ecx & 0xFFFF00FFu) | ((uint32_t)(uint8_t)(t) << 8); }  // 00075AA4 xchg al, ch
-    W8(c.eax, uint8_t(uint32_t(R8(c.eax)) + (c.eax & 0xFF)));  // 00075AA6 add byte ptr [eax], al
-    W8(c.ecx, uint8_t(uint32_t(R8(c.ecx)) + (c.ecx & 0xFF)));  // 00075AA8 add byte ptr [ecx], cl
-    W8(c.eax, uint8_t(uint32_t(R8(c.eax)) + (c.eax & 0xFF)));  // 00075AAA add byte ptr [eax], al
-    W8(c.ecx + 0xEC86u, uint8_t(uint32_t(R8(c.ecx + 0xEC86u)) + (c.ecx & 0xFF)));  // 00075AAC add byte ptr [ecx+0xEC86], cl
-    W8(c.ecx + 0xF086u, uint8_t(uint32_t(R8(c.ecx + 0xF086u)) + (c.ecx & 0xFF)));  // 00075AB2 add byte ptr [ecx+0xF086], cl
-    W8(c.esi - 0x3Du, uint8_t(uint32_t(R8(c.esi - 0x3Du)) + (c.ebx & 0xFF)));  // 00075AB8 add byte ptr [esi-0x3D], bl
-    x86_trap(c, 0x75ABB, "int3");  // 00075ABB int3
-}
-
 // Func_00076080 (00076080): not in the symbol list
 void Func_00076080(X86Context& c) {
     c.ecx = c.ecx + 0x60u;  // 00076080 add ecx, 0x60
@@ -877,7 +863,6 @@ DECOMP_FUNC(00054960) { decomp::exact::Func_00054960(ctx); }
 DECOMP_FUNC(00071230) { decomp::exact::Func_00071230(ctx); }
 DECOMP_FUNC(00072D10) { decomp::exact::Func_00072D10(ctx); }
 DECOMP_FUNC(00073AF0) { decomp::exact::Func_00073AF0(ctx); }
-DECOMP_FUNC(00075A98) { decomp::exact::Func_00075A98(ctx); }
 DECOMP_FUNC(00076080) { decomp::exact::Func_00076080(ctx); }
 DECOMP_FUNC(000788F0) { decomp::exact::Func_000788F0(ctx); }
 DECOMP_FUNC(00078B10) { decomp::exact::Func_00078B10(ctx); }
