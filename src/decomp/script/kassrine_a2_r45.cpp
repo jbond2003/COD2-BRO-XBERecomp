@@ -782,7 +782,7 @@ loc_00547A1E:
     Push(c, c.ecx);  // 00547AED push ecx
     W32(c.esp + 0x168u, c.edx);  // 00547AEE mov [esp+0x168], edx
     CallAt(c, R32(0x92226Cu), 0x00547AFB);  // 00547AF5 call [0x0092226C]
-    x87_push(c, double(F(0x803D70u)));  // 00547AFB fld [0x00803D70]
+    x87_push(c, LdF(0x803D70u));  // 00547AFB fld [0x00803D70]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 00547B01 fxch st1
     c.esp = c.esp + 0x18u;  // 00547B03 add esp, 0x18
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00547B06 fcomip st0, st1
@@ -4942,7 +4942,7 @@ loc_0055B980:
     Push(c, c.eax);  // 0055BA14 push eax
     W32(c.esp + 0x78u, c.ecx);  // 0055BA15 mov [esp+0x78], ecx
     CallAt(c, R32(0x92226Cu), 0x0055BA1F);  // 0055BA19 call [0x0092226C]
-    x87_push(c, double(F(0x83EFF8u)));  // 0055BA1F fld [0x0083EFF8]
+    x87_push(c, LdF(0x83EFF8u));  // 0055BA1F fld [0x0083EFF8]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 0055BA25 fxch st1
     c.esp = c.esp + 0x24u;  // 0055BA27 add esp, 0x24
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0055BA2A fcomip st0, st1
@@ -6238,7 +6238,7 @@ loc_0055CBCF:
     Push(c, c.edx);  // 0055CC81 push edx
     W32(c.esp + 0x6Cu, c.eax);  // 0055CC82 mov [esp+0x6C], eax
     CallAt(c, R32(0x92226Cu), 0x0055CC8C);  // 0055CC86 call [0x0092226C]
-    x87_push(c, double(F(0x83ED4Cu)));  // 0055CC8C fld [0x0083ED4C]
+    x87_push(c, LdF(0x83ED4Cu));  // 0055CC8C fld [0x0083ED4C]
     c.esi = R32(c.esp + 0x44u);  // 0055CC92 mov esi, [esp+0x44]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 0055CC96 fxch st1
     c.esp = c.esp + 0x18u;  // 0055CC98 add esp, 0x18
@@ -8592,7 +8592,7 @@ loc_0055EB19:
     Push(c, c.edx);  // 0055ECE7 push edx
     W32(c.esp + 0x4Cu, c.eax);  // 0055ECE8 mov [esp+0x4C], eax
     CallAt(c, R32(0x92226Cu), 0x0055ECF2);  // 0055ECEC call [0x0092226C]
-    x87_push(c, double(F(0x83ED4Cu)));  // 0055ECF2 fld [0x0083ED4C]
+    x87_push(c, LdF(0x83ED4Cu));  // 0055ECF2 fld [0x0083ED4C]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 0055ECF8 fxch st1
     c.esp = c.esp + 0x24u;  // 0055ECFA add esp, 0x24
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0055ECFD fcomip st0, st1

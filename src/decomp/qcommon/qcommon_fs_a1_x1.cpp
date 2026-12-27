@@ -646,20 +646,20 @@ void AngleNormalize180Quantized(X86Context& c) {
 // squares summed in x87 from the last, the square root through the C library, stored as a float
 void VecDistance(X86Context& c) {
     c.esp = c.esp - 0x8u;  // 00297800 sub esp, 0x08
-    x87_push(c, double(F(c.eax)));  // 00297803 fld [eax]
+    x87_push(c, LdF(c.eax));  // 00297803 fld [eax]
     { uint32_t ea = (uint32_t)(c.ecx); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00297805 fsub [ecx]
     FstpF(c, c.esp);  // 00297807 fstp [esp]
-    x87_push(c, double(F(c.eax + 0x4u)));  // 0029780A fld [eax+0x04]
+    x87_push(c, LdF(c.eax + 0x4u));  // 0029780A fld [eax+0x04]
     { uint32_t ea = (uint32_t)(c.ecx + 0x4u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0029780D fsub [ecx+0x04]
     FstpF(c, c.esp + 0x4u);  // 00297810 fstp [esp+0x04]
-    x87_push(c, double(F(c.esp + 0x4u)));  // 00297814 fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 00297814 fld [esp+0x04]
     { uint32_t ea = (uint32_t)(c.esp + 0x4u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00297818 fmul [esp+0x04]
-    x87_push(c, double(F(c.esp)));  // 0029781C fld [esp]
+    x87_push(c, LdF(c.esp));  // 0029781C fld [esp]
     { uint32_t ea = (uint32_t)(c.esp); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0029781F fmul [esp]
     { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, X87Add(d, s)); x87_pop(c); }  // 00297822 faddp st1, st0
     CallAt(c, 0x0033ACF4, 0x00297829);  // 00297824 call 0x0033ACF4
     FstpF(c, c.esp);  // 00297829 fstp [esp]
-    x87_push(c, double(F(c.esp)));  // 0029782C fld [esp]
+    x87_push(c, LdF(c.esp));  // 0029782C fld [esp]
     c.esp = c.esp + 0x8u;  // 0029782F add esp, 0x08
     return Ret(c);  // 00297832 ret
 }
@@ -669,26 +669,26 @@ void VecDistance(X86Context& c) {
 // squares summed in x87 from the last, the square root through the C library, stored as a float
 void VecDistance_00297840(X86Context& c) {
     c.esp = c.esp - 0x10u;  // 00297840 sub esp, 0x10
-    x87_push(c, double(F(c.eax)));  // 00297843 fld [eax]
+    x87_push(c, LdF(c.eax));  // 00297843 fld [eax]
     { uint32_t ea = (uint32_t)(c.ecx); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00297845 fsub [ecx]
     FstpF(c, c.esp + 0x4u);  // 00297847 fstp [esp+0x04]
-    x87_push(c, double(F(c.eax + 0x4u)));  // 0029784B fld [eax+0x04]
+    x87_push(c, LdF(c.eax + 0x4u));  // 0029784B fld [eax+0x04]
     { uint32_t ea = (uint32_t)(c.ecx + 0x4u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0029784E fsub [ecx+0x04]
     FstpF(c, c.esp + 0x8u);  // 00297851 fstp [esp+0x08]
-    x87_push(c, double(F(c.eax + 0x8u)));  // 00297855 fld [eax+0x08]
+    x87_push(c, LdF(c.eax + 0x8u));  // 00297855 fld [eax+0x08]
     { uint32_t ea = (uint32_t)(c.ecx + 0x8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00297858 fsub [ecx+0x08]
     FstpF(c, c.esp + 0xCu);  // 0029785B fstp [esp+0x0C]
-    x87_push(c, double(F(c.esp + 0xCu)));  // 0029785F fld [esp+0x0C]
+    x87_push(c, LdF(c.esp + 0xCu));  // 0029785F fld [esp+0x0C]
     { uint32_t ea = (uint32_t)(c.esp + 0xCu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00297863 fmul [esp+0x0C]
-    x87_push(c, double(F(c.esp + 0x8u)));  // 00297867 fld [esp+0x08]
+    x87_push(c, LdF(c.esp + 0x8u));  // 00297867 fld [esp+0x08]
     { uint32_t ea = (uint32_t)(c.esp + 0x8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0029786B fmul [esp+0x08]
     { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, X87Add(d, s)); x87_pop(c); }  // 0029786F faddp st1, st0
-    x87_push(c, double(F(c.esp + 0x4u)));  // 00297871 fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 00297871 fld [esp+0x04]
     { uint32_t ea = (uint32_t)(c.esp + 0x4u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00297875 fmul [esp+0x04]
     { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, X87Add(d, s)); x87_pop(c); }  // 00297879 faddp st1, st0
     CallAt(c, 0x0033ACF4, 0x00297880);  // 0029787B call 0x0033ACF4
     FstpF(c, c.esp);  // 00297880 fstp [esp]
-    x87_push(c, double(F(c.esp)));  // 00297883 fld [esp]
+    x87_push(c, LdF(c.esp));  // 00297883 fld [esp]
     c.esp = c.esp + 0x10u;  // 00297886 add esp, 0x10
     return Ret(c);  // 00297889 ret
 }
@@ -793,17 +793,17 @@ void PlaneFromPoints(X86Context& c) {
     c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[3].f[0]);  // 00299DD8 mulss xmm0, xmm3
     c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], c.xmm[0].f[0]);  // 00299DDC addss xmm2, xmm0
     W32(c.esp, c.xmm[2].u[0]);  // 00299DE0 movss [esp], xmm2
-    x87_push(c, double(F(c.esp)));  // 00299DE5 fld [esp]
+    x87_push(c, LdF(c.esp));  // 00299DE5 fld [esp]
     W32(c.esp + 0x4u, c.xmm[3].u[0]);  // 00299DE8 movss [esp+0x04], xmm3
     W32(c.edi, c.xmm[3].u[0]);  // 00299DEE movss [edi], xmm3
     W32(c.esp + 0x8u, c.xmm[1].u[0]);  // 00299DF2 movss [esp+0x08], xmm1
     W32(c.edi + 0x4u, c.xmm[1].u[0]);  // 00299DF8 movss [edi+0x04], xmm1
     CallAt(c, 0x0033ACF4, 0x00299E02);  // 00299DFD call 0x0033ACF4
     FstpF(c, c.esp);  // 00299E02 fstp [esp]
-    x87_push(c, double(F(c.esp)));  // 00299E05 fld [esp]
+    x87_push(c, LdF(c.esp));  // 00299E05 fld [esp]
     FstpF(c, c.esp);  // 00299E08 fstp [esp]
-    x87_push(c, double(F(0x83EAFCu)));  // 00299E0B fld [0x0083EAFC]
-    x87_push(c, double(F(c.esp)));  // 00299E11 fld [esp]
+    x87_push(c, LdF(0x83EAFCu));  // 00299E0B fld [0x0083EAFC]
+    x87_push(c, LdF(c.esp));  // 00299E11 fld [esp]
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00299E14 fucomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00299E16 fstp st0
     SetHigh8(c.eax, LahfOf(da, db));  // 00299E18 lahf

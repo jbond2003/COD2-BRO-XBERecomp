@@ -275,7 +275,7 @@ loc_0056C3B0:
     c.edx = c.esp + 0x3Cu;  // 0056C481 lea edx, [esp+0x3C]
     FstpF(c, c.esp + 0x1Cu);  // 0056C485 fstp [esp+0x1C]
     c.ecx = R32(c.esp + 0x1Cu);  // 0056C489 mov ecx, [esp+0x1C]
-    x87_push(c, double(F(c.esp + 0x20u)));  // 0056C48D fld [esp+0x20]
+    x87_push(c, LdF(c.esp + 0x20u));  // 0056C48D fld [esp+0x20]
     { uint32_t ea = (uint32_t)(0x83EB20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0056C491 fadd [0x0083EB20]
     Push(c, c.ecx);  // 0056C497 push ecx
     Push(c, c.ecx);  // 0056C498 push ecx

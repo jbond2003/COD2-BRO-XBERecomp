@@ -73,10 +73,10 @@ void FE_BonusMenuUpdate(X86Context& c) {
     SetLow8(c.eax, uint32_t(R8(c.esi + 0x40u)));  // 0031D770 mov al, byte ptr [esi+0x40]
     if ((c.eax & 0xFF) != 0) {  // 0031D775 jz 0x0031D7B0
         LoadSS(c, 0, R32(c.esp + 0x14u));  // 0031D777 movss xmm0, dword ptr [esp+0x14]
-        { uint32_t ea = (uint32_t)(0x83EB10u); x87_push(c, kernel::G<double>(ea)); }  // 0031D77D fld [0x0083EB10]
+        { uint32_t ea = (uint32_t)(0x83EB10u); x87_push(c, LdD(ea)); }  // 0031D77D fld [0x0083EB10]
         c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esi + 0x3Cu));  // 0031D783 addss xmm0, [esi+0x3C]
         W32(c.esp + 0x14u, c.xmm[0].u[0]);  // 0031D788 movss [esp+0x14], xmm0
-        x87_push(c, double(F(c.esp + 0x14u)));  // 0031D78E fld [esp+0x14]
+        x87_push(c, LdF(c.esp + 0x14u));  // 0031D78E fld [esp+0x14]
         W32(c.esi + 0x3Cu, c.xmm[0].u[0]);  // 0031D792 movss [esi+0x3C], xmm0
         da = ST_a3_r20(c, 0); db = ST_a3_r20(c, 1); x87_pop(c);  // 0031D797 fcomip st0, st1
         { ST_a3_r20(c, 0) = ST_a3_r20(c, 0); x87_pop(c); }  // 0031D799 fstp st0

@@ -135,7 +135,7 @@ loc_0009C6D6:
 void FxCurve_Evaluate(X86Context& c) {
     c.eax = R32(c.ecx + 0x28u);  // 0009C6E0 mov eax, [ecx+0x28]
     if (c.eax == 0) {  // 0009C6E5 jnz 0x0009C6F0
-        x87_push(c, double(F(0x83EAFCu)));  // 0009C6E7 fld [0x0083EAFC]
+        x87_push(c, LdF(0x83EAFCu));  // 0009C6E7 fld [0x0083EAFC]
         return Ret(c, 0x4);  // 0009C6ED ret 0x04
     }
     LoadSS(c, 0, R32(c.esp + 0x4u));  // 0009C6F0 movss xmm0, dword ptr [esp+0x04]
@@ -148,11 +148,11 @@ loc_0009C700:
         c.eax = c.eax + 1u;  // 0009C709 inc eax
         c.edx = c.edx + 0x8u;  // 0009C70A add edx, 0x08
         if (int32_t(c.eax) < int32_t(0x4u)) goto loc_0009C700;  // 0009C710 jl 0x0009C700
-        x87_push(c, double(F(c.ecx + 0x4u)));  // 0009C712 fld [ecx+0x04]
+        x87_push(c, LdF(c.ecx + 0x4u));  // 0009C712 fld [ecx+0x04]
         { uint32_t ea = (uint32_t)(c.ecx); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0009C715 fmul [ecx]
         return Ret(c, 0x4);  // 0009C717 ret 0x04
     }
-    x87_push(c, double(F(c.ecx + c.eax * 8u + 0xCu)));  // 0009C71A fld [ecx+eax*8+0x0C]
+    x87_push(c, LdF(c.ecx + c.eax * 8u + 0xCu));  // 0009C71A fld [ecx+eax*8+0x0C]
     return Ret(c, 0x4);  // 0009C71E ret 0x04
 }
 

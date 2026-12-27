@@ -35,7 +35,7 @@ void FxActionTag_PsMv(X86Context& c) {
 
 // FxAction_GetOne (000A4980): (): 1.0 ([0x83eb20]) on the x87 stack
 void FxAction_GetOne(X86Context& c) {
-    x87_push(c, double(F(0x83EB20u)));  // 000A4980 fld [0x0083EB20]
+    x87_push(c, LdF(0x83EB20u));  // 000A4980 fld [0x0083EB20]
     return Ret(c);  // 000A4986 ret
 }
 

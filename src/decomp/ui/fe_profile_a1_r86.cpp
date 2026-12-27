@@ -196,8 +196,8 @@ loc_0033A687:
     if ((c.eax & 0xFF) != 0) goto loc_0033A6C7;  // 0033A699 jnz 0x0033A6C7
     SetLow8(c.eax, uint32_t(R8(c.esi + 0x97u)));  // 0033A69B mov al, byte ptr [esi+0x97]
     if ((c.eax & 0xFF) == 0) goto loc_0033A6CE;  // 0033A6A3 jz 0x0033A6CE
-    x87_push(c, double(F(0x8DDAA8u)));  // 0033A6A5 fld [0x008DDAA8]
-    x87_push(c, double(F(c.esi + 0x98u)));  // 0033A6AB fld [esi+0x98]
+    x87_push(c, LdF(0x8DDAA8u));  // 0033A6A5 fld [0x008DDAA8]
+    x87_push(c, LdF(c.esi + 0x98u));  // 0033A6AB fld [esi+0x98]
     { uint32_t ea = (uint32_t)(0x83ECB0u); double s = kernel::G<double>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint64_t>(ea)))); }  // 0033A6B1 fadd [0x0083ECB0]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 0033A6B7 fxch st1
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0033A6B9 fcomip st0, st1

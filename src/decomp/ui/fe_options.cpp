@@ -1555,9 +1555,9 @@ inline bool EvenParity_a3r8(uint32_t v) {
 // LoadingMenu_SetProgress (00313790): the third campaign's loading screen (eax, missions 9 .. 13) told the load progress in the argument (ret 4): at 2.0 (done) the mission's picture (+0xf4 .. +0x104) set to white (0x98b834, once) and the missions shown in full (LoadingMenu_ShowMissions); else the bar grown to the progress (+0x44) and on the loading screen (0x95f8fc state 2) the screen updated twice
 void LoadingMenu_SetProgress(X86Context& c) {
     double da = 0, db = 0;
-    x87_push(c, double(F(c.esp + 0x4u)));  // 00313790 fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 00313790 fld [esp+0x04]
     Push(c, c.ebx);  // 00313794 push ebx
-    { uint32_t ea = (uint32_t)(0x83ED38u); x87_push(c, kernel::G<double>(ea)); }  // 00313795 fld [0x0083ED38]
+    { uint32_t ea = (uint32_t)(0x83ED38u); x87_push(c, LdD(ea)); }  // 00313795 fld [0x0083ED38]
     Push(c, c.edi);  // 0031379B push edi
     da = ST_a3r8(c, 0); db = ST_a3r8(c, 1); x87_pop(c);  // 0031379C fucomip st0, st1
     { ST_a3r8(c, 0) = ST_a3r8(c, 0); x87_pop(c); }  // 0031379E fstp st0

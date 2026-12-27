@@ -712,21 +712,21 @@ void SndVoice_GetParam(X86Context& c) {
     if (c.eax == 0xFFFFFFFFu) goto loc_000C5A03;  // 000C59EE jz 0x000C5A03
     LoadSS(c, 0, R32(c.esi + c.eax * 4 + 0x8u));  // 000C59F0 movss xmm0, dword ptr [esi+eax*4+0x08]
     W32(c.esp + 0x4u, c.xmm[0].u[0]);  // 000C59F6 movss [esp+0x04], xmm0
-    x87_push(c, double(F(c.esp + 0x4u)));  // 000C59FC fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 000C59FC fld [esp+0x04]
     c.esi = Pop(c);  // 000C5A00 pop esi
     c.ecx = Pop(c);  // 000C5A01 pop ecx
     return Ret(c);  // 000C5A02 ret
 loc_000C5A03:
     LoadSS(c, 0, R32(c.esp + 0x14u));  // 000C5A03 movss xmm0, dword ptr [esp+0x14]
     W32(c.esp + 0x4u, c.xmm[0].u[0]);  // 000C5A09 movss [esp+0x04], xmm0
-    x87_push(c, double(F(c.esp + 0x4u)));  // 000C5A0F fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 000C5A0F fld [esp+0x04]
     c.esi = Pop(c);  // 000C5A13 pop esi
     c.ecx = Pop(c);  // 000C5A14 pop ecx
     return Ret(c);  // 000C5A15 ret
 loc_000C5A16:
     LoadSS(c, 0, R32(c.esp + 0x10u));  // 000C5A16 movss xmm0, dword ptr [esp+0x10]
     W32(c.esp, c.xmm[0].u[0]);  // 000C5A1C movss [esp], xmm0
-    x87_push(c, double(F(c.esp)));  // 000C5A21 fld [esp]
+    x87_push(c, LdF(c.esp));  // 000C5A21 fld [esp]
     c.ecx = Pop(c);  // 000C5A24 pop ecx
     return Ret(c);  // 000C5A25 ret
 }

@@ -1611,7 +1611,7 @@ void BroLvl_gela_VarsB_GetFloat(X86Context& c) {
     Push(c, c.ecx);  // 00603599 push ecx
     c.ecx = c.eax;  // 0060359A mov ecx, eax
     CallAt(c, 0x0045E8A0, 0x006035A1);  // 0060359C call 0x0045E8A0
-    x87_push(c, double(F(c.eax)));  // 006035A1 fld [eax]
+    x87_push(c, LdF(c.eax));  // 006035A1 fld [eax]
     c.ecx = Pop(c);  // 006035A3 pop ecx
     return Ret(c);  // 006035A4 ret
 }
@@ -1868,7 +1868,7 @@ void BroLvl_gela_VarsB_GetFloat_603840(X86Context& c) {
     Push(c, c.ecx);  // 00603859 push ecx
     c.ecx = c.eax;  // 0060385A mov ecx, eax
     CallAt(c, 0x0045E8A0, 0x00603861);  // 0060385C call 0x0045E8A0
-    x87_push(c, double(F(c.eax)));  // 00603861 fld [eax]
+    x87_push(c, LdF(c.eax));  // 00603861 fld [eax]
     c.ecx = Pop(c);  // 00603863 pop ecx
     return Ret(c);  // 00603864 ret
 }

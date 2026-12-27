@@ -509,11 +509,11 @@ loc_00576179:
     FstpF(c, c.esp + 0x2Cu);  // 005761D6 fstp [esp+0x2C]
     c.eax = R32(c.esp + 0x2Cu);  // 005761DA mov eax, [esp+0x2C]
     W32(c.esp + 0x28u, c.eax);  // 005761DE mov [esp+0x28], eax
-    x87_push(c, double(F(c.esp + 0x28u)));  // 005761E2 fld [esp+0x28]
+    x87_push(c, LdF(c.esp + 0x28u));  // 005761E2 fld [esp+0x28]
     { uint32_t ea = (uint32_t)(0x83EC24u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 005761E6 fmul [0x0083EC24]
     W32(c.esp + 0x28u, c.eax);  // 005761EC mov [esp+0x28], eax
     FstpF(c, c.esp + 0x30u);  // 005761F0 fstp [esp+0x30]
-    x87_push(c, double(F(c.esp + 0x28u)));  // 005761F4 fld [esp+0x28]
+    x87_push(c, LdF(c.esp + 0x28u));  // 005761F4 fld [esp+0x28]
     c.edx = R32(c.esp + 0x30u);  // 005761F8 mov edx, [esp+0x30]
     { uint32_t ea = (uint32_t)(0x83EB24u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 005761FC fmul [0x0083EB24]
     Push(c, c.edx);  // 00576202 push edx
@@ -848,7 +848,7 @@ void BroLvl_liberator_PlaneExplode(X86Context& c) {
     Push(c, 0x3F800000u);  // 0057B2EE push 0x3F800000
     W32(c.esp + 0x20u, c.eax);  // 0057B2F3 mov [esp+0x20], eax
     CallAt(c, R32(0x922230u), 0x0057B2FD);  // 0057B2F7 call [0x00922230]
-    x87_push(c, double(F(0x83EB24u)));  // 0057B2FD fld [0x0083EB24]
+    x87_push(c, LdF(0x83EB24u));  // 0057B2FD fld [0x0083EB24]
     c.esp = c.esp + 0x4u;  // 0057B303 add esp, 0x04
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 0057B306 fxch st1
     Push(c, c.ecx);  // 0057B308 push ecx
@@ -1240,7 +1240,7 @@ loc_0057B7E5:
     W32(c.esp + 0x48u, c.ecx);  // 0057B842 mov [esp+0x48], ecx
     W32(c.esp + 0x4Cu, c.edx);  // 0057B846 mov [esp+0x4C], edx
     CallAt(c, R32(0x922230u), 0x0057B850);  // 0057B84A call [0x00922230]
-    x87_push(c, double(F(0x83EB24u)));  // 0057B850 fld [0x0083EB24]
+    x87_push(c, LdF(0x83EB24u));  // 0057B850 fld [0x0083EB24]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 0057B856 fxch st1
     c.esp = c.esp + 0x1Cu;  // 0057B858 add esp, 0x1C
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0057B85B fcomip st0, st1
@@ -1327,7 +1327,7 @@ loc_0057B926:
     W32(c.esp + 0x4Cu, c.edx);  // 0057B98A mov [esp+0x4C], edx
     W32(c.esp + 0x50u, c.eax);  // 0057B98E mov [esp+0x50], eax
     CallAt(c, R32(0x922230u), 0x0057B998);  // 0057B992 call [0x00922230]
-    x87_push(c, double(F(0x83EB24u)));  // 0057B998 fld [0x0083EB24]
+    x87_push(c, LdF(0x83EB24u));  // 0057B998 fld [0x0083EB24]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 0057B99E fxch st1
     c.esp = c.esp + 0x20u;  // 0057B9A0 add esp, 0x20
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0057B9A3 fcomip st0, st1
@@ -1422,7 +1422,7 @@ loc_0057BAA7:
     W32(c.esp + 0x4Cu, c.eax);  // 0057BB0B mov [esp+0x4C], eax
     W32(c.esp + 0x50u, c.ecx);  // 0057BB0F mov [esp+0x50], ecx
     CallAt(c, R32(0x922230u), 0x0057BB19);  // 0057BB13 call [0x00922230]
-    x87_push(c, double(F(0x83EB24u)));  // 0057BB19 fld [0x0083EB24]
+    x87_push(c, LdF(0x83EB24u));  // 0057BB19 fld [0x0083EB24]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 0057BB1F fxch st1
     c.esp = c.esp + 0x20u;  // 0057BB21 add esp, 0x20
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0057BB24 fcomip st0, st1
@@ -1508,7 +1508,7 @@ loc_0057BBEE:
     W32(c.esp + 0x4Cu, c.ecx);  // 0057BC52 mov [esp+0x4C], ecx
     W32(c.esp + 0x50u, c.edx);  // 0057BC56 mov [esp+0x50], edx
     CallAt(c, R32(0x922230u), 0x0057BC60);  // 0057BC5A call [0x00922230]
-    x87_push(c, double(F(0x83EB24u)));  // 0057BC60 fld [0x0083EB24]
+    x87_push(c, LdF(0x83EB24u));  // 0057BC60 fld [0x0083EB24]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 0057BC66 fxch st1
     c.esp = c.esp + 0x20u;  // 0057BC68 add esp, 0x20
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0057BC6B fcomip st0, st1

@@ -193,7 +193,7 @@ loc_0029D9DA:
     Push(c, 0x0u);  // 0029D9F0 push 0x00
     Push(c, c.eax);  // 0029D9F2 push eax
     CallAt(c, 0x000C59B0, 0x0029D9F8);  // 0029D9F3 call 0x000C59B0
-    x87_push(c, double(F(0x83EAFCu)));  // 0029D9F8 fld [0x0083EAFC]
+    x87_push(c, LdF(0x83EAFCu));  // 0029D9F8 fld [0x0083EAFC]
     c.esp = c.esp + 0xCu;  // 0029D9FE add esp, 0x0C
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0029DA01 fucomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 0029DA03 fstp st0
@@ -577,7 +577,7 @@ loc_0029DEF1:
     if (fa > fb) goto loc_0029DF0A;  // 0029DF02 jnbe 0x0029DF0A
     W32(c.esp + 0x1Cu, c.xmm[0].u[0]);  // 0029DF04 movss [esp+0x1C], xmm0
 loc_0029DF0A:
-    x87_push(c, double(F(c.esp + 0x1Cu)));  // 0029DF0A fld [esp+0x1C]
+    x87_push(c, LdF(c.esp + 0x1Cu));  // 0029DF0A fld [esp+0x1C]
     c.eax = c.ebx;  // 0029DF0E mov eax, ebx
     { uint32_t ea = (uint32_t)(c.edi + 0x40u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0029DF10 fmul [edi+0x40]
     FstpF(c, c.esp + 0x1Cu);  // 0029DF13 fstp [esp+0x1C]

@@ -274,18 +274,18 @@ loc_002DCA23:
         c.xmm[0].f[0] = c.xmm[0].f[0] - F(0x83EBCCu);  // 002DCB39 subss xmm0, [0x0083EBCC]
         W32(c.esp + 0x18u, c.xmm[0].u[0]);  // 002DCB41 movss [esp+0x18], xmm0
     }
-    x87_push(c, double(F(c.esp + 0x1Cu)));  // 002DCB47 fld [esp+0x1C]
+    x87_push(c, LdF(c.esp + 0x1Cu));  // 002DCB47 fld [esp+0x1C]
     W32(c.esp + 0x20u, c.xmm[0].u[0]);  // 002DCB4B movss [esp+0x20], xmm0
     { uint32_t ea = (uint32_t)(c.esp + 0x18u); double s = (double)kernel::G<float>(ea); double d = ST_a3_r15(c, 0); ST_a3_r15(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002DCB51 fsub [esp+0x18]
-    { uint32_t ea = (uint32_t)(0x83ED40u); x87_push(c, kernel::G<double>(ea)); }  // 002DCB55 fld [0x0083ED40]
+    { uint32_t ea = (uint32_t)(0x83ED40u); x87_push(c, LdD(ea)); }  // 002DCB55 fld [0x0083ED40]
     CallAt(c, 0x0033ACDA, 0x002DCB60);  // 002DCB5B call 0x0033ACDA
     FstpF_a3_r15(c, c.esp + 0x18u);  // 002DCB60 fstp [esp+0x18]
-    x87_push(c, double(F(c.esp + 0x18u)));  // 002DCB64 fld [esp+0x18]
+    x87_push(c, LdF(c.esp + 0x18u));  // 002DCB64 fld [esp+0x18]
     LoadSS(c, 2, R32(0x83EBCCu));  // 002DCB68 movss xmm2, dword ptr [0x0083EBCC]
     FstpF_a3_r15(c, c.esp + 0x18u);  // 002DCB70 fstp [esp+0x18]
-    x87_push(c, double(F(0x83EB60u)));  // 002DCB74 fld [0x0083EB60]
+    x87_push(c, LdF(0x83EB60u));  // 002DCB74 fld [0x0083EB60]
     LoadSS(c, 0, R32(c.esp + 0x18u));  // 002DCB7A movss xmm0, dword ptr [esp+0x18]
-    x87_push(c, double(F(c.esp + 0x18u)));  // 002DCB80 fld [esp+0x18]
+    x87_push(c, LdF(c.esp + 0x18u));  // 002DCB80 fld [esp+0x18]
     da = ST_a3_r15(c, 0); db = ST_a3_r15(c, 1); x87_pop(c);  // 002DCB84 fcomip st0, st1
     { ST_a3_r15(c, 0) = ST_a3_r15(c, 0); x87_pop(c); }  // 002DCB86 fstp st0
     if (da > db) {  // 002DCB88 jbe 0x002DCB8E

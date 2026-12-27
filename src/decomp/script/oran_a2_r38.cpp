@@ -267,7 +267,7 @@ void BroLvl_oran_EndOn_Vehicle_ClearTurretTarget(X86Context& c) {
     Push(c, c.ecx);  // 0046C3AE push ecx
     CallAt(c, R32(0x922230u), 0x0046C3B5);  // 0046C3AF call [0x00922230]
     W32(c.esp + 0x40u, c.edi);  // 0046C3B5 mov [esp+0x40], edi
-    x87_push(c, double(F(c.esp + 0x40u)));  // 0046C3B9 fld [esp+0x40]
+    x87_push(c, LdF(c.esp + 0x40u));  // 0046C3B9 fld [esp+0x40]
     { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s)); }  // 0046C3BD fadd st0, st1
     FstpF(c, c.esp);  // 0046C3BF fstp [esp]
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 0046C3C2 fstp st0
@@ -1265,7 +1265,7 @@ void BroLvl_oran_ScrEnt_GetTargetname_HashScriptString(X86Context& c) {
         Push(c, c.eax);  // 0049112D push eax
         c.ecx = c.ecx + 0x860u;  // 0049112E add ecx, 0x860
         CallAt(c, 0x004B2B20, 0x00491139);  // 00491134 call 0x004B2B20
-        x87_push(c, double(F(c.eax + 0x4u)));  // 00491139 fld [eax+0x04]
+        x87_push(c, LdF(c.eax + 0x4u));  // 00491139 fld [eax+0x04]
         c.eax = c.eax + 0x4u;  // 0049113C add eax, 0x04
         { ST(c, 0) = -ST(c, 0); }  // 0049113F fchs
         Push(c, 0x0u);  // 00491141 push 0x00

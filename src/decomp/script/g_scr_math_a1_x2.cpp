@@ -17,7 +17,7 @@ inline double& ST(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
 // PushX87 (00011000)
 // the answer pushed on the x87 stack, as the game's builtins return it
 void PushX87(X86Context& c) {
-    x87_push(c, double(F(c.esp + 0x4u)));  // 00011000 fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 00011000 fld [esp+0x04]
     { ST(c, 0) = std::cos(ST(c, 0)); c.fsw &= ~0x400; }  // 00011004 fcos
     return Ret(c);  // 00011006 ret
 }
@@ -25,7 +25,7 @@ void PushX87(X86Context& c) {
 // PushX87_00011010 (00011010)
 // the answer pushed on the x87 stack, as the game's builtins return it
 void PushX87_00011010(X86Context& c) {
-    x87_push(c, double(F(c.esp + 0x4u)));  // 00011010 fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 00011010 fld [esp+0x04]
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 00011014 fabs
     return Ret(c);  // 00011016 ret
 }

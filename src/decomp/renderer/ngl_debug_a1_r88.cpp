@@ -565,7 +565,7 @@ void nglInitDebugMeshes(X86Context& c) {
         c.ecx = c.eax + 0x44u;  // 0006DB43 lea ecx, [eax+0x44]
         CallAt(c, 0x00066960, 0x0006DB4B);  // 0006DB46 call 0x00066960
     }
-    { uint32_t ea = (uint32_t)(0x83ECB0u); x87_push(c, kernel::G<double>(ea)); }  // 0006DB4B fld [0x0083ECB0]
+    { uint32_t ea = (uint32_t)(0x83ECB0u); x87_push(c, LdD(ea)); }  // 0006DB4B fld [0x0083ECB0]
     c.edx = c.esp + 0x80u;  // 0006DB51 lea edx, [esp+0x80]
     { ST(c, 0) = x87_prec(c, std::sqrt(ST(c, 0))); }  // 0006DB58 fsqrt
     FstpF(c, c.esp + 0x2Cu);  // 0006DB5A fstp [esp+0x2C]
@@ -1284,7 +1284,7 @@ loc_0006E3E4:
         c.ecx = c.esi + 0x44u;  // 0006E747 lea ecx, [esi+0x44]
         CallAt(c, 0x00066960, 0x0006E74F);  // 0006E74A call 0x00066960
     }
-    { uint32_t ea = (uint32_t)(0x83ED38u); x87_push(c, kernel::G<double>(ea)); }  // 0006E74F fld [0x0083ED38]
+    { uint32_t ea = (uint32_t)(0x83ED38u); x87_push(c, LdD(ea)); }  // 0006E74F fld [0x0083ED38]
     Push(c, c.ecx);  // 0006E755 push ecx
     { ST(c, 0) = x87_prec(c, std::sqrt(ST(c, 0))); }  // 0006E756 fsqrt
     c.eax = c.esp + 0x84u;  // 0006E758 lea eax, [esp+0x84]

@@ -80,7 +80,7 @@ void BroLvl_buchholz_Wait_PlaySoundWithNotify_BUC_E11L06_TAN_ThatsTheWa(X86Conte
 
 // BroLvl_buchholz__ftol_AnimScriptedNoNotify_761AB0 (00761AB0): calls _ftol, the script interface's GScr_AnimScriptedNoNotify, Scr_WaitTillArgs (the same code as BroLvl_kasspass__ftol_AnimScriptedNoNotify, 0x004EDAE0, of KASSPASS)
 void BroLvl_buchholz__ftol_AnimScriptedNoNotify_761AB0(X86Context& c) {
-    x87_push(c, double(F(c.esp + 0x20u)));  // 00761AB0 fld [esp+0x20]
+    x87_push(c, LdF(c.esp + 0x20u));  // 00761AB0 fld [esp+0x20]
     Push(c, c.esi);  // 00761AB4 push esi
     CallAt(c, 0x001F0BF4, 0x00761ABA);  // 00761AB5 call 0x001F0BF4
     c.esi = R32(c.esp + 0x8u);  // 00761ABA mov esi, [esp+0x08]

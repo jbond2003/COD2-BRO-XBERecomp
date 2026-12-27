@@ -153,7 +153,7 @@ void BroLvl_liberator_FighterFireTrail(X86Context& c) {
     if (uint32_t(R8(c.eax)) != 0x0u) goto loc_0056FC78;  // 0056F80B jnz 0x0056FC78
     Push(c, 0x3F800000u);  // 0056F811 push 0x3F800000
     CallAt(c, R32(0x922230u), 0x0056F81C);  // 0056F816 call [0x00922230]
-    x87_push(c, double(F(0x83EC24u)));  // 0056F81C fld [0x0083EC24]
+    x87_push(c, LdF(0x83EC24u));  // 0056F81C fld [0x0083EC24]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 0056F822 fxch st1
     c.esp = c.esp + 0x4u;  // 0056F824 add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0056F827 fcomip st0, st1

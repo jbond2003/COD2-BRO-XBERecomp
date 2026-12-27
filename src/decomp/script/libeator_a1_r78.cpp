@@ -1215,7 +1215,7 @@ loc_00588D91:
     W32(c.esp + 0x58u, c.edx);  // 00588DF9 mov [esp+0x58], edx
     W32(c.esp + 0x28u, c.edi);  // 00588DFD mov [esp+0x28], edi
     CallAt(c, R32(0x922268u), 0x00588E07);  // 00588E01 call [0x00922268]
-    x87_push(c, double(F(c.esp + 0x28u)));  // 00588E07 fld [esp+0x28]
+    x87_push(c, LdF(c.esp + 0x28u));  // 00588E07 fld [esp+0x28]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 00588E0B fxch st1
     c.esp = c.esp + 0x1Cu;  // 00588E0D add esp, 0x1C
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00588E10 fcomip st0, st1

@@ -570,7 +570,7 @@ void Water_GetHeight(X86Context& c) {
     c.xmm[1] = M128(c.eax);  // 000453A1 movaps xmm1, [eax]
     c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 000453A4 addss xmm0, xmm1
     M128(c.esp + 0x40u) = c.xmm[0];  // 000453A8 movaps [esp+0x40], xmm0
-    x87_push(c, double(F(c.esp + 0x40u)));  // 000453AD fld [esp+0x40]
+    x87_push(c, LdF(c.esp + 0x40u));  // 000453AD fld [esp+0x40]
     c.esp = c.ebp;  // 000453B1 mov esp, ebp
     c.ebp = Pop(c);  // 000453B3 pop ebp
     return Ret(c);  // 000453B4 ret

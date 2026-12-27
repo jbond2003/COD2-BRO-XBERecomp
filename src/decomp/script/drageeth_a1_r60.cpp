@@ -1430,7 +1430,7 @@ void BroLvl_drageeth_VarsB_GetFloat(X86Context& c) {
     Push(c, c.ecx);  // 007A9689 push ecx
     c.ecx = c.eax;  // 007A968A mov ecx, eax
     CallAt(c, 0x0045E8A0, 0x007A9691);  // 007A968C call 0x0045E8A0
-    x87_push(c, double(F(c.eax)));  // 007A9691 fld [eax]
+    x87_push(c, LdF(c.eax));  // 007A9691 fld [eax]
     c.ecx = Pop(c);  // 007A9693 pop ecx
     return Ret(c);  // 007A9694 ret
 }
@@ -1687,7 +1687,7 @@ void BroLvl_drageeth_VarsB_GetFloat_7A9930(X86Context& c) {
     Push(c, c.ecx);  // 007A9949 push ecx
     c.ecx = c.eax;  // 007A994A mov ecx, eax
     CallAt(c, 0x0045E8A0, 0x007A9951);  // 007A994C call 0x0045E8A0
-    x87_push(c, double(F(c.eax)));  // 007A9951 fld [eax]
+    x87_push(c, LdF(c.eax));  // 007A9951 fld [eax]
     c.ecx = Pop(c);  // 007A9953 pop ecx
     return Ret(c);  // 007A9954 ret
 }

@@ -1732,7 +1732,7 @@ loc_0032ED42:
         { uint32_t ea = (uint32_t)(0x83ECC0u); double s = kernel::G<double>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint64_t>(ea)))); }  // 0032ED6F fadd [0x0083ECC0]
     }
     { uint32_t ea = (uint32_t)(c.esp + 0x20u); kernel::G<double>(ea) = ST(c, 0); x87_pop(c); }  // 0032ED75 fstp [esp+0x20]
-    { uint32_t ea = (uint32_t)(c.esp + 0x20u); x87_push(c, kernel::G<double>(ea)); }  // 0032ED79 fld [esp+0x20]
+    { uint32_t ea = (uint32_t)(c.esp + 0x20u); x87_push(c, LdD(ea)); }  // 0032ED79 fld [esp+0x20]
     { uint32_t ea = (uint32_t)(0x83ECB0u); double s = kernel::G<double>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint64_t>(ea)))); }  // 0032ED7D fmul [0x0083ECB0]
     CallAt(c, 0x001F0BF4, 0x0032ED88);  // 0032ED83 call 0x001F0BF4
     c.ecx = c.esp + 0x2Cu;  // 0032ED88 lea ecx, [esp+0x2C]
@@ -1858,9 +1858,9 @@ static void CL_SceneFX_f(X86Context& c) {
     Push(c, c.eax);  // 002AFCCE push eax
     CallAt(c, 0x001EF056, 0x002AFCD4);  // 002AFCCF call 0x001EF056
     FstpF(c, c.esp + 0x8u);  // 002AFCD4 fstp [esp+0x08]
-    x87_push(c, double(F(0x83EB34u)));  // 002AFCD8 fld [0x0083EB34]
+    x87_push(c, LdF(0x83EB34u));  // 002AFCD8 fld [0x0083EB34]
     c.esp = c.esp + 0x4u;  // 002AFCDE add esp, 0x04
-    x87_push(c, double(F(c.esp + 0x4u)));  // 002AFCE1 fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 002AFCE1 fld [esp+0x04]
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 002AFCE5 fucomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 002AFCE7 fstp st0
     SetHigh8(c.eax, LahfOf(da, db));  // 002AFCE9 lahf
@@ -5839,9 +5839,9 @@ loc_002B2A21:
         Push(c, c.eax);  // 002B2A5E push eax
         CallAt(c, 0x001EF056, 0x002B2A64);  // 002B2A5F call 0x001EF056
         FstpF_a3r10(c, c.esp + 0x20u);  // 002B2A64 fstp [esp+0x20]
-        x87_push(c, double(F(c.esp + 0x1Cu)));  // 002B2A68 fld [esp+0x1C]
+        x87_push(c, LdF(c.esp + 0x1Cu));  // 002B2A68 fld [esp+0x1C]
         c.esp = c.esp + 0x10u;  // 002B2A6C add esp, 0x10
-        x87_push(c, double(F(0x83EB20u)));  // 002B2A6F fld [0x0083EB20]
+        x87_push(c, LdF(0x83EB20u));  // 002B2A6F fld [0x0083EB20]
         da = ST_a3r10(c, 0); db = ST_a3r10(c, 1); x87_pop(c);  // 002B2A75 fcomip st0, st1
         { ST_a3r10(c, 0) = ST_a3r10(c, 0); x87_pop(c); }  // 002B2A77 fstp st0
         if (da > db) goto loc_002B2B2D;  // 002B2A79 jnbe 0x002B2B2D

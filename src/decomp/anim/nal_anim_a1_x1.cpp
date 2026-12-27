@@ -228,7 +228,7 @@ loc_0008B594:
     W32(c.esp + 0x18u, c.ecx);  // 0008B59E mov [esp+0x18], ecx
     { uint32_t ea = (uint32_t)(c.esp + 0x18u); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }  // 0008B5A2 fild [esp+0x18]
     W32(c.esp + 0x18u, c.edx);  // 0008B5A6 mov [esp+0x18], edx
-    x87_push(c, double(F(0x83EB20u)));  // 0008B5AA fld [0x0083EB20]
+    x87_push(c, LdF(0x83EB20u));  // 0008B5AA fld [0x0083EB20]
     { uint32_t ea = (uint32_t)(c.eax); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0008B5B0 fsub [eax]
     { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, X87Mul(d, s)); x87_pop(c); }  // 0008B5B2 fmulp st1, st0
     { uint32_t ea = (uint32_t)(c.esp + 0x18u); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }  // 0008B5B4 fild [esp+0x18]
@@ -493,7 +493,7 @@ void NAL_Byte_Blend_0008B7B0(X86Context& c) {
     W32(c.esp + 0x14u, c.eax);  // 0008B7D0 mov [esp+0x14], eax
 loc_0008B7D4:
     c.eax = R32(c.edi);  // 0008B7D4 mov eax, [edi]
-    x87_push(c, double(F(c.eax)));  // 0008B7D6 fld [eax]
+    x87_push(c, LdF(c.eax));  // 0008B7D6 fld [eax]
     c.eax = c.eax + 0x4u;  // 0008B7D8 add eax, 0x04
     W32(c.edi, c.eax);  // 0008B7DB mov [edi], eax
     c.eax = uint32_t(R8(c.esi + c.ebp * 1));  // 0008B7DD movzx eax, byte ptr [esi+ebp*1]
@@ -501,7 +501,7 @@ loc_0008B7D4:
     W32(c.esp + 0x18u, c.eax);  // 0008B7E5 mov [esp+0x18], eax
     { uint32_t ea = (uint32_t)(c.esp + 0x18u); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }  // 0008B7E9 fild [esp+0x18]
     W32(c.esp + 0x18u, c.ecx);  // 0008B7ED mov [esp+0x18], ecx
-    x87_push(c, double(F(0x83EB20u)));  // 0008B7F1 fld [0x0083EB20]
+    x87_push(c, LdF(0x83EB20u));  // 0008B7F1 fld [0x0083EB20]
     { double s = ST(c, 2); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s)); }  // 0008B7F7 fsub st0, st2
     { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, X87Mul(d, s)); x87_pop(c); }  // 0008B7F9 fmulp st1, st0
     { uint32_t ea = (uint32_t)(c.esp + 0x18u); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }  // 0008B7FB fild [esp+0x18]

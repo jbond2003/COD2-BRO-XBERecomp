@@ -33,7 +33,7 @@ void UIPicture_GetSize(X86Context& c) {
     Push(c, c.ecx);  // 00011AA9 push ecx
     c.eax = c.esi;  // 00011AAA mov eax, esi
     CallAt(c, 0x0032C200, 0x00011AB1);  // 00011AAC call 0x0032C200
-    x87_push(c, double(F(c.edi)));  // 00011AB1 fld [edi]
+    x87_push(c, LdF(c.edi));  // 00011AB1 fld [edi]
     { uint32_t ea = (uint32_t)(c.eax); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00011AB3 fsub [eax]
     c.edi = Pop(c);  // 00011AB5 pop edi
     c.esi = Pop(c);  // 00011AB6 pop esi
@@ -59,7 +59,7 @@ void UIPicture_GetSize_00011AC0(X86Context& c) {
     Push(c, c.ecx);  // 00011AD9 push ecx
     c.eax = c.esi;  // 00011ADA mov eax, esi
     CallAt(c, 0x0032C200, 0x00011AE1);  // 00011ADC call 0x0032C200
-    x87_push(c, double(F(c.edi + 0x4u)));  // 00011AE1 fld [edi+0x04]
+    x87_push(c, LdF(c.edi + 0x4u));  // 00011AE1 fld [edi+0x04]
     { uint32_t ea = (uint32_t)(c.eax + 0x4u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00011AE4 fsub [eax+0x04]
     c.edi = Pop(c);  // 00011AE7 pop edi
     c.esi = Pop(c);  // 00011AE8 pop esi

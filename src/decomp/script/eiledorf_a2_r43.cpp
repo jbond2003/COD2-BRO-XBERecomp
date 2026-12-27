@@ -471,7 +471,7 @@ loc_00745E40:
     CallAt(c, R32(0x922238u), 0x00745FB1);  // 00745FAB call [0x00922238]
     c.edx = R32(c.esp + 0x20u);  // 00745FB1 mov edx, [esp+0x20]
     W32(c.esp + 0x24u, c.edx);  // 00745FB5 mov [esp+0x24], edx
-    x87_push(c, double(F(c.esp + 0x24u)));  // 00745FB9 fld [esp+0x24]
+    x87_push(c, LdF(c.esp + 0x24u));  // 00745FB9 fld [esp+0x24]
     { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s)); }  // 00745FBD fadd st0, st1
     FstpF(c, c.esp + 0x2Cu);  // 00745FBF fstp [esp+0x2C]
     c.eax = R32(c.esp + 0x2Cu);  // 00745FC3 mov eax, [esp+0x2C]

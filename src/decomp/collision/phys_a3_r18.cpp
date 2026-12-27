@@ -136,7 +136,7 @@ loc_00229600:
         c.ecx = c.edi;  // 002297C5 mov ecx, edi
         W32(c.esp + 0x5Cu, c.xmm[0].u[0]);  // 002297C7 movss [esp+0x5C], xmm0
         CallAt(c, 0x000BC510, 0x002297D2);  // 002297CD call 0x000BC510
-        x87_push(c, double(F(c.esp + 0x9Cu)));  // 002297D2 fld [esp+0x9C]
+        x87_push(c, LdF(c.esp + 0x9Cu));  // 002297D2 fld [esp+0x9C]
         { uint32_t ea = (uint32_t)(c.esp + 0x5Cu); double s = (double)kernel::G<float>(ea); double d = ST_a3_r18(c, 0); ST_a3_r18(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002297D9 fmul [esp+0x5C]
         c.xmm[0] = X86Xmm{};  // 002297DD xorps xmm0, xmm0
         c.ecx = R32(c.ebp + 0x10u);  // 002297E0 mov ecx, [ebp+0x10]

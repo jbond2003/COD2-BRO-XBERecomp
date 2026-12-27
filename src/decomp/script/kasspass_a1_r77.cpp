@@ -118,7 +118,7 @@ loc_004EE0EA:
     FstpF(c, c.esp + 0x4Cu);  // 004EE125 fstp [esp+0x4C]
     Push(c, 0xC1800000u);  // 004EE129 push 0xC1800000
     CallAt(c, R32(0x922238u), 0x004EE134);  // 004EE12E call [0x00922238]
-    x87_push(c, double(F(c.esp + 0x50u)));  // 004EE134 fld [esp+0x50]
+    x87_push(c, LdF(c.esp + 0x50u));  // 004EE134 fld [esp+0x50]
     { uint32_t ea = (uint32_t)(c.esp + 0x20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 004EE138 fadd [esp+0x20]
     LoadSS(c, 0, R32(c.esp + 0x28u));  // 004EE13C movss xmm0, dword ptr [esp+0x28]
     c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EEACu));  // 004EE142 addss xmm0, [0x0083EEAC]

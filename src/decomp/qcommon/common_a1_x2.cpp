@@ -941,17 +941,17 @@ void Z_FreeThunk_297270(X86Context& c) {
 // xmm2 -180
 void Q_fmod(X86Context& c) {
     double da = 0, db = 0;
-    x87_push(c, double(F(c.esp + 0x4u)));  // 002974A0 fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 002974A0 fld [esp+0x04]
     { uint32_t ea = (uint32_t)(c.esp + 0x8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002974A4 fsub [esp+0x08]
-    { uint32_t ea = (uint32_t)(0x83ED40u); x87_push(c, kernel::G<double>(ea)); }  // 002974A8 fld [0x0083ED40]
+    { uint32_t ea = (uint32_t)(0x83ED40u); x87_push(c, LdD(ea)); }  // 002974A8 fld [0x0083ED40]
     CallAt(c, 0x0033ACDA, 0x002974B3);  // 002974AE call 0x0033ACDA
     FstpF(c, c.esp + 0x4u);  // 002974B3 fstp [esp+0x04]
-    x87_push(c, double(F(c.esp + 0x4u)));  // 002974B7 fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 002974B7 fld [esp+0x04]
     LoadSS(c, 1, R32(0x83EBCCu));  // 002974BB movss xmm1, dword ptr [0x0083EBCC]
     FstpF(c, c.esp + 0x4u);  // 002974C3 fstp [esp+0x04]
-    x87_push(c, double(F(0x83EB60u)));  // 002974C7 fld [0x0083EB60]
+    x87_push(c, LdF(0x83EB60u));  // 002974C7 fld [0x0083EB60]
     LoadSS(c, 0, R32(c.esp + 0x4u));  // 002974CD movss xmm0, dword ptr [esp+0x04]
-    x87_push(c, double(F(c.esp + 0x4u)));  // 002974D3 fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 002974D3 fld [esp+0x04]
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 002974D7 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 002974D9 fstp st0
     if (da > db) {  // 002974DB jbe 0x002974E1

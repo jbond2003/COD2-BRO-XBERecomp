@@ -32,7 +32,7 @@ void BroLvl_liberator_Call922230(X86Context& c) {
     Push(c, 0x3F800000u);  // 00567150 push 0x3F800000
     CallAt(c, R32(0x922230u), 0x0056715B);  // 00567155 call [0x00922230]
     c.eax = R32(c.esp + 0x8u);  // 0056715B mov eax, [esp+0x08]
-    x87_push(c, double(F(c.esp + 0xCu)));  // 0056715F fld [esp+0x0C]
+    x87_push(c, LdF(c.esp + 0xCu));  // 0056715F fld [esp+0x0C]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 00567163 fxch st1
     c.esp = c.esp + 0x4u;  // 00567165 add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00567168 fcomip st0, st1
@@ -2763,7 +2763,7 @@ void BroLvl_liberator_FindTarget(X86Context& c) {
     c.esi = c.esi + 1u;  // 005795A6 inc esi
     W32(c.esp + 0x1Cu, c.ecx);  // 005795A7 mov [esp+0x1C], ecx
     CallAt(c, R32(0x922230u), 0x005795B1);  // 005795AB call [0x00922230]
-    x87_push(c, double(F(c.esp + 0x1Cu)));  // 005795B1 fld [esp+0x1C]
+    x87_push(c, LdF(c.esp + 0x1Cu));  // 005795B1 fld [esp+0x1C]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 005795B5 fxch st1
     c.esp = c.esp + 0x8u;  // 005795B7 add esp, 0x08
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 005795BA fcomip st0, st1
@@ -5015,7 +5015,7 @@ void BroLvl_liberator_FighterFireTrail(X86Context& c) {
     if (uint32_t(R8(c.eax)) == 0x1u) goto loc_00588C8B;  // 00588B97 jz 0x00588C8B
     Push(c, 0x3F800000u);  // 00588B9D push 0x3F800000
     CallAt(c, R32(0x922230u), 0x00588BA8);  // 00588BA2 call [0x00922230]
-    x87_push(c, double(F(0x83EB24u)));  // 00588BA8 fld [0x0083EB24]
+    x87_push(c, LdF(0x83EB24u));  // 00588BA8 fld [0x0083EB24]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 00588BAE fxch st1
     c.esp = c.esp + 0x4u;  // 00588BB0 add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00588BB3 fcomip st0, st1

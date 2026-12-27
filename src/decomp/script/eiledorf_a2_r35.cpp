@@ -158,12 +158,12 @@ void BroLvl_eiledorf_Ent_RotateYaw_PlaySound_Door_Kick_Metal(X86Context& c) {
     CallAt(c, R32(0x922214u), 0x007454B2);  // 007454AC call [0x00922214]
     c.esp = c.esp + 0x4u;  // 007454B2 add esp, 0x04
     if (c.eax != 0) {  // 007454B7 jz 0x00745548
-        x87_push(c, double(F(c.esp + 0x20u)));  // 007454BD fld [esp+0x20]
+        x87_push(c, LdF(c.esp + 0x20u));  // 007454BD fld [esp+0x20]
         c.eax = R32(c.esp + 0x8u);  // 007454C1 mov eax, [esp+0x08]
         c.edx = R32(c.esp + 0x20u);  // 007454C5 mov edx, [esp+0x20]
         { ST(c, 0) = std::fabs(ST(c, 0)); }  // 007454C9 fabs
         W32(c.esp + 0x8u, c.eax);  // 007454CB mov [esp+0x08], eax
-        x87_push(c, double(F(c.esp + 0x8u)));  // 007454CF fld [esp+0x08]
+        x87_push(c, LdF(c.esp + 0x8u));  // 007454CF fld [esp+0x08]
         { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s)); }  // 007454D3 fmul st0, st1
         Push(c, 0x0u);  // 007454D5 push 0x00
         Push(c, 0x0u);  // 007454D7 push 0x00

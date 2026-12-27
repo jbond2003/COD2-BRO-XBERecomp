@@ -59,16 +59,16 @@ void NAL_IK_BuildChainMatrices(X86Context& c) {
     LoadSS(c, 0, R32(c.eax));  // 00093299 movss xmm0, dword ptr [eax]
     c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.ecx + 0x4u));  // 0009329D mulss xmm0, [ecx+0x04]
     W32(c.esp, c.xmm[1].u[0]);  // 000932A2 movss [esp], xmm1
-    x87_push(c, double(F(c.esp)));  // 000932A7 fld [esp]
+    x87_push(c, LdF(c.esp));  // 000932A7 fld [esp]
     { uint32_t ea = (uint32_t)(c.esp); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 000932AA fmul [esp]
     W32(c.esp + 0x4u, c.xmm[2].u[0]);  // 000932AD movss [esp+0x04], xmm2
-    x87_push(c, double(F(c.esp + 0x4u)));  // 000932B3 fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 000932B3 fld [esp+0x04]
     c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[3].f[0];  // 000932B7 subss xmm0, xmm3
     { uint32_t ea = (uint32_t)(c.esp + 0x4u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 000932BB fmul [esp+0x04]
     W32(c.esp + 0x8u, c.xmm[0].u[0]);  // 000932BF movss [esp+0x08], xmm0
     LoadSS(c, 6, R32(c.eax));  // 000932C5 movss xmm6, dword ptr [eax]
     { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, X87Add(d, s)); x87_pop(c); }  // 000932C9 faddp st1, st0
-    x87_push(c, double(F(c.esp + 0x8u)));  // 000932CB fld [esp+0x08]
+    x87_push(c, LdF(c.esp + 0x8u));  // 000932CB fld [esp+0x08]
     { uint32_t ea = (uint32_t)(c.esp + 0x8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 000932CF fmul [esp+0x08]
     { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, X87Add(d, s)); x87_pop(c); }  // 000932D3 faddp st1, st0
     { ST(c, 0) = x87_prec(c, std::sqrt(ST(c, 0))); }  // 000932D5 fsqrt

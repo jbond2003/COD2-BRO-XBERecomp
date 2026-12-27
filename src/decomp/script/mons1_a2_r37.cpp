@@ -1098,7 +1098,7 @@ loc_006FFEF0:
     c.edx = R32(c.esp + 0x68u);  // 006FFF60 mov edx, [esp+0x68]
     Push(c, c.edx);  // 006FFF64 push edx
     CallAt(c, R32(0x922230u), 0x006FFF6B);  // 006FFF65 call [0x00922230]
-    x87_push(c, double(F(c.esp + 0x64u)));  // 006FFF6B fld [esp+0x64]
+    x87_push(c, LdF(c.esp + 0x64u));  // 006FFF6B fld [esp+0x64]
     { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s)); }  // 006FFF6F fadd st0, st1
     c.esp = c.esp + 0x10u;  // 006FFF71 add esp, 0x10
     FstpF(c, c.esp);  // 006FFF74 fstp [esp]

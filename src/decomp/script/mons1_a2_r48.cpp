@@ -279,7 +279,7 @@ loc_006E4B90:
     c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x3Cu));  // 006E4C21 addss xmm0, [esp+0x3C]
     c.ecx = R32(c.esp + 0x44u);  // 006E4C27 mov ecx, [esp+0x44]
     W32(c.esp + 0x34u, c.eax);  // 006E4C2B mov [esp+0x34], eax
-    x87_push(c, double(F(c.esp + 0x34u)));  // 006E4C2F fld [esp+0x34]
+    x87_push(c, LdF(c.esp + 0x34u));  // 006E4C2F fld [esp+0x34]
     { uint32_t ea = (uint32_t)(c.esp + 0x40u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 006E4C33 fadd [esp+0x40]
     W32(c.esp + 0x48u, c.xmm[0].u[0]);  // 006E4C37 movss [esp+0x48], xmm0
     c.edx = R32(c.esp + 0x48u);  // 006E4C3D mov edx, [esp+0x48]

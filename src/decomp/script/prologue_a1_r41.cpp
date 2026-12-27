@@ -785,13 +785,13 @@ void BroLvl_prologue_StringAppendVec(X86Context& c) {
     c.ecx = c.esi;  // 00458CF5 mov ecx, esi
     CallAt(c, 0x0011DD20, 0x00458CFC);  // 00458CF7 call 0x0011DD20
     c.eax = R32(c.esp + 0x110u);  // 00458CFC mov eax, [esp+0x110]
-    x87_push(c, double(F(c.eax + 0x8u)));  // 00458D03 fld [eax+0x08]
+    x87_push(c, LdF(c.eax + 0x8u));  // 00458D03 fld [eax+0x08]
     c.esp = c.esp - 0x18u;  // 00458D06 sub esp, 0x18
     { uint32_t ea = (uint32_t)(c.esp + 0x10u); kernel::G<double>(ea) = ST(c, 0); x87_pop(c); }  // 00458D09 fstp [esp+0x10]
     c.edx = c.esp + 0x1Cu;  // 00458D0D lea edx, [esp+0x1C]
-    x87_push(c, double(F(c.eax + 0x4u)));  // 00458D11 fld [eax+0x04]
+    x87_push(c, LdF(c.eax + 0x4u));  // 00458D11 fld [eax+0x04]
     { uint32_t ea = (uint32_t)(c.esp + 0x8u); kernel::G<double>(ea) = ST(c, 0); x87_pop(c); }  // 00458D14 fstp [esp+0x08]
-    x87_push(c, double(F(c.eax)));  // 00458D18 fld [eax]
+    x87_push(c, LdF(c.eax));  // 00458D18 fld [eax]
     { uint32_t ea = (uint32_t)(c.esp); kernel::G<double>(ea) = ST(c, 0); x87_pop(c); }  // 00458D1A fstp [esp]
     Push(c, 0x7F48DCu);  // 00458D1D push 0x7F48DC
     Push(c, c.edx);  // 00458D22 push edx

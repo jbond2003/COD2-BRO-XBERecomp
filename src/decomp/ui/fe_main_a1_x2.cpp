@@ -34,7 +34,7 @@ void UIElement_SetDepth(X86Context& c) {
 // UIElement_GetDepth (00011300)
 // UIElement_GetDepth: +8 on the x87 stack
 void UIElement_GetDepth(X86Context& c) {
-    x87_push(c, double(F(c.ecx + 0x8u)));  // 00011300 fld [ecx+0x08]
+    x87_push(c, LdF(c.ecx + 0x8u));  // 00011300 fld [ecx+0x08]
     return Ret(c);  // 00011303 ret
 }
 
@@ -180,7 +180,7 @@ void SetFloatField(X86Context& c) {
 // UITextBase_SetAlpha (000115A0)
 // UITextBase_SetAlpha (alpha): alpha * 255 (x87, the game's precision) truncated by _ftol into the byte +0x53
 void UITextBase_SetAlpha(X86Context& c) {
-    x87_push(c, double(F(c.esp + 0x4u)));  // 000115A0 fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 000115A0 fld [esp+0x04]
     Push(c, c.esi);  // 000115A4 push esi
     { uint32_t ea = (uint32_t)(0x83EB8Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 000115A5 fmul [0x0083EB8C]
     c.esi = c.ecx;  // 000115AB mov esi, ecx
@@ -229,7 +229,7 @@ void UITextBase_CopyString_000115F0(X86Context& c) {
 // GetFloatField (00011610)
 // a float field on the x87 stack
 void GetFloatField(X86Context& c) {
-    x87_push(c, double(F(c.ecx + 0x38u)));  // 00011610 fld [ecx+0x38]
+    x87_push(c, LdF(c.ecx + 0x38u));  // 00011610 fld [ecx+0x38]
     return Ret(c);  // 00011613 ret
 }
 
@@ -252,7 +252,7 @@ void UITextBase_GetColor(X86Context& c) {
 // GetFloatField_00011690 (00011690)
 // a float field on the x87 stack
 void GetFloatField_00011690(X86Context& c) {
-    x87_push(c, double(F(c.ecx + 0x2Cu)));  // 00011690 fld [ecx+0x2C]
+    x87_push(c, LdF(c.ecx + 0x2Cu));  // 00011690 fld [ecx+0x2C]
     return Ret(c);  // 00011693 ret
 }
 

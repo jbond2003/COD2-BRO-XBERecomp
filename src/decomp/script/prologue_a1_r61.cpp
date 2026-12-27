@@ -806,7 +806,7 @@ void BroLvl_prologue_Event3BloomfieldHoldUp(X86Context& c) {
     Push(c, c.edx);  // 004274E6 push edx
     W32(c.esp + 0x40u, c.eax);  // 004274E7 mov [esp+0x40], eax
     CallAt(c, R32(0x92226Cu), 0x004274F1);  // 004274EB call [0x0092226C]
-    x87_push(c, double(F(0x83EF28u)));  // 004274F1 fld [0x0083EF28]
+    x87_push(c, LdF(0x83EF28u));  // 004274F1 fld [0x0083EF28]
     c.esp = c.esp + 0x18u;  // 004274F7 add esp, 0x18
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 004274FA fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 004274FC fstp st0
@@ -2080,7 +2080,7 @@ loc_00430A34:
     c.eax = R32(c.esp + 0x3Cu);  // 00430A34 mov eax, [esp+0x3C]
     Push(c, c.eax);  // 00430A38 push eax
     CallAt(c, R32(0x922230u), 0x00430A3F);  // 00430A39 call [0x00922230]
-    x87_push(c, double(F(c.esp + 0x10u)));  // 00430A3F fld [esp+0x10]
+    x87_push(c, LdF(c.esp + 0x10u));  // 00430A3F fld [esp+0x10]
     c.eax = R32(c.esp + 0x20u);  // 00430A43 mov eax, [esp+0x20]
     { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s)); }  // 00430A47 fadd st0, st1
     c.esp = c.esp + 0x4u;  // 00430A49 add esp, 0x04
@@ -2292,10 +2292,10 @@ loc_004313F4:
         W32(c.esp + 0x54u, c.eax);  // 00431437 mov [esp+0x54], eax
         W32(c.esp + 0x8u, c.xmm[0].u[0]);  // 0043143B movss [esp+0x08], xmm0
     }
-    x87_push(c, double(F(c.esp + 0x68u)));  // 00431441 fld [esp+0x68]
+    x87_push(c, LdF(c.esp + 0x68u));  // 00431441 fld [esp+0x68]
     { uint32_t ea = (uint32_t)(c.esp + 0x8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00431445 fsub [esp+0x08]
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 00431449 fabs
-    x87_push(c, double(F(0x83ECE8u)));  // 0043144B fld [0x0083ECE8]
+    x87_push(c, LdF(0x83ECE8u));  // 0043144B fld [0x0083ECE8]
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00431451 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00431453 fstp st0
     if (da > db) goto loc_004314A9;  // 00431455 jnbe 0x004314A9
@@ -2628,7 +2628,7 @@ loc_004320F2:
     Push(c, c.ecx);  // 00432119 push ecx
     W32(c.esp + 0x48u, c.edx);  // 0043211A mov [esp+0x48], edx
     CallAt(c, R32(0x92226Cu), 0x00432124);  // 0043211E call [0x0092226C]
-    x87_push(c, double(F(c.esp + 0x24u)));  // 00432124 fld [esp+0x24]
+    x87_push(c, LdF(c.esp + 0x24u));  // 00432124 fld [esp+0x24]
     c.esp = c.esp + 0x10u;  // 00432128 add esp, 0x10
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0043212B fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 0043212D fstp st0

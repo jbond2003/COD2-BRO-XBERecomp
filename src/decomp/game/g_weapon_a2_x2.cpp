@@ -29,12 +29,12 @@ inline void FstpF(X86Context& c, uint32_t a) {
 // -0xc, the radius at -4. eax and ecx are left at the sin and cos slots
 void Bullet_RandomSpreadFixed(X86Context& c) {
     c.esp = c.esp - 0xCu;  // 002D5BF0 sub esp, 0x0C
-    x87_push(c, double(F(c.esp + 0x10u)));  // 002D5BF3 fld [esp+0x10]
+    x87_push(c, LdF(c.esp + 0x10u));  // 002D5BF3 fld [esp+0x10]
     { uint32_t ea = (uint32_t)(0x83ED00u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002D5BF7 fmul [0x0083ED00]
     { uint32_t ea = (uint32_t)(0x83EB60u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Div(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002D5BFD fdiv [0x0083EB60]
     CallAt(c, 0x0033AF10, 0x002D5C08);  // 002D5C03 call 0x0033AF10
     FstpF(c, c.esp + 0x10u);  // 002D5C08 fstp [esp+0x10]
-    x87_push(c, double(F(c.esp + 0x10u)));  // 002D5C0C fld [esp+0x10]
+    x87_push(c, LdF(c.esp + 0x10u));  // 002D5C0C fld [esp+0x10]
     { uint32_t ea = (uint32_t)(0x83F010u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002D5C10 fmul [0x0083F010]
     FstpF(c, c.esp + 0x8u);  // 002D5C16 fstp [esp+0x08]
     CallAt(c, 0x001EFCC0, 0x002D5C1F);  // 002D5C1A call 0x001EFCC0

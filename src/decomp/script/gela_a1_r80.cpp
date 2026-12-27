@@ -3762,7 +3762,7 @@ void BroLvl_gela_Event11Wave3Infantry_WaitLoop_5E10B0(X86Context& c) {
     Push(c, c.ecx);  // 005E114B push ecx
     W32(c.esp + 0x5Cu, c.edx);  // 005E114C mov [esp+0x5C], edx
     CallAt(c, R32(0x922268u), 0x005E1156);  // 005E1150 call [0x00922268]
-    x87_push(c, double(F(0x7F7BF8u)));  // 005E1156 fld [0x007F7BF8]
+    x87_push(c, LdF(0x7F7BF8u));  // 005E1156 fld [0x007F7BF8]
     c.esp = c.esp + 0x20u;  // 005E115C add esp, 0x20
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 005E115F fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 005E1161 fstp st0
@@ -3802,7 +3802,7 @@ loc_005E1170:
     Push(c, c.ecx);  // 005E11E9 push ecx
     W32(c.esp + 0x58u, c.edx);  // 005E11EA mov [esp+0x58], edx
     CallAt(c, R32(0x922268u), 0x005E11F4);  // 005E11EE call [0x00922268]
-    x87_push(c, double(F(0x7F7BF8u)));  // 005E11F4 fld [0x007F7BF8]
+    x87_push(c, LdF(0x7F7BF8u));  // 005E11F4 fld [0x007F7BF8]
     c.esp = c.esp + 0x1Cu;  // 005E11FA add esp, 0x1C
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 005E11FD fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 005E11FF fstp st0

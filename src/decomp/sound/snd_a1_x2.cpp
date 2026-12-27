@@ -228,7 +228,7 @@ void SndVoice_GetPosition(X86Context& c) {
     Push(c, c.ecx);  // 002ADCD0 push ecx
     c.eax = R32(c.eax);  // 002ADCD1 mov eax, [eax]
     if (c.eax == 0xFFFFFFFFu) {  // 002ADCD6 jnz 0x002ADCE0
-        x87_push(c, double(F(0x83EAFCu)));  // 002ADCD8 fld [0x0083EAFC]
+        x87_push(c, LdF(0x83EAFCu));  // 002ADCD8 fld [0x0083EAFC]
         c.ecx = Pop(c);  // 002ADCDE pop ecx
         return Ret(c);  // 002ADCDF ret
     }
@@ -404,7 +404,7 @@ void SndVoice_GetLength(X86Context& c) {
 void SndVoice_GetParamFloat(X86Context& c) {
     c.eax = R32(c.eax);  // 002ADE80 mov eax, [eax]
     if (c.eax == 0xFFFFFFFFu) {  // 002ADE85 jnz 0x002ADE8E
-        x87_push(c, double(F(0x83EC5Cu)));  // 002ADE87 fld [0x0083EC5C]
+        x87_push(c, LdF(0x83EC5Cu));  // 002ADE87 fld [0x0083EC5C]
         return Ret(c);  // 002ADE8D ret
     }
     Push(c, 0xBF800000u);  // 002ADE8E push 0xBF800000

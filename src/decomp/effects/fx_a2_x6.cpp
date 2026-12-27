@@ -265,13 +265,13 @@ void FX_AxesFromForward(X86Context& c) {
     c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 0029A4C7 mulss xmm0, xmm1
     c.xmm[3].f[0] = AddSS(c.xmm[3].f[0], c.xmm[0].f[0]);  // 0029A4CB addss xmm3, xmm0
     W32(c.esp, c.xmm[3].u[0]);  // 0029A4CF movss [esp], xmm3
-    x87_push(c, double(F(c.esp)));  // 0029A4D4 fld [esp]
+    x87_push(c, LdF(c.esp));  // 0029A4D4 fld [esp]
     CallAt(c, 0x0033ACF4, 0x0029A4DC);  // 0029A4D7 call 0x0033ACF4
     FstpF(c, c.esp);  // 0029A4DC fstp [esp]
-    x87_push(c, double(F(c.esp)));  // 0029A4DF fld [esp]
+    x87_push(c, LdF(c.esp));  // 0029A4DF fld [esp]
     FstpF(c, c.esp);  // 0029A4E2 fstp [esp]
-    x87_push(c, double(F(0x83EAFCu)));  // 0029A4E5 fld [0x0083EAFC]
-    x87_push(c, double(F(c.esp)));  // 0029A4EB fld [esp]
+    x87_push(c, LdF(0x83EAFCu));  // 0029A4E5 fld [0x0083EAFC]
+    x87_push(c, LdF(c.esp));  // 0029A4EB fld [esp]
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0029A4EE fucomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 0029A4F0 fstp st0
     SetHigh8(c.eax, LahfOf(da, db));  // 0029A4F2 lahf

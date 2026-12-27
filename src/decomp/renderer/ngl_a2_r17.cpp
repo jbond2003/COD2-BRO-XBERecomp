@@ -429,7 +429,7 @@ loc_000794FB:
     Push(c, 0x7C0760u);  // 00079530 push 0x7C0760
     Push(c, c.ecx);  // 00079535 push ecx
     CallAt(c, 0x0007B810, 0x0007953B);  // 00079536 call 0x0007B810
-    x87_push(c, double(F(c.esi + 0x50u)));  // 0007953B fld [esi+0x50]
+    x87_push(c, LdF(c.esi + 0x50u));  // 0007953B fld [esi+0x50]
     c.edx = R32(0x903D5Cu);  // 0007953E mov edx, [0x00903D5C]
     { uint32_t ea = (uint32_t)(c.esp + 0x20u); kernel::G<double>(ea) = ST_a2_r17(c, 0); x87_pop(c); }  // 00079544 fstp [esp+0x20]
     c.esp = c.esp + 0x20u;  // 00079548 add esp, 0x20
@@ -440,18 +440,18 @@ loc_000794FB:
     c.esi = c.esi + 0x8u;  // 00079559 add esi, 0x08
     c.edi = 0x4u;  // 0007955C mov edi, 0x04
 loc_00079561:
-    x87_push(c, double(F(c.esi + 0x4u)));  // 00079561 fld [esi+0x04]
+    x87_push(c, LdF(c.esi + 0x4u));  // 00079561 fld [esi+0x04]
     c.eax = R32(c.esi + 0x8u);  // 00079564 mov eax, [esi+0x08]
     c.ecx = R32(0x903D5Cu);  // 00079567 mov ecx, [0x00903D5C]
     c.esp = c.esp - 0x10u;  // 0007956D sub esp, 0x10
     { uint32_t ea = (uint32_t)(c.esp + 0x8u); kernel::G<double>(ea) = ST_a2_r17(c, 0); x87_pop(c); }  // 00079570 fstp [esp+0x08]
-    x87_push(c, double(F(c.esi)));  // 00079574 fld [esi]
+    x87_push(c, LdF(c.esi));  // 00079574 fld [esi]
     { uint32_t ea = (uint32_t)(c.esp); kernel::G<double>(ea) = ST_a2_r17(c, 0); x87_pop(c); }  // 00079576 fstp [esp]
     Push(c, c.eax);  // 00079579 push eax
-    x87_push(c, double(F(c.esi + 0xFFFFFFFCu)));  // 0007957A fld [esi-0x04]
+    x87_push(c, LdF(c.esi + 0xFFFFFFFCu));  // 0007957A fld [esi-0x04]
     c.esp = c.esp - 0x10u;  // 0007957D sub esp, 0x10
     { uint32_t ea = (uint32_t)(c.esp + 0x8u); kernel::G<double>(ea) = ST_a2_r17(c, 0); x87_pop(c); }  // 00079580 fstp [esp+0x08]
-    x87_push(c, double(F(c.esi + 0xFFFFFFF8u)));  // 00079584 fld [esi-0x08]
+    x87_push(c, LdF(c.esi + 0xFFFFFFF8u));  // 00079584 fld [esi-0x08]
     { uint32_t ea = (uint32_t)(c.esp); kernel::G<double>(ea) = ST_a2_r17(c, 0); x87_pop(c); }  // 00079587 fstp [esp]
     Push(c, 0x7C073Cu);  // 0007958A push 0x7C073C
     Push(c, c.ecx);  // 0007958F push ecx
@@ -488,26 +488,26 @@ void nglDumpDirLight(X86Context& c) {
     Push(c, c.eax);  // 00079800 push eax
     CallAt(c, 0x0007B810, 0x00079806);  // 00079801 call 0x0007B810
     c.eax = R32(c.esp + 0x24u);  // 00079806 mov eax, [esp+0x24]
-    x87_push(c, double(F(c.eax + 0x8u)));  // 0007980A fld [eax+0x08]
+    x87_push(c, LdF(c.eax + 0x8u));  // 0007980A fld [eax+0x08]
     c.ecx = R32(0x903D5Cu);  // 0007980D mov ecx, [0x00903D5C]
     c.esp = c.esp + 0x4u;  // 00079813 add esp, 0x04
     { uint32_t ea = (uint32_t)(c.esp + 0x10u); kernel::G<double>(ea) = ST_a2_r17(c, 0); x87_pop(c); }  // 00079816 fstp [esp+0x10]
-    x87_push(c, double(F(c.eax + 0x4u)));  // 0007981A fld [eax+0x04]
+    x87_push(c, LdF(c.eax + 0x4u));  // 0007981A fld [eax+0x04]
     { uint32_t ea = (uint32_t)(c.esp + 0x8u); kernel::G<double>(ea) = ST_a2_r17(c, 0); x87_pop(c); }  // 0007981D fstp [esp+0x08]
-    x87_push(c, double(F(c.eax)));  // 00079821 fld [eax]
+    x87_push(c, LdF(c.eax));  // 00079821 fld [eax]
     { uint32_t ea = (uint32_t)(c.esp); kernel::G<double>(ea) = ST_a2_r17(c, 0); x87_pop(c); }  // 00079823 fstp [esp]
     Push(c, 0x7C082Cu);  // 00079826 push 0x7C082C
     Push(c, c.ecx);  // 0007982B push ecx
     CallAt(c, 0x0007B810, 0x00079831);  // 0007982C call 0x0007B810
     c.eax = R32(c.esp + 0x2Cu);  // 00079831 mov eax, [esp+0x2C]
-    x87_push(c, double(F(c.eax + 0xCu)));  // 00079835 fld [eax+0x0C]
+    x87_push(c, LdF(c.eax + 0xCu));  // 00079835 fld [eax+0x0C]
     c.edx = R32(0x903D5Cu);  // 00079838 mov edx, [0x00903D5C]
     { uint32_t ea = (uint32_t)(c.esp + 0x18u); kernel::G<double>(ea) = ST_a2_r17(c, 0); x87_pop(c); }  // 0007983E fstp [esp+0x18]
-    x87_push(c, double(F(c.eax + 0x8u)));  // 00079842 fld [eax+0x08]
+    x87_push(c, LdF(c.eax + 0x8u));  // 00079842 fld [eax+0x08]
     { uint32_t ea = (uint32_t)(c.esp + 0x10u); kernel::G<double>(ea) = ST_a2_r17(c, 0); x87_pop(c); }  // 00079845 fstp [esp+0x10]
-    x87_push(c, double(F(c.eax + 0x4u)));  // 00079849 fld [eax+0x04]
+    x87_push(c, LdF(c.eax + 0x4u));  // 00079849 fld [eax+0x04]
     { uint32_t ea = (uint32_t)(c.esp + 0x8u); kernel::G<double>(ea) = ST_a2_r17(c, 0); x87_pop(c); }  // 0007984C fstp [esp+0x08]
-    x87_push(c, double(F(c.eax)));  // 00079850 fld [eax]
+    x87_push(c, LdF(c.eax));  // 00079850 fld [eax]
     { uint32_t ea = (uint32_t)(c.esp); kernel::G<double>(ea) = ST_a2_r17(c, 0); x87_pop(c); }  // 00079852 fstp [esp]
     Push(c, 0x7C0814u);  // 00079855 push 0x7C0814
     Push(c, c.edx);  // 0007985A push edx
@@ -538,35 +538,35 @@ void nglDumpPointLight(X86Context& c) {
     Push(c, c.eax);  // 000798B0 push eax
     CallAt(c, 0x0007B810, 0x000798B6);  // 000798B1 call 0x0007B810
     c.eax = R32(c.esp + 0x28u);  // 000798B6 mov eax, [esp+0x28]
-    x87_push(c, double(F(c.eax + 0x8u)));  // 000798BA fld [eax+0x08]
+    x87_push(c, LdF(c.eax + 0x8u));  // 000798BA fld [eax+0x08]
     c.ecx = R32(0x903D5Cu);  // 000798BD mov ecx, [0x00903D5C]
     c.esp = c.esp + 0x4u;  // 000798C3 add esp, 0x04
     { uint32_t ea = (uint32_t)(c.esp + 0x10u); kernel::G<double>(ea) = ST_a2_r17(c, 0); x87_pop(c); }  // 000798C6 fstp [esp+0x10]
-    x87_push(c, double(F(c.eax + 0x4u)));  // 000798CA fld [eax+0x04]
+    x87_push(c, LdF(c.eax + 0x4u));  // 000798CA fld [eax+0x04]
     { uint32_t ea = (uint32_t)(c.esp + 0x8u); kernel::G<double>(ea) = ST_a2_r17(c, 0); x87_pop(c); }  // 000798CD fstp [esp+0x08]
-    x87_push(c, double(F(c.eax)));  // 000798D1 fld [eax]
+    x87_push(c, LdF(c.eax));  // 000798D1 fld [eax]
     { uint32_t ea = (uint32_t)(c.esp); kernel::G<double>(ea) = ST_a2_r17(c, 0); x87_pop(c); }  // 000798D3 fstp [esp]
     Push(c, 0x7C086Cu);  // 000798D6 push 0x7C086C
     Push(c, c.ecx);  // 000798DB push ecx
     CallAt(c, 0x0007B810, 0x000798E1);  // 000798DC call 0x0007B810
-    x87_push(c, double(F(c.esp + 0x34u)));  // 000798E1 fld [esp+0x34]
+    x87_push(c, LdF(c.esp + 0x34u));  // 000798E1 fld [esp+0x34]
     c.edx = R32(0x903D5Cu);  // 000798E5 mov edx, [0x00903D5C]
     { uint32_t ea = (uint32_t)(c.esp + 0x18u); kernel::G<double>(ea) = ST_a2_r17(c, 0); x87_pop(c); }  // 000798EB fstp [esp+0x18]
-    x87_push(c, double(F(c.esp + 0x30u)));  // 000798EF fld [esp+0x30]
+    x87_push(c, LdF(c.esp + 0x30u));  // 000798EF fld [esp+0x30]
     c.esp = c.esp + 0x10u;  // 000798F3 add esp, 0x10
     { uint32_t ea = (uint32_t)(c.esp); kernel::G<double>(ea) = ST_a2_r17(c, 0); x87_pop(c); }  // 000798F6 fstp [esp]
     Push(c, 0x7C085Cu);  // 000798F9 push 0x7C085C
     Push(c, c.edx);  // 000798FE push edx
     CallAt(c, 0x0007B810, 0x00079904);  // 000798FF call 0x0007B810
     c.eax = R32(c.esp + 0x30u);  // 00079904 mov eax, [esp+0x30]
-    x87_push(c, double(F(c.eax + 0xCu)));  // 00079908 fld [eax+0x0C]
+    x87_push(c, LdF(c.eax + 0xCu));  // 00079908 fld [eax+0x0C]
     c.esp = c.esp - 0x8u;  // 0007990B sub esp, 0x08
     { uint32_t ea = (uint32_t)(c.esp + 0x18u); kernel::G<double>(ea) = ST_a2_r17(c, 0); x87_pop(c); }  // 0007990E fstp [esp+0x18]
-    x87_push(c, double(F(c.eax + 0x8u)));  // 00079912 fld [eax+0x08]
+    x87_push(c, LdF(c.eax + 0x8u));  // 00079912 fld [eax+0x08]
     { uint32_t ea = (uint32_t)(c.esp + 0x10u); kernel::G<double>(ea) = ST_a2_r17(c, 0); x87_pop(c); }  // 00079915 fstp [esp+0x10]
-    x87_push(c, double(F(c.eax + 0x4u)));  // 00079919 fld [eax+0x04]
+    x87_push(c, LdF(c.eax + 0x4u));  // 00079919 fld [eax+0x04]
     { uint32_t ea = (uint32_t)(c.esp + 0x8u); kernel::G<double>(ea) = ST_a2_r17(c, 0); x87_pop(c); }  // 0007991C fstp [esp+0x08]
-    x87_push(c, double(F(c.eax)));  // 00079920 fld [eax]
+    x87_push(c, LdF(c.eax));  // 00079920 fld [eax]
     c.eax = R32(0x903D5Cu);  // 00079922 mov eax, [0x00903D5C]
     { uint32_t ea = (uint32_t)(c.esp); kernel::G<double>(ea) = ST_a2_r17(c, 0); x87_pop(c); }  // 00079927 fstp [esp]
     Push(c, 0x7C0814u);  // 0007992A push 0x7C0814

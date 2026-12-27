@@ -745,7 +745,7 @@ static void Snd_GetMasterGroupVolume(X86Context& c) {
         LoadSS(c, 0, R32(c.eax + 0x8u));  // 000C64E5 movss xmm0, dword ptr [eax+0x08]
     }
     W32(c.esp, c.xmm[0].u[0]);  // 000C64EA movss [esp], xmm0
-    x87_push(c, double(F(c.esp)));  // 000C64EF fld [esp]
+    x87_push(c, LdF(c.esp));  // 000C64EF fld [esp]
     c.ecx = Pop(c);  // 000C64F2 pop ecx
     return Ret(c);  // 000C64F3 ret
 }

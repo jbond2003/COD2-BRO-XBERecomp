@@ -520,7 +520,7 @@ void Snd_ComputeVoice3DParams(X86Context& c) {
     Push(c, c.edi);  // 000C88C4 push edi
     CallAt(c, 0x000C6390, 0x000C88CA);  // 000C88C5 call 0x000C6390
     c.esi = R32(c.esp + 0x24u);  // 000C88CA mov esi, [esp+0x24]
-    x87_push(c, double(F(c.esi + 0x5Cu)));  // 000C88CE fld [esi+0x5C]
+    x87_push(c, LdF(c.esi + 0x5Cu));  // 000C88CE fld [esi+0x5C]
     LoadSS(c, 1, R32(c.esi + 0x58u));  // 000C88D1 movss xmm1, dword ptr [esi+0x58]
     LoadSS(c, 0, R32(c.esi + 0x54u));  // 000C88D6 movss xmm0, dword ptr [esi+0x54]
     c.edi = c.eax;  // 000C88DB mov edi, eax
@@ -532,7 +532,7 @@ void Snd_ComputeVoice3DParams(X86Context& c) {
     W32(c.esp + 0xCu, c.xmm[1].u[0]);  // 000C88F1 movss [esp+0x0C], xmm1
     { uint32_t ea = (uint32_t)(c.esp + 0x10u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 000C88F7 fmul [esp+0x10]
     W32(c.esp + 0x8u, c.xmm[0].u[0]);  // 000C88FB movss [esp+0x08], xmm0
-    x87_push(c, double(F(c.esp + 0xCu)));  // 000C8901 fld [esp+0x0C]
+    x87_push(c, LdF(c.esp + 0xCu));  // 000C8901 fld [esp+0x0C]
     c.xmm[2] = X86Xmm{};  // 000C8905 xorps xmm2, xmm2
     { uint32_t ea = (uint32_t)(c.esp + 0xCu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 000C8908 fmul [esp+0x0C]
     c.ecx = c.esp + 0x8u;  // 000C890C lea ecx, [esp+0x08]
@@ -540,7 +540,7 @@ void Snd_ComputeVoice3DParams(X86Context& c) {
     W32(c.esp + 0x14u, c.xmm[0].u[0]);  // 000C8912 movss [esp+0x14], xmm0
     { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, X87Add(d, s)); x87_pop(c); }  // 000C8918 faddp st1, st0
     W32(c.esp + 0x18u, c.xmm[1].u[0]);  // 000C891A movss [esp+0x18], xmm1
-    x87_push(c, double(F(c.esp + 0x8u)));  // 000C8920 fld [esp+0x08]
+    x87_push(c, LdF(c.esp + 0x8u));  // 000C8920 fld [esp+0x08]
     W32(c.esp + 0x1Cu, c.xmm[2].u[0]);  // 000C8924 movss [esp+0x1C], xmm2
     { uint32_t ea = (uint32_t)(c.esp + 0x8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 000C892A fmul [esp+0x08]
     { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, X87Add(d, s)); x87_pop(c); }  // 000C892E faddp st1, st0

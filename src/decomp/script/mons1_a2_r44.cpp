@@ -6086,7 +6086,7 @@ loc_007218FA:
     c.ecx = c.esp + 0xC8u;  // 00721A43 lea ecx, [esp+0xC8]
     Push(c, c.ecx);  // 00721A4A push ecx
     CallAt(c, R32(0x92226Cu), 0x00721A51);  // 00721A4B call [0x0092226C]
-    x87_push(c, double(F(c.esp + 0xACu)));  // 00721A51 fld [esp+0xAC]
+    x87_push(c, LdF(c.esp + 0xACu));  // 00721A51 fld [esp+0xAC]
     c.esp = c.esp + 0x30u;  // 00721A58 add esp, 0x30
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00721A5B fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00721A5D fstp st0

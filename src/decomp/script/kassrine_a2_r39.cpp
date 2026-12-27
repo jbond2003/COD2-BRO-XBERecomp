@@ -1470,7 +1470,7 @@ void BroLvl_kasserine_ClimbIntoHalftrack(X86Context& c) {
         Push(c, c.ecx);  // 005544FA push ecx
         W32(c.esp + 0x54u, c.edx);  // 005544FB mov [esp+0x54], edx
         CallAt(c, R32(0x92226Cu), 0x00554505);  // 005544FF call [0x0092226C]
-        x87_push(c, double(F(0x83EFF8u)));  // 00554505 fld [0x0083EFF8]
+        x87_push(c, LdF(0x83EFF8u));  // 00554505 fld [0x0083EFF8]
         { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 0055450B fxch st1
         c.esp = c.esp + 0x20u;  // 0055450D add esp, 0x20
         da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00554510 fcomip st0, st1

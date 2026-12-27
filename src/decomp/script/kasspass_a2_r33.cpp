@@ -49,7 +49,7 @@ void BroLvl_kasspass_Wait_QueueNotify(X86Context& c) {
 
 // BroLvl_kasspass__ftol_AnimScriptedNoNotify (004EDAE0): calls _ftol, the script interface's GScr_AnimScriptedNoNotify, Scr_WaitTillArgs
 void BroLvl_kasspass__ftol_AnimScriptedNoNotify(X86Context& c) {
-    x87_push(c, double(F(c.esp + 0x20u)));  // 004EDAE0 fld [esp+0x20]
+    x87_push(c, LdF(c.esp + 0x20u));  // 004EDAE0 fld [esp+0x20]
     Push(c, c.esi);  // 004EDAE4 push esi
     CallAt(c, 0x001F0BF4, 0x004EDAEA);  // 004EDAE5 call 0x001F0BF4
     c.esi = R32(c.esp + 0x8u);  // 004EDAEA mov esi, [esp+0x08]

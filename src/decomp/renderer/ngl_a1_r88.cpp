@@ -278,7 +278,7 @@ loc_000651C3:
     ua = uint32_t(R8(0x902B6Au)); ub = (c.ebx & 0xFF);
     FstpF(c, 0x902BDCu);  // 00065292 fstp [0x00902BDC]
     c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x902BDCu));  // 00065298 addss xmm0, [0x00902BDC]
-    x87_push(c, double(F(0x83EB9Cu)));  // 000652A0 fld [0x0083EB9C]
+    x87_push(c, LdF(0x83EB9Cu));  // 000652A0 fld [0x0083EB9C]
     W32(0x902BCCu, c.xmm[0].u[0]);  // 000652A6 movss [0x00902BCC], xmm0
     { uint32_t ea = (uint32_t)(0x902BDCu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Div(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 000652AE fdiv [0x00902BDC]
     c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EB4Cu));  // 000652B4 mulss xmm0, [0x0083EB4C]

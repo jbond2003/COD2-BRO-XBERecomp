@@ -2793,10 +2793,10 @@ void SV_SendPlayerHealthPart(X86Context& c) {
     if ((c.eax & 0xFF) == 0) goto loc_002BB9C8;
     if (uint32_t(R8(c.ebx)) == 0x0u) goto loc_002BB9C8;
     { uint32_t ea = (uint32_t)(c.esi + 0x108u); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }
-    { uint32_t ea = (uint32_t)(0x83EE70u); x87_push(c, kernel::G<double>(ea)); }
+    { uint32_t ea = (uint32_t)(0x83EE70u); x87_push(c, LdD(ea)); }
     { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s)); }
     CallAt(c, 0x001F0BF4, 0x002BB981);
-    { uint32_t ea = (uint32_t)(0x83ECB0u); x87_push(c, kernel::G<double>(ea)); }
+    { uint32_t ea = (uint32_t)(0x83ECB0u); x87_push(c, LdD(ea)); }
     { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s)); }
     W32(c.esp + 0x8u, c.eax);
     CallAt(c, 0x001F0BF4, 0x002BB992);

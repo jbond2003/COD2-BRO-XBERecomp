@@ -1541,24 +1541,24 @@ loc_00288E3C:
     Push(c, c.ebp);  // 00288E49 push ebp
     c.ebp = R32(c.ecx + c.eax * 4);  // 00288E4A mov ebp, [ecx+eax*4]
     if (ua == 0) goto loc_00288F36;  // 00288E4D jz 0x00288F36
-    x87_push(c, double(F(0x95F64Cu)));  // 00288E53 fld [0x0095F64C]
+    x87_push(c, LdF(0x95F64Cu));  // 00288E53 fld [0x0095F64C]
     { uint32_t ea = (uint32_t)(c.edi + 0x90u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00288E59 fsub [edi+0x90]
     FstpF(c, c.esp + 0xCu);  // 00288E5F fstp [esp+0x0C]
-    x87_push(c, double(F(c.esp + 0xCu)));  // 00288E63 fld [esp+0x0C]
+    x87_push(c, LdF(c.esp + 0xCu));  // 00288E63 fld [esp+0x0C]
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 00288E67 fabs
     FstpF(c, c.esp + 0xCu);  // 00288E69 fstp [esp+0x0C]
-    x87_push(c, double(F(c.esp + 0xCu)));  // 00288E6D fld [esp+0x0C]
+    x87_push(c, LdF(c.esp + 0xCu));  // 00288E6D fld [esp+0x0C]
     FstpF(c, c.esp + 0x10u);  // 00288E71 fstp [esp+0x10]
-    x87_push(c, double(F(0x95F650u)));  // 00288E75 fld [0x0095F650]
+    x87_push(c, LdF(0x95F650u));  // 00288E75 fld [0x0095F650]
     { uint32_t ea = (uint32_t)(c.edi + 0x94u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00288E7B fsub [edi+0x94]
     FstpF(c, c.esp + 0xCu);  // 00288E81 fstp [esp+0x0C]
-    x87_push(c, double(F(c.esp + 0xCu)));  // 00288E85 fld [esp+0x0C]
+    x87_push(c, LdF(c.esp + 0xCu));  // 00288E85 fld [esp+0x0C]
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 00288E89 fabs
     FstpF(c, c.esp + 0xCu);  // 00288E8B fstp [esp+0x0C]
-    x87_push(c, double(F(c.esp + 0xCu)));  // 00288E8F fld [esp+0x0C]
+    x87_push(c, LdF(c.esp + 0xCu));  // 00288E8F fld [esp+0x0C]
     FstpF(c, c.esp + 0xCu);  // 00288E93 fstp [esp+0x0C]
-    x87_push(c, double(F(0x83EBF8u)));  // 00288E97 fld [0x0083EBF8]
-    x87_push(c, double(F(c.esp + 0x10u)));  // 00288E9D fld [esp+0x10]
+    x87_push(c, LdF(0x83EBF8u));  // 00288E97 fld [0x0083EBF8]
+    x87_push(c, LdF(c.esp + 0x10u));  // 00288E9D fld [esp+0x10]
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00288EA1 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00288EA3 fstp st0
     if (da > db) goto loc_002890D5;  // 00288EA5 jnbe 0x002890D5

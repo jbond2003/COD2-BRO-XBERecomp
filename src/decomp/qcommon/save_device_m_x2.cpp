@@ -132,7 +132,7 @@ void Save_GetProgressFraction(X86Context& c) {
     c.edx = R32(0x920D98u);  // 000D15B9 mov edx, [0x00920D98]
     ua = c.edx;
     FstpF(c, c.esp + 0x4u);  // 000D15C1 fstp [esp+0x04]
-    x87_push(c, double(F(0x83EB20u)));  // 000D15C5 fld [0x0083EB20]
+    x87_push(c, LdF(0x83EB20u));  // 000D15C5 fld [0x0083EB20]
     { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Div(d, s)); }  // 000D15CB fdiv st0, st1
     { uint32_t ea = (uint32_t)(0x920D98u); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }  // 000D15CD fild [0x00920D98]
     if (int32_t(ua) < 0) {  // 000D15D3 jnl 0x000D15DB
@@ -153,7 +153,7 @@ void Save_GetProgressFraction(X86Context& c) {
     c.esp = c.esp + 0xCu;  // 000D1600 add esp, 0x0C
     return Ret(c);  // 000D1603 ret
 loc_000D1604:
-    x87_push(c, double(F(0x83EAFCu)));  // 000D1604 fld [0x0083EAFC]
+    x87_push(c, LdF(0x83EAFCu));  // 000D1604 fld [0x0083EAFC]
     c.esp = c.esp + 0xCu;  // 000D160A add esp, 0x0C
     return Ret(c);  // 000D160D ret
 }

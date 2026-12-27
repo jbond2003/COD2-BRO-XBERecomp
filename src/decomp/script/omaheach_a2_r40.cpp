@@ -323,7 +323,7 @@ void BroLvl_omaheach_ScrEnt_GetScriptNoteworthy_GetOrigin_script_origin(X86Conte
         Push(c, c.edx);  // 00694DF2 push edx
         W32(c.esp + 0x3Cu, c.eax);  // 00694DF3 mov [esp+0x3C], eax
         CallAt(c, R32(0x92226Cu), 0x00694DFD);  // 00694DF7 call [0x0092226C]
-        x87_push(c, double(F(0x815D58u)));  // 00694DFD fld [0x00815D58]
+        x87_push(c, LdF(0x815D58u));  // 00694DFD fld [0x00815D58]
         c.esp = c.esp + 0x1Cu;  // 00694E03 add esp, 0x1C
         da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00694E06 fcomip st0, st1
         { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00694E08 fstp st0
@@ -760,7 +760,7 @@ loc_00696DD0:
     Push(c, c.esi);  // 00696E2E push esi
     FstpF(c, c.esp + 0x28u);  // 00696E2F fstp [esp+0x28]
     CallAt(c, R32(0x922B38u), 0x00696E39);  // 00696E33 call [0x00922B38]
-    x87_push(c, double(F(0x83EB20u)));  // 00696E39 fld [0x0083EB20]
+    x87_push(c, LdF(0x83EB20u));  // 00696E39 fld [0x0083EB20]
     c.esp = c.esp + 0x20u;  // 00696E3F add esp, 0x20
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 00696E42 fxch st1
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00696E44 fcomip st0, st1

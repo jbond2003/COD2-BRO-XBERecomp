@@ -20,16 +20,16 @@ inline double& ST_a3_r21(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
 void CG_ClampViewOffsets(X86Context& c) {
     float fa = 0, fb = 0;
     double da = 0, db = 0;
-    x87_push(c, double(F(c.edx)));  // 00276920 fld [edx]
+    x87_push(c, LdF(c.edx));  // 00276920 fld [edx]
     c.eax = 0u;  // 00276922 xor eax, eax
     { ST_a3_r21(c, 0) = std::fabs(ST_a3_r21(c, 0)); }  // 00276924 fabs
-    x87_push(c, double(F(0x83EC24u)));  // 00276926 fld [0x0083EC24]
+    x87_push(c, LdF(0x83EC24u));  // 00276926 fld [0x0083EC24]
     da = ST_a3_r21(c, 0); db = ST_a3_r21(c, 1); x87_pop(c);  // 0027692C fcomip st0, st1
     { ST_a3_r21(c, 0) = ST_a3_r21(c, 0); x87_pop(c); }  // 0027692E fstp st0
     if (!(da > db)) goto loc_00276953;  // 00276930 jbe 0x00276953
-    x87_push(c, double(F(c.ecx)));  // 00276932 fld [ecx]
+    x87_push(c, LdF(c.ecx));  // 00276932 fld [ecx]
     { ST_a3_r21(c, 0) = std::fabs(ST_a3_r21(c, 0)); }  // 00276934 fabs
-    x87_push(c, double(F(0x83EB20u)));  // 00276936 fld [0x0083EB20]
+    x87_push(c, LdF(0x83EB20u));  // 00276936 fld [0x0083EB20]
     da = ST_a3_r21(c, 0); db = ST_a3_r21(c, 1); x87_pop(c);  // 0027693C fcomip st0, st1
     { ST_a3_r21(c, 0) = ST_a3_r21(c, 0); x87_pop(c); }  // 0027693E fstp st0
     if (!(da > db)) goto loc_00276953;  // 00276940 jbe 0x00276953

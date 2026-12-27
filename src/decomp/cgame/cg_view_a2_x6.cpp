@@ -384,10 +384,10 @@ void CG_CalcViewValues(X86Context& c) {
     c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 002882E2 mulss xmm1, xmm0
     c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], c.xmm[1].f[0]);  // 002882E6 addss xmm2, xmm1
     W32(c.esp + 0xCu, c.xmm[2].u[0]);  // 002882EA movss [esp+0x0C], xmm2
-    x87_push(c, double(F(c.esp + 0xCu)));  // 002882F0 fld [esp+0x0C]
+    x87_push(c, LdF(c.esp + 0xCu));  // 002882F0 fld [esp+0x0C]
     CallAt(c, 0x0033ACF4, 0x002882F9);  // 002882F4 call 0x0033ACF4
     FstpF(c, c.esp + 0xCu);  // 002882F9 fstp [esp+0x0C]
-    x87_push(c, double(F(c.esp + 0xCu)));  // 002882FD fld [esp+0x0C]
+    x87_push(c, LdF(c.esp + 0xCu));  // 002882FD fld [esp+0x0C]
     FstpF(c, 0x973A84u);  // 00288301 fstp [0x00973A84]
 loc_00288307:
     CallAt(c, 0x002864A0, 0x0028830C);  // 00288307 call 0x002864A0

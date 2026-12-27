@@ -3975,7 +3975,7 @@ void BroLvl_libeator_VarsB_GetFloat(X86Context& c) {
     Push(c, c.ecx);  // 005B6C69 push ecx
     c.ecx = c.eax;  // 005B6C6A mov ecx, eax
     CallAt(c, 0x0045E8A0, 0x005B6C71);  // 005B6C6C call 0x0045E8A0
-    x87_push(c, double(F(c.eax)));  // 005B6C71 fld [eax]
+    x87_push(c, LdF(c.eax));  // 005B6C71 fld [eax]
     c.ecx = Pop(c);  // 005B6C73 pop ecx
     return Ret(c);  // 005B6C74 ret
 }
@@ -4232,7 +4232,7 @@ void BroLvl_libeator_VarsB_GetFloat_5B6F10(X86Context& c) {
     Push(c, c.ecx);  // 005B6F29 push ecx
     c.ecx = c.eax;  // 005B6F2A mov ecx, eax
     CallAt(c, 0x0045E8A0, 0x005B6F31);  // 005B6F2C call 0x0045E8A0
-    x87_push(c, double(F(c.eax)));  // 005B6F31 fld [eax]
+    x87_push(c, LdF(c.eax));  // 005B6F31 fld [eax]
     c.ecx = Pop(c);  // 005B6F33 pop ecx
     return Ret(c);  // 005B6F34 ret
 }

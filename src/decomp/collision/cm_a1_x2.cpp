@@ -475,9 +475,9 @@ void CM_RayHitsTriangle(X86Context& c) {
     c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[7].f[0]);  // 002CAFD0 addss xmm0, xmm7
     c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[6].f[0]);  // 002CAFD4 addss xmm0, xmm6
     M128(c.esp) = c.xmm[0];  // 002CAFD8 movaps [esp], xmm0
-    x87_push(c, double(F(c.esp)));  // 002CAFDC fld [esp]
+    x87_push(c, LdF(c.esp));  // 002CAFDC fld [esp]
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 002CAFDF fabs
-    x87_push(c, double(F(0x83ED50u)));  // 002CAFE1 fld [0x0083ED50]
+    x87_push(c, LdF(0x83ED50u));  // 002CAFE1 fld [0x0083ED50]
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 002CAFE7 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 002CAFE9 fstp st0
     if (da > db) goto loc_002CB0E7;  // 002CAFEB jnbe 0x002CB0E7

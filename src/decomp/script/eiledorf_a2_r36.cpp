@@ -33,7 +33,7 @@ void BroLvl_eiledorf_ScrWait_NotifyName_RandomFloatRange_finished_spawning(X86Co
     Push(c, 0x3F800000u);  // 0073E20E push 0x3F800000
     Push(c, 0x0u);  // 0073E213 push 0x00
     CallAt(c, R32(0x922238u), 0x0073E21B);  // 0073E215 call [0x00922238]
-    x87_push(c, double(F(0x83ECA4u)));  // 0073E21B fld [0x0083ECA4]
+    x87_push(c, LdF(0x83ECA4u));  // 0073E21B fld [0x0083ECA4]
     c.esp = c.esp + 0x10u;  // 0073E221 add esp, 0x10
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0073E224 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 0073E226 fstp st0

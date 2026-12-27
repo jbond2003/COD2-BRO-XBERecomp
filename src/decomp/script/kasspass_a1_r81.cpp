@@ -392,7 +392,7 @@ loc_004F9666:
         LoadSS(c, 0, R32(c.esp + 0x70u));  // 004F977B movss xmm0, dword ptr [esp+0x70]
         c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83ED2Cu));  // 004F9781 mulss xmm0, [0x0083ED2C]
         W32(c.esp + 0x70u, c.edi);  // 004F9789 mov [esp+0x70], edi
-        x87_push(c, double(F(c.esp + 0x70u)));  // 004F978D fld [esp+0x70]
+        x87_push(c, LdF(c.esp + 0x70u));  // 004F978D fld [esp+0x70]
         { uint32_t ea = (uint32_t)(0x83F008u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 004F9791 fmul [0x0083F008]
         W32(c.esp + 0x10u, c.xmm[0].u[0]);  // 004F9797 movss [esp+0x10], xmm0
         FstpF(c, c.esp + 0x70u);  // 004F979D fstp [esp+0x70]
@@ -412,7 +412,7 @@ loc_004F9666:
         LoadSS(c, 0, R32(c.esp + 0x74u));  // 004F97DC movss xmm0, dword ptr [esp+0x74]
         c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83ED2Cu));  // 004F97E2 mulss xmm0, [0x0083ED2C]
         W32(c.esp + 0x74u, c.edi);  // 004F97EA mov [esp+0x74], edi
-        x87_push(c, double(F(c.esp + 0x74u)));  // 004F97EE fld [esp+0x74]
+        x87_push(c, LdF(c.esp + 0x74u));  // 004F97EE fld [esp+0x74]
         { uint32_t ea = (uint32_t)(0x83F008u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 004F97F2 fmul [0x0083F008]
         W32(c.esp + 0x1Cu, c.xmm[0].u[0]);  // 004F97F8 movss [esp+0x1C], xmm0
         FstpF(c, c.esp + 0x74u);  // 004F97FE fstp [esp+0x74]
@@ -431,7 +431,7 @@ loc_004F9666:
         LoadSS(c, 0, R32(c.esp + 0x78u));  // 004F9839 movss xmm0, dword ptr [esp+0x78]
         c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83ED2Cu));  // 004F983F mulss xmm0, [0x0083ED2C]
         W32(c.esp + 0x78u, c.edi);  // 004F9847 mov [esp+0x78], edi
-        x87_push(c, double(F(c.esp + 0x78u)));  // 004F984B fld [esp+0x78]
+        x87_push(c, LdF(c.esp + 0x78u));  // 004F984B fld [esp+0x78]
         { uint32_t ea = (uint32_t)(0x83F008u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 004F984F fmul [0x0083F008]
         W32(c.esp + 0x20u, c.xmm[0].u[0]);  // 004F9855 movss [esp+0x20], xmm0
         FstpF(c, c.esp + 0x78u);  // 004F985B fstp [esp+0x78]
@@ -646,7 +646,7 @@ void BroLvl_kasserine_pass_ForceKillOnDeath_WaitLoop_4F99F0(X86Context& c) {
         LoadSS(c, 0, R32(c.esp + 0x74u));  // 004F9B4F movss xmm0, dword ptr [esp+0x74]
         c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83ED2Cu));  // 004F9B55 mulss xmm0, [0x0083ED2C]
         W32(c.esp + 0x74u, c.edi);  // 004F9B5D mov [esp+0x74], edi
-        x87_push(c, double(F(c.esp + 0x74u)));  // 004F9B61 fld [esp+0x74]
+        x87_push(c, LdF(c.esp + 0x74u));  // 004F9B61 fld [esp+0x74]
         { uint32_t ea = (uint32_t)(0x83F008u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 004F9B65 fmul [0x0083F008]
         W32(c.esp + 0x80u, c.xmm[0].u[0]);  // 004F9B6B movss [esp+0x80], xmm0
         FstpF(c, c.esp + 0x74u);  // 004F9B74 fstp [esp+0x74]
@@ -666,7 +666,7 @@ void BroLvl_kasserine_pass_ForceKillOnDeath_WaitLoop_4F99F0(X86Context& c) {
         LoadSS(c, 0, R32(c.esp + 0x78u));  // 004F9BB6 movss xmm0, dword ptr [esp+0x78]
         c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83ED2Cu));  // 004F9BBC mulss xmm0, [0x0083ED2C]
         W32(c.esp + 0x78u, c.edi);  // 004F9BC4 mov [esp+0x78], edi
-        x87_push(c, double(F(c.esp + 0x78u)));  // 004F9BC8 fld [esp+0x78]
+        x87_push(c, LdF(c.esp + 0x78u));  // 004F9BC8 fld [esp+0x78]
         { uint32_t ea = (uint32_t)(0x83F008u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 004F9BCC fmul [0x0083F008]
         W32(c.esp + 0x84u, c.xmm[0].u[0]);  // 004F9BD2 movss [esp+0x84], xmm0
         FstpF(c, c.esp + 0x78u);  // 004F9BDB fstp [esp+0x78]
@@ -685,7 +685,7 @@ void BroLvl_kasserine_pass_ForceKillOnDeath_WaitLoop_4F99F0(X86Context& c) {
         LoadSS(c, 0, R32(c.esp + 0x7Cu));  // 004F9C19 movss xmm0, dword ptr [esp+0x7C]
         c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83ED2Cu));  // 004F9C1F mulss xmm0, [0x0083ED2C]
         W32(c.esp + 0x7Cu, c.edi);  // 004F9C27 mov [esp+0x7C], edi
-        x87_push(c, double(F(c.esp + 0x7Cu)));  // 004F9C2B fld [esp+0x7C]
+        x87_push(c, LdF(c.esp + 0x7Cu));  // 004F9C2B fld [esp+0x7C]
         { uint32_t ea = (uint32_t)(0x83F008u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 004F9C2F fmul [0x0083F008]
         W32(c.esp + 0x88u, c.xmm[0].u[0]);  // 004F9C35 movss [esp+0x88], xmm0
         FstpF(c, c.esp + 0x7Cu);  // 004F9C3E fstp [esp+0x7C]

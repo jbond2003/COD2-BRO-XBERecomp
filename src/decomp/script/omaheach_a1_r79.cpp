@@ -103,7 +103,7 @@ void BroLvl_omaha_beach_WaitTill_6953D0(X86Context& c) {
     Push(c, c.edx);  // 006954D5 push edx
     W32(c.esp + 0x34u, c.eax);  // 006954D6 mov [esp+0x34], eax
     CallAt(c, R32(0x92226Cu), 0x006954E0);  // 006954DA call [0x0092226C]
-    x87_push(c, double(F(0x815D58u)));  // 006954E0 fld [0x00815D58]
+    x87_push(c, LdF(0x815D58u));  // 006954E0 fld [0x00815D58]
     c.esp = c.esp + 0x18u;  // 006954E6 add esp, 0x18
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 006954E9 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 006954EB fstp st0
@@ -838,7 +838,7 @@ loc_006A1049:
     Push(c, c.edx);  // 006A109C push edx
     W32(c.esp + 0x50u, c.eax);  // 006A109D mov [esp+0x50], eax
     CallAt(c, R32(0x922268u), 0x006A10A7);  // 006A10A1 call [0x00922268]
-    x87_push(c, double(F(0x83EBF4u)));  // 006A10A7 fld [0x0083EBF4]
+    x87_push(c, LdF(0x83EBF4u));  // 006A10A7 fld [0x0083EBF4]
     c.esp = c.esp + 0x18u;  // 006A10AD add esp, 0x18
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 006A10B0 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 006A10B2 fstp st0
@@ -989,7 +989,7 @@ loc_006A125D:
     Push(c, c.edx);  // 006A1284 push edx
     W32(c.esp + 0x4Cu, c.eax);  // 006A1285 mov [esp+0x4C], eax
     CallAt(c, R32(0x92226Cu), 0x006A128F);  // 006A1289 call [0x0092226C]
-    x87_push(c, double(F(c.esp + 0x24u)));  // 006A128F fld [esp+0x24]
+    x87_push(c, LdF(c.esp + 0x24u));  // 006A128F fld [esp+0x24]
     c.esp = c.esp + 0x10u;  // 006A1293 add esp, 0x10
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 006A1296 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 006A1298 fstp st0

@@ -610,11 +610,11 @@ loc_00748875:
     CallAt(c, R32(0x922214u), 0x007488A4);  // 0074889E call [0x00922214]
     c.esp = c.esp + 0xCu;  // 007488A4 add esp, 0x0C
     if (c.eax != 0) {  // 007488A9 jz 0x00748926
-        x87_push(c, double(F(c.esp + 0x3Cu)));  // 007488AB fld [esp+0x3C]
+        x87_push(c, LdF(c.esp + 0x3Cu));  // 007488AB fld [esp+0x3C]
         c.ecx = R32(c.esp + 0x18u);  // 007488AF mov ecx, [esp+0x18]
         { ST(c, 0) = std::fabs(ST(c, 0)); }  // 007488B3 fabs
         W32(c.esp + 0x30u, c.ecx);  // 007488B5 mov [esp+0x30], ecx
-        x87_push(c, double(F(c.esp + 0x30u)));  // 007488B9 fld [esp+0x30]
+        x87_push(c, LdF(c.esp + 0x30u));  // 007488B9 fld [esp+0x30]
         { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s)); }  // 007488BD fmul st0, st1
         Push(c, c.ebx);  // 007488BF push ebx
         Push(c, c.ebx);  // 007488C0 push ebx

@@ -45,7 +45,7 @@ void BroLvl_buchholz_EndOn_GetOrigin(X86Context& c) {
 loc_00760837:
     Push(c, c.esi);  // 00760837 push esi
     CallAt(c, R32(0x922B38u), 0x0076083E);  // 00760838 call [0x00922B38]
-    x87_push(c, double(F(0x83EE64u)));  // 0076083E fld [0x0083EE64]
+    x87_push(c, LdF(0x83EE64u));  // 0076083E fld [0x0083EE64]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 00760844 fxch st1
     c.esp = c.esp + 0x4u;  // 00760846 add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00760849 fcomip st0, st1
@@ -63,7 +63,7 @@ loc_00760858:
     Push(c, c.esi);  // 00760875 push esi
     W32(c.esp + 0x2Cu, c.xmm[0].u[0]);  // 00760876 movss [esp+0x2C], xmm0
     CallAt(c, R32(0x922B38u), 0x00760882);  // 0076087C call [0x00922B38]
-    x87_push(c, double(F(0x83F044u)));  // 00760882 fld [0x0083F044]
+    x87_push(c, LdF(0x83F044u));  // 00760882 fld [0x0083F044]
     c.esp = c.esp + 0x4u;  // 00760888 add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0076088B fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 0076088D fstp st0

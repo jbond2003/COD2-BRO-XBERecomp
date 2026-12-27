@@ -141,7 +141,7 @@ void Movie_StartAudio(X86Context& c) {
     if ((c.eax & 0xFF) == 0) goto loc_000CBF22;  // 000CBE8B jz 0x000CBF22
     CallAt(c, 0x000C64D0, 0x000CBE96);  // 000CBE91 call 0x000C64D0
     { uint32_t ea = (uint32_t)(c.esp); kernel::G<float>(ea) = (float)ST(c, 0); }  // 000CBE96 fst [esp]
-    x87_push(c, double(F(0x83ED50u)));  // 000CBE99 fld [0x0083ED50]
+    x87_push(c, LdF(0x83ED50u));  // 000CBE99 fld [0x0083ED50]
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 000CBE9F fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 000CBEA1 fstp st0
     if (da > db) {  // 000CBEA3 jbe 0x000CBEAF
@@ -154,7 +154,7 @@ void Movie_StartAudio(X86Context& c) {
 loc_000CBEC1:
     W32(c.esp, c.xmm[0].u[0]);  // 000CBEC1 movss [esp], xmm0
 loc_000CBEC6:
-    x87_push(c, double(F(c.esp)));  // 000CBEC6 fld [esp]
+    x87_push(c, LdF(c.esp));  // 000CBEC6 fld [esp]
     { x87_push(c, 0.301029995663981195214); }  // 000CBEC9 fldlg2
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 000CBECB fxch st1
     { double v = ST(c, 1) * std::log2(ST(c, 0)); x87_pop(c); ST(c, 0) = v; }  // 000CBECD fyl2x

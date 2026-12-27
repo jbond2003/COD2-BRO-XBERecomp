@@ -197,7 +197,7 @@ loc_0020D2D9:
             { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0020D3AE fadd [0x0083EB2C]
         }
         { uint32_t ea = (uint32_t)(0x83ED64u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0020D3B4 fmul [0x0083ED64]
-        x87_push(c, double(F(0x83EC44u)));  // 0020D3BA fld [0x0083EC44]
+        x87_push(c, LdF(0x83EC44u));  // 0020D3BA fld [0x0083EC44]
         { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 0020D3C0 fxch st1
         da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0020D3C2 fcomip st0, st1
         { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 0020D3C4 fstp st0

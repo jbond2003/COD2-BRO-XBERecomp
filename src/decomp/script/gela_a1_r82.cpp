@@ -4881,7 +4881,7 @@ void BroLvl_gela_TillmanDialogue_WaitLoop_5F5D70(X86Context& c) {
     Push(c, c.eax);  // 005F5F3E push eax
     W32(c.esp + 0x60u, c.ecx);  // 005F5F3F mov [esp+0x60], ecx
     CallAt(c, R32(0x922268u), 0x005F5F49);  // 005F5F43 call [0x00922268]
-    x87_push(c, double(F(0x83ED9Cu)));  // 005F5F49 fld [0x0083ED9C]
+    x87_push(c, LdF(0x83ED9Cu));  // 005F5F49 fld [0x0083ED9C]
     c.esp = c.esp + 0x20u;  // 005F5F4F add esp, 0x20
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 005F5F52 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 005F5F54 fstp st0
@@ -4923,7 +4923,7 @@ loc_005F5F60:
     Push(c, c.ecx);  // 005F5FE5 push ecx
     W32(c.esp + 0x5Cu, c.edx);  // 005F5FE6 mov [esp+0x5C], edx
     CallAt(c, R32(0x922268u), 0x005F5FF0);  // 005F5FEA call [0x00922268]
-    x87_push(c, double(F(0x83ED9Cu)));  // 005F5FF0 fld [0x0083ED9C]
+    x87_push(c, LdF(0x83ED9Cu));  // 005F5FF0 fld [0x0083ED9C]
     c.esp = c.esp + 0x1Cu;  // 005F5FF6 add esp, 0x1C
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 005F5FF9 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 005F5FFB fstp st0

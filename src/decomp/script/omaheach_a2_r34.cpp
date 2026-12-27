@@ -167,9 +167,9 @@ void BroLvl_omaheach_EndOn_GetFloat_82c_finished_spawning(X86Context& c) {
     Push(c, c.esi);  // 00698172 push esi
     CallAt(c, R32(0x922C88u), 0x00698179);  // 00698173 call [0x00922C88]
     FstpF(c, c.esp + 0x18u);  // 00698179 fstp [esp+0x18]
-    x87_push(c, double(F(0x922EACu)));  // 0069817D fld [0x00922EAC]
+    x87_push(c, LdF(0x922EACu));  // 0069817D fld [0x00922EAC]
     c.edi = uint32_t(sse_cvtt(F(c.esp + 0x18u)));  // 00698183 cvttss2si edi, [esp+0x18]
-    x87_push(c, double(F(c.esp + 0x18u)));  // 00698189 fld [esp+0x18]
+    x87_push(c, LdF(c.esp + 0x18u));  // 00698189 fld [esp+0x18]
     c.esp = c.esp + 0xCu;  // 0069818D add esp, 0x0C
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00698190 fucomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00698192 fstp st0

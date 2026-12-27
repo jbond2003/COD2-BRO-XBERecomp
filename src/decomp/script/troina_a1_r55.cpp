@@ -1917,7 +1917,7 @@ void BroLvl_troina_VarsB_GetFloat(X86Context& c) {
     Push(c, c.ecx);  // 00691909 push ecx
     c.ecx = c.eax;  // 0069190A mov ecx, eax
     CallAt(c, 0x0045E8A0, 0x00691911);  // 0069190C call 0x0045E8A0
-    x87_push(c, double(F(c.eax)));  // 00691911 fld [eax]
+    x87_push(c, LdF(c.eax));  // 00691911 fld [eax]
     c.ecx = Pop(c);  // 00691913 pop ecx
     return Ret(c);  // 00691914 ret
 }
@@ -2174,7 +2174,7 @@ void BroLvl_troina_VarsB_GetFloat_691BB0(X86Context& c) {
     Push(c, c.ecx);  // 00691BC9 push ecx
     c.ecx = c.eax;  // 00691BCA mov ecx, eax
     CallAt(c, 0x0045E8A0, 0x00691BD1);  // 00691BCC call 0x0045E8A0
-    x87_push(c, double(F(c.eax)));  // 00691BD1 fld [eax]
+    x87_push(c, LdF(c.eax));  // 00691BD1 fld [eax]
     c.ecx = Pop(c);  // 00691BD3 pop ecx
     return Ret(c);  // 00691BD4 ret
 }

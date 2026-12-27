@@ -1318,7 +1318,7 @@ loc_006FD035:
     c.edx = R32(c.eax + 0x4u);  // 006FD0D5 mov edx, [eax+0x04]
     c.eax = R32(c.eax + 0x8u);  // 006FD0D8 mov eax, [eax+0x08]
     W32(c.esp + 0x80u, c.ecx);  // 006FD0DB mov [esp+0x80], ecx
-    x87_push(c, double(F(c.esp + 0x80u)));  // 006FD0E2 fld [esp+0x80]
+    x87_push(c, LdF(c.esp + 0x80u));  // 006FD0E2 fld [esp+0x80]
     { uint32_t ea = (uint32_t)(c.esp + 0x40u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 006FD0E9 fadd [esp+0x40]
     W32(c.esp + 0x84u, c.edx);  // 006FD0ED mov [esp+0x84], edx
     LoadSS(c, 0, R32(c.esp + 0x84u));  // 006FD0F4 movss xmm0, dword ptr [esp+0x84]

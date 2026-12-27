@@ -109,7 +109,7 @@ loc_002D810A:
     c.eax = c.edi + 0xF0u;  // 002D810A lea eax, [edi+0xF0]
     c.ecx = c.edi + 0xE0u;  // 002D8110 lea ecx, [edi+0xE0]
     CallAt(c, 0x00299F00, 0x002D811B);  // 002D8116 call 0x00299F00
-    x87_push(c, double(F(c.ebx)));  // 002D811B fld [ebx]
+    x87_push(c, LdF(c.ebx));  // 002D811B fld [ebx]
     { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s)); }  // 002D811D fsub st0, st1
     c.ecx = c.edi + 0x100u;  // 002D811F lea ecx, [edi+0x100]
     c.eax = c.edi + 0x110u;  // 002D8125 lea eax, [edi+0x110]
@@ -120,13 +120,13 @@ loc_002D810A:
     { double v = ST(c, 0); x87_push(c, v); }  // 002D813D fld st0
     { uint32_t ea = (uint32_t)(c.ebx); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002D813F fadd [ebx]
     FstpF(c, c.eax);  // 002D8141 fstp [eax]
-    x87_push(c, double(F(c.ebx + 0x4u)));  // 002D8143 fld [ebx+0x04]
+    x87_push(c, LdF(c.ebx + 0x4u));  // 002D8143 fld [ebx+0x04]
     { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s)); }  // 002D8146 fsub st0, st1
     FstpF(c, c.edi + 0x104u);  // 002D8148 fstp [edi+0x104]
     { double v = ST(c, 0); x87_push(c, v); }  // 002D814E fld st0
     { uint32_t ea = (uint32_t)(c.ebx + 0x4u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002D8150 fadd [ebx+0x04]
     FstpF(c, c.edi + 0x114u);  // 002D8153 fstp [edi+0x114]
-    x87_push(c, double(F(c.ebx + 0x8u)));  // 002D8159 fld [ebx+0x08]
+    x87_push(c, LdF(c.ebx + 0x8u));  // 002D8159 fld [ebx+0x08]
     { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s)); }  // 002D815C fsub st0, st1
     FstpF(c, c.edi + 0x108u);  // 002D815E fstp [edi+0x108]
     { uint32_t ea = (uint32_t)(c.ebx + 0x8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002D8164 fadd [ebx+0x08]

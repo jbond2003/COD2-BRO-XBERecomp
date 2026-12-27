@@ -236,7 +236,7 @@ void BroLvl_prologue_h4a3b5a6c_PlaySound_tankMove(X86Context& c) {
 loc_004208E2:
     Push(c, c.esi);  // 004208E2 push esi
     CallAt(c, R32(0x922B38u), 0x004208E9);  // 004208E3 call [0x00922B38]
-    x87_push(c, double(F(0x83EBA8u)));  // 004208E9 fld [0x0083EBA8]
+    x87_push(c, LdF(0x83EBA8u));  // 004208E9 fld [0x0083EBA8]
     c.esp = c.esp + 0x4u;  // 004208EF add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 004208F2 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 004208F4 fstp st0
@@ -275,7 +275,7 @@ loc_00420901:
     Push(c, c.ecx);  // 00420961 push ecx
     W32(c.esp + 0x44u, c.edx);  // 00420962 mov [esp+0x44], edx
     CallAt(c, R32(0x92226Cu), 0x0042096C);  // 00420966 call [0x0092226C]
-    x87_push(c, double(F(0x7F51CCu)));  // 0042096C fld [0x007F51CC]
+    x87_push(c, LdF(0x7F51CCu));  // 0042096C fld [0x007F51CC]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 00420972 fxch st1
     c.esp = c.esp + 0x18u;  // 00420974 add esp, 0x18
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00420977 fcomip st0, st1

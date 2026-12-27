@@ -380,7 +380,7 @@ void Sphere_Merge(X86Context& c) {
         c.ebp = Pop(c);  // 0002A2AA pop ebp
         return Ret(c);  // 0002A2AB ret
     }
-    x87_push(c, double(F(c.esp + 0x20u)));  // 0002A2AC fld [esp+0x20]
+    x87_push(c, LdF(c.esp + 0x20u));  // 0002A2AC fld [esp+0x20]
     { ST(c, 0) = x87_prec(c, std::sqrt(ST(c, 0))); }  // 0002A2B0 fsqrt
     { double v = ST(c, 0); x87_push(c, v); }  // 0002A2B2 fld st0
     { uint32_t ea = (uint32_t)(c.edx); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0002A2B4 fadd [edx]
@@ -388,7 +388,7 @@ void Sphere_Merge(X86Context& c) {
     { uint32_t ea = (uint32_t)(0x83EB24u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0002A2B9 fmul [0x0083EB24]
     FstpF(c, c.edx);  // 0002A2BF fstp [edx]
     c.edx = c.ecx;  // 0002A2C1 mov edx, ecx
-    x87_push(c, double(F(c.esp + 0xCu)));  // 0002A2C3 fld [esp+0x0C]
+    x87_push(c, LdF(c.esp + 0xCu));  // 0002A2C3 fld [esp+0x0C]
     c.esi = R32(c.edx);  // 0002A2C7 mov esi, [edx]
     { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Div(d, s)); }  // 0002A2C9 fdiv st0, st1
     W32(c.esp + 0x10u, c.esi);  // 0002A2CB mov [esp+0x10], esi

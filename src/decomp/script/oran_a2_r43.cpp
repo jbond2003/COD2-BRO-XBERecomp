@@ -717,12 +717,12 @@ loc_00490865:
     CallAt(c, R32(0x922214u), 0x004908B8);  // 004908B2 call [0x00922214]
     c.esp = c.esp + 0xCu;  // 004908B8 add esp, 0x0C
     if (c.eax == 0) goto loc_004909F4;  // 004908BD jz 0x004909F4
-    x87_push(c, double(F(c.esp + 0x3Cu)));  // 004908C3 fld [esp+0x3C]
+    x87_push(c, LdF(c.esp + 0x3Cu));  // 004908C3 fld [esp+0x3C]
     c.eax = R32(0x8C6210u);  // 004908C7 mov eax, [0x008C6210]
     c.esi = R32(c.esp + 0x3Cu);  // 004908CC mov esi, [esp+0x3C]
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 004908D0 fabs
     W32(c.esp + 0x28u, c.eax);  // 004908D2 mov [esp+0x28], eax
-    x87_push(c, double(F(c.esp + 0x28u)));  // 004908D6 fld [esp+0x28]
+    x87_push(c, LdF(c.esp + 0x28u));  // 004908D6 fld [esp+0x28]
     { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s)); }  // 004908DA fmul st0, st1
     Push(c, 0x0u);  // 004908DC push 0x00
     Push(c, 0x0u);  // 004908DE push 0x00
@@ -812,12 +812,12 @@ loc_004909F4:
     CallAt(c, R32(0x922214u), 0x004909FF);  // 004909F9 call [0x00922214]
     c.esp = c.esp + 0x4u;  // 004909FF add esp, 0x04
     if (c.eax != 0) {  // 00490A04 jz 0x00490B67
-        x87_push(c, double(F(c.esp + 0x34u)));  // 00490A0A fld [esp+0x34]
+        x87_push(c, LdF(c.esp + 0x34u));  // 00490A0A fld [esp+0x34]
         c.eax = R32(0x8C6210u);  // 00490A0E mov eax, [0x008C6210]
         c.esi = R32(c.esp + 0x34u);  // 00490A13 mov esi, [esp+0x34]
         { ST(c, 0) = std::fabs(ST(c, 0)); }  // 00490A17 fabs
         W32(c.esp + 0x28u, c.eax);  // 00490A19 mov [esp+0x28], eax
-        x87_push(c, double(F(c.esp + 0x28u)));  // 00490A1D fld [esp+0x28]
+        x87_push(c, LdF(c.esp + 0x28u));  // 00490A1D fld [esp+0x28]
         { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s)); }  // 00490A21 fmul st0, st1
         Push(c, 0x0u);  // 00490A23 push 0x00
         Push(c, 0x0u);  // 00490A25 push 0x00

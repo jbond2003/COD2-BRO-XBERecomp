@@ -1225,7 +1225,7 @@ loc_005CFED6:
     Push(c, c.eax);  // 005CFF66 push eax
     W32(c.esp + 0x78u, c.ecx);  // 005CFF67 mov [esp+0x78], ecx
     CallAt(c, R32(0x922268u), 0x005CFF71);  // 005CFF6B call [0x00922268]
-    x87_push(c, double(F(0x83EF30u)));  // 005CFF71 fld [0x0083EF30]
+    x87_push(c, LdF(0x83EF30u));  // 005CFF71 fld [0x0083EF30]
     c.esp = c.esp + 0x20u;  // 005CFF77 add esp, 0x20
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 005CFF7A fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 005CFF7C fstp st0
@@ -5072,7 +5072,7 @@ loc_005E97B7:
     Push(c, c.edx);  // 005E994B push edx
     W32(c.esp + 0x74u, c.eax);  // 005E994C mov [esp+0x74], eax
     CallAt(c, R32(0x92226Cu), 0x005E9956);  // 005E9950 call [0x0092226C]
-    x87_push(c, double(F(0x80CCF4u)));  // 005E9956 fld [0x0080CCF4]
+    x87_push(c, LdF(0x80CCF4u));  // 005E9956 fld [0x0080CCF4]
     c.esp = c.esp + 0x34u;  // 005E995C add esp, 0x34
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 005E995F fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 005E9961 fstp st0
@@ -5977,7 +5977,7 @@ loc_005F32C6:
     Push(c, c.ecx);  // 005F3356 push ecx
     W32(c.esp + 0x50u, c.edx);  // 005F3357 mov [esp+0x50], edx
     CallAt(c, R32(0x922268u), 0x005F3361);  // 005F335B call [0x00922268]
-    x87_push(c, double(F(0x80D240u)));  // 005F3361 fld [0x0080D240]
+    x87_push(c, LdF(0x80D240u));  // 005F3361 fld [0x0080D240]
     c.esp = c.esp + 0x20u;  // 005F3367 add esp, 0x20
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 005F336A fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 005F336C fstp st0
@@ -6018,7 +6018,7 @@ loc_005F3374:
     Push(c, c.eax);  // 005F33F8 push eax
     W32(c.esp + 0x4Cu, c.ecx);  // 005F33F9 mov [esp+0x4C], ecx
     CallAt(c, R32(0x922268u), 0x005F3403);  // 005F33FD call [0x00922268]
-    x87_push(c, double(F(0x80D240u)));  // 005F3403 fld [0x0080D240]
+    x87_push(c, LdF(0x80D240u));  // 005F3403 fld [0x0080D240]
     c.esp = c.esp + 0x1Cu;  // 005F3409 add esp, 0x1C
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 005F340C fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 005F340E fstp st0

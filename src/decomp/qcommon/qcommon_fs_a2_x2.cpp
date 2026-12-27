@@ -63,7 +63,7 @@ void RandomPointInUnitCircle(X86Context& c) {
 // the direction minus n times its dot with n over n's squared length
 void Plane_PitchAlongYaw(X86Context& c) {
     c.esp = c.esp - 0x10u;  // 002A4440 sub esp, 0x10
-    x87_push(c, double(F(c.esp + 0x14u)));  // 002A4443 fld [esp+0x14]
+    x87_push(c, LdF(c.esp + 0x14u));  // 002A4443 fld [esp+0x14]
     Push(c, c.esi);  // 002A4447 push esi
     { uint32_t ea = (uint32_t)(0x83EDD8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002A4448 fmul [0x0083EDD8]
     c.esi = c.eax;  // 002A444E mov esi, eax
@@ -127,7 +127,7 @@ void Plane_PitchAlongYaw(X86Context& c) {
 // local, eax and edx as the call leaves them, xmm0..xmm3 as the game leaves them
 void YawToAxis(X86Context& c) {
     Push(c, c.ecx);  // 002A4520 push ecx
-    x87_push(c, double(F(c.esp + 0x8u)));  // 002A4521 fld [esp+0x08]
+    x87_push(c, LdF(c.esp + 0x8u));  // 002A4521 fld [esp+0x08]
     c.ecx = c.esp + 0x8u;  // 002A4525 lea ecx, [esp+0x08]
     { uint32_t ea = (uint32_t)(0x83EDD8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002A4529 fmul [0x0083EDD8]
     FstpF(c, c.esp + 0x8u);  // 002A452F fstp [esp+0x08]

@@ -82,15 +82,15 @@ void Vehicle_ApproachAtRate(X86Context& c) {
     c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], F(c.esp + 0xCu));  // 00249F90 mulss xmm1, [esp+0x0C]
     c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[1].f[0];  // 00249F96 subss xmm2, xmm1
 loc_00249F9A:
-    x87_push(c, double(F(c.esp + 0x4u)));  // 00249F9A fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 00249F9A fld [esp+0x04]
     W32(c.esp, c.xmm[2].u[0]);  // 00249F9E movss [esp], xmm2
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 00249FA3 fabs
-    x87_push(c, double(F(0x83EB88u)));  // 00249FA5 fld [0x0083EB88]
+    x87_push(c, LdF(0x83EB88u));  // 00249FA5 fld [0x0083EB88]
     { double v = ST(c, 1); x87_push(c, v); }  // 00249FAB fld st1
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00249FAD fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00249FAF fstp st0
     if (da > db) {  // 00249FB1 jbe 0x00249FC9
-        x87_push(c, double(F(c.esp)));  // 00249FB3 fld [esp]
+        x87_push(c, LdF(c.esp));  // 00249FB3 fld [esp]
         { ST(c, 0) = std::fabs(ST(c, 0)); }  // 00249FB6 fabs
         da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00249FB8 fcomip st0, st1
         { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00249FBA fstp st0

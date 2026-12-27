@@ -162,7 +162,7 @@ void CG_DrawScaledPic(X86Context& c) {
 
 // CG_DrawScaledRect (00277A50): (arguments) a rectangle drawn scaled
 void CG_DrawScaledRect(X86Context& c) {
-    x87_push(c, double(F(0x9758BCu)));  // 00277A50 fld [0x009758BC]
+    x87_push(c, LdF(0x9758BCu));  // 00277A50 fld [0x009758BC]
     c.eax = R32(0x975C3Cu);  // 00277A56 mov eax, [0x00975C3C]
     { uint32_t ea = (uint32_t)(c.esp + 0x8u); double s = (double)kernel::G<float>(ea); double d = ST_a3_r18(c, 0); ST_a3_r18(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00277A5B fmul [esp+0x08]
     LoadSS(c, 0, R32(0x9758B8u));  // 00277A5F movss xmm0, dword ptr [0x009758B8]
@@ -170,7 +170,7 @@ void CG_DrawScaledRect(X86Context& c) {
     Push(c, c.ebx);  // 00277A6D push ebx
     FstpF_a3_r18(c, c.esp + 0xCu);  // 00277A6E fstp [esp+0x0C]
     Push(c, c.esi);  // 00277A72 push esi
-    x87_push(c, double(F(0x9758B8u)));  // 00277A73 fld [0x009758B8]
+    x87_push(c, LdF(0x9758B8u));  // 00277A73 fld [0x009758B8]
     c.ecx = R32(c.esp + 0x10u);  // 00277A79 mov ecx, [esp+0x10]
     { uint32_t ea = (uint32_t)(c.esp + 0x14u); double s = (double)kernel::G<float>(ea); double d = ST_a3_r18(c, 0); ST_a3_r18(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00277A7D fmul [esp+0x14]
     Push(c, c.edi);  // 00277A81 push edi
@@ -178,7 +178,7 @@ void CG_DrawScaledRect(X86Context& c) {
     Push(c, 0x0u);  // 00277A83 push 0x00
     FstpF_a3_r18(c, c.esp + 0x20u);  // 00277A85 fstp [esp+0x20]
     Push(c, 0x0u);  // 00277A89 push 0x00
-    x87_push(c, double(F(0x9758BCu)));  // 00277A8B fld [0x009758BC]
+    x87_push(c, LdF(0x9758BCu));  // 00277A8B fld [0x009758BC]
     c.edi = R32(c.esp + 0x24u);  // 00277A91 mov edi, [esp+0x24]
     { uint32_t ea = (uint32_t)(c.esp + 0x2Cu); double s = (double)kernel::G<float>(ea); double d = ST_a3_r18(c, 0); ST_a3_r18(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00277A95 fmul [esp+0x2C]
     Push(c, 0x0u);  // 00277A99 push 0x00
@@ -220,7 +220,7 @@ void CG_DrawScaledRect(X86Context& c) {
 
 // CG_DrawScaledRect2 (00277B10): (arguments) a second scaled rectangle draw
 void CG_DrawScaledRect2(X86Context& c) {
-    x87_push(c, double(F(0x9758BCu)));  // 00277B10 fld [0x009758BC]
+    x87_push(c, LdF(0x9758BCu));  // 00277B10 fld [0x009758BC]
     c.eax = R32(0x975C3Cu);  // 00277B16 mov eax, [0x00975C3C]
     { uint32_t ea = (uint32_t)(c.esp + 0x8u); double s = (double)kernel::G<float>(ea); double d = ST_a3_r18(c, 0); ST_a3_r18(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00277B1B fmul [esp+0x08]
     LoadSS(c, 0, R32(0x9758B8u));  // 00277B1F movss xmm0, dword ptr [0x009758B8]
@@ -228,7 +228,7 @@ void CG_DrawScaledRect2(X86Context& c) {
     Push(c, c.esi);  // 00277B28 push esi
     FstpF_a3_r18(c, c.esp + 0x10u);  // 00277B29 fstp [esp+0x10]
     Push(c, c.edi);  // 00277B2D push edi
-    x87_push(c, double(F(0x9758BCu)));  // 00277B2E fld [0x009758BC]
+    x87_push(c, LdF(0x9758BCu));  // 00277B2E fld [0x009758BC]
     c.ebx = R32(c.esp + 0x14u);  // 00277B34 mov ebx, [esp+0x14]
     { uint32_t ea = (uint32_t)(c.esp + 0x1Cu); double s = (double)kernel::G<float>(ea); double d = ST_a3_r18(c, 0); ST_a3_r18(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00277B38 fmul [esp+0x1C]
     Push(c, c.eax);  // 00277B3C push eax
@@ -236,7 +236,7 @@ void CG_DrawScaledRect2(X86Context& c) {
     Push(c, 0x0u);  // 00277B3F push 0x00
     FstpF_a3_r18(c, c.esp + 0x28u);  // 00277B41 fstp [esp+0x28]
     Push(c, 0x0u);  // 00277B45 push 0x00
-    x87_push(c, double(F(0x9758B8u)));  // 00277B47 fld [0x009758B8]
+    x87_push(c, LdF(0x9758B8u));  // 00277B47 fld [0x009758B8]
     c.esi = R32(c.esp + 0x2Cu);  // 00277B4D mov esi, [esp+0x2C]
     { uint32_t ea = (uint32_t)(c.esp + 0x30u); double s = (double)kernel::G<float>(ea); double d = ST_a3_r18(c, 0); ST_a3_r18(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00277B51 fmul [esp+0x30]
     Push(c, 0x0u);  // 00277B55 push 0x00

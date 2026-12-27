@@ -616,7 +616,7 @@ void BroLvl_buchholz_PanzerIVDeath_WaitTill_76A040(X86Context& c) {
     }
     Push(c, c.esi);  // 0076A26C push esi
     CallAt(c, R32(0x922B38u), 0x0076A273);  // 0076A26D call [0x00922B38]
-    x87_push(c, double(F(0x83ED78u)));  // 0076A273 fld [0x0083ED78]
+    x87_push(c, LdF(0x83ED78u));  // 0076A273 fld [0x0083ED78]
     c.esp = c.esp + 0x4u;  // 0076A279 add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0076A27C fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 0076A27E fstp st0

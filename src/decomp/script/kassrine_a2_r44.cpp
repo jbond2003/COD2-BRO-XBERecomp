@@ -2800,7 +2800,7 @@ loc_00547A1E:
     Push(c, c.ecx);  // 00547AED push ecx
     W32(c.esp + 0x168u, c.edx);  // 00547AEE mov [esp+0x168], edx
     CallAt(c, R32(0x92226Cu), 0x00547AFB);  // 00547AF5 call [0x0092226C]
-    x87_push(c, double(F(0x803D70u)));  // 00547AFB fld [0x00803D70]
+    x87_push(c, LdF(0x803D70u));  // 00547AFB fld [0x00803D70]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 00547B01 fxch st1
     c.esp = c.esp + 0x18u;  // 00547B03 add esp, 0x18
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00547B06 fcomip st0, st1

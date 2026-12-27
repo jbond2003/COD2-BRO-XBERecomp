@@ -1469,7 +1469,7 @@ loc_0054DCA0:
     CallAt(c, R32(0x922230u), 0x0054DD82);  // 0054DD7C call [0x00922230]
     c.eax = R32(c.edi);  // 0054DD82 mov eax, [edi]
     W32(c.esp + 0x28u, c.eax);  // 0054DD84 mov [esp+0x28], eax
-    x87_push(c, double(F(c.esp + 0x28u)));  // 0054DD88 fld [esp+0x28]
+    x87_push(c, LdF(c.esp + 0x28u));  // 0054DD88 fld [esp+0x28]
     { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s)); }  // 0054DD8C fadd st0, st1
     FstpF(c, c.esp);  // 0054DD8E fstp [esp]
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 0054DD91 fstp st0

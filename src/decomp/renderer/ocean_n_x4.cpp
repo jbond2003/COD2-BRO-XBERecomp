@@ -209,18 +209,18 @@ loc_000507B6:
     ShufPs(c.xmm[0], c.xmm[0], 0x00u);  // 0005080C shufps xmm0, xmm0, 0x00
     MulPs(c.xmm[1], c.xmm[0]);  // 00050810 mulps xmm1, xmm0
     M128(c.esp + 0x28u) = c.xmm[1];  // 00050813 movaps [esp+0x28], xmm1
-    x87_push(c, double(F(c.esp + 0x34u)));  // 00050818 fld [esp+0x34]
+    x87_push(c, LdF(c.esp + 0x34u));  // 00050818 fld [esp+0x34]
     c.esp = c.esp + 0x18u;  // 0005081C add esp, 0x18
     CallAt(c, 0x001F0BF4, 0x00050824);  // 0005081F call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x10u)));  // 00050824 fld [esp+0x10]
+    x87_push(c, LdF(c.esp + 0x10u));  // 00050824 fld [esp+0x10]
     c.esi = c.eax;  // 00050828 mov esi, eax
     c.esi = c.esi << 8u;  // 0005082A shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x00050832);  // 0005082D call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x14u)));  // 00050832 fld [esp+0x14]
+    x87_push(c, LdF(c.esp + 0x14u));  // 00050832 fld [esp+0x14]
     c.esi = c.esi | c.eax;  // 00050836 or esi, eax
     c.esi = c.esi << 8u;  // 00050838 shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x00050840);  // 0005083B call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x18u)));  // 00050840 fld [esp+0x18]
+    x87_push(c, LdF(c.esp + 0x18u));  // 00050840 fld [esp+0x18]
     c.esi = c.esi | c.eax;  // 00050844 or esi, eax
     c.esi = c.esi << 8u;  // 00050846 shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x0005084E);  // 00050849 call 0x001F0BF4

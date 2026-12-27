@@ -419,7 +419,7 @@ loc_006D4A10:
     c.eax = R32(c.eax + 0x9CCu);  // 006D4A10 mov eax, [eax+0x9CC]
     Push(c, c.eax);  // 006D4A16 push eax
     CallAt(c, R32(0x9228A4u), 0x006D4A1D);  // 006D4A17 call [0x009228A4]
-    x87_push(c, double(F(0x83ECE8u)));  // 006D4A1D fld [0x0083ECE8]
+    x87_push(c, LdF(0x83ECE8u));  // 006D4A1D fld [0x0083ECE8]
     c.esp = c.esp + 0x4u;  // 006D4A23 add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 006D4A26 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 006D4A28 fstp st0
@@ -431,7 +431,7 @@ loc_006D4A10:
     c.eax = R32(c.eax + 0x9CCu);  // 006D4A39 mov eax, [eax+0x9CC]
     Push(c, c.eax);  // 006D4A3F push eax
     CallAt(c, R32(0x9228A4u), 0x006D4A46);  // 006D4A40 call [0x009228A4]
-    x87_push(c, double(F(0x83ECE8u)));  // 006D4A46 fld [0x0083ECE8]
+    x87_push(c, LdF(0x83ECE8u));  // 006D4A46 fld [0x0083ECE8]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 006D4A4C fxch st1
     c.esp = c.esp + 0x4u;  // 006D4A4E add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 006D4A51 fcomip st0, st1
@@ -441,7 +441,7 @@ loc_006D4A10:
     c.eax = R32(c.ecx + 0x9CCu);  // 006D4A5D mov eax, [ecx+0x9CC]
     Push(c, c.eax);  // 006D4A63 push eax
     CallAt(c, R32(0x9228A4u), 0x006D4A6A);  // 006D4A64 call [0x009228A4]
-    x87_push(c, double(F(0x83EF10u)));  // 006D4A6A fld [0x0083EF10]
+    x87_push(c, LdF(0x83EF10u));  // 006D4A6A fld [0x0083EF10]
     c.esp = c.esp + 0x4u;  // 006D4A70 add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 006D4A73 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 006D4A75 fstp st0
@@ -453,7 +453,7 @@ loc_006D4A83:
     c.eax = R32(c.edx + 0x9CCu);  // 006D4A89 mov eax, [edx+0x9CC]
     Push(c, c.eax);  // 006D4A8F push eax
     CallAt(c, R32(0x9228A4u), 0x006D4A96);  // 006D4A90 call [0x009228A4]
-    x87_push(c, double(F(0x83EF10u)));  // 006D4A96 fld [0x0083EF10]
+    x87_push(c, LdF(0x83EF10u));  // 006D4A96 fld [0x0083EF10]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 006D4A9C fxch st1
     c.esp = c.esp + 0x4u;  // 006D4A9E add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 006D4AA1 fcomip st0, st1
@@ -463,7 +463,7 @@ loc_006D4A83:
     c.eax = R32(c.eax + 0x9CCu);  // 006D4AAC mov eax, [eax+0x9CC]
     Push(c, c.eax);  // 006D4AB2 push eax
     CallAt(c, R32(0x9228A4u), 0x006D4AB9);  // 006D4AB3 call [0x009228A4]
-    x87_push(c, double(F(0x80E3B0u)));  // 006D4AB9 fld [0x0080E3B0]
+    x87_push(c, LdF(0x80E3B0u));  // 006D4AB9 fld [0x0080E3B0]
     c.esp = c.esp + 0x4u;  // 006D4ABF add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 006D4AC2 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 006D4AC4 fstp st0
@@ -475,7 +475,7 @@ loc_006D4AD2:
     c.eax = R32(c.ecx + 0x9CCu);  // 006D4AD8 mov eax, [ecx+0x9CC]
     Push(c, c.eax);  // 006D4ADE push eax
     CallAt(c, R32(0x9228A4u), 0x006D4AE5);  // 006D4ADF call [0x009228A4]
-    x87_push(c, double(F(0x80E3B0u)));  // 006D4AE5 fld [0x0080E3B0]
+    x87_push(c, LdF(0x80E3B0u));  // 006D4AE5 fld [0x0080E3B0]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 006D4AEB fxch st1
     c.esp = c.esp + 0x4u;  // 006D4AED add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 006D4AF0 fcomip st0, st1
@@ -630,7 +630,7 @@ loc_006D5B06:
     FstpF(c, c.esp + 0x4Cu);  // 006D5B41 fstp [esp+0x4C]
     Push(c, 0xC4000000u);  // 006D5B45 push 0xC4000000
     CallAt(c, R32(0x922238u), 0x006D5B50);  // 006D5B4A call [0x00922238]
-    x87_push(c, double(F(c.esp + 0x50u)));  // 006D5B50 fld [esp+0x50]
+    x87_push(c, LdF(c.esp + 0x50u));  // 006D5B50 fld [esp+0x50]
     { uint32_t ea = (uint32_t)(c.esp + 0x20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 006D5B54 fadd [esp+0x20]
     LoadSS(c, 0, R32(c.esp + 0x28u));  // 006D5B58 movss xmm0, dword ptr [esp+0x28]
     c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x7E5BF0u));  // 006D5B5E addss xmm0, [0x007E5BF0]

@@ -3474,7 +3474,7 @@ loc_0071A114:
     Push(c, c.esi);  // 0071A121 push esi
     if (ua == 0) {  // 0071A122 jnz 0x0071A1AA
         CallAt(c, R32(0x9228A4u), 0x0071A12E);  // 0071A128 call [0x009228A4]
-        x87_push(c, double(F(0x83EB98u)));  // 0071A12E fld [0x0083EB98]
+        x87_push(c, LdF(0x83EB98u));  // 0071A12E fld [0x0083EB98]
         { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 0071A134 fxch st1
         c.esp = c.esp + 0x4u;  // 0071A136 add esp, 0x04
         da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0071A139 fcomip st0, st1
@@ -3513,7 +3513,7 @@ loc_0071A114:
     }
     if (c.eax == 0x1u) {  // 0071A1AD jnz 0x0071A22E
         CallAt(c, R32(0x9228A4u), 0x0071A1B5);  // 0071A1AF call [0x009228A4]
-        x87_push(c, double(F(0x83EB98u)));  // 0071A1B5 fld [0x0083EB98]
+        x87_push(c, LdF(0x83EB98u));  // 0071A1B5 fld [0x0083EB98]
         { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 0071A1BB fxch st1
         c.esp = c.esp + 0x4u;  // 0071A1BD add esp, 0x04
         da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0071A1C0 fcomip st0, st1
@@ -3551,7 +3551,7 @@ loc_0071A114:
         goto loc_0071A271;  // 0071A22C jmp 0x0071A271
     }
     CallAt(c, R32(0x9228A4u), 0x0071A234);  // 0071A22E call [0x009228A4]
-    x87_push(c, double(F(0x83EB98u)));  // 0071A234 fld [0x0083EB98]
+    x87_push(c, LdF(0x83EB98u));  // 0071A234 fld [0x0083EB98]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 0071A23A fxch st1
     c.esp = c.esp + 0x4u;  // 0071A23C add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0071A23F fcomip st0, st1

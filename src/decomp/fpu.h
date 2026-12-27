@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 
+#include "kernel/kernel.h"
 #include "x86_recomp_shared.h"
 
 namespace decomp::regs {
@@ -38,6 +39,22 @@ inline void MulPS(X86Xmm& a, const X86Xmm& b) {
 // a signaling NaN in memory: an x87 instruction that reads it as its operand prefers the quiet NaN in the register
 inline bool IsSNaN(uint32_t w) { return (w & 0x7FC00000u) == 0x7F800000u && (w & 0x3FFFFFu); }
 inline bool IsSNaN(uint64_t w) { return (w & 0x7FF8000000000000u) == 0x7FF0000000000000u && (w & 0x7FFFFFFFFFFFFu); }
+// fld of a float or a double in memory: the CPU makes a signaling NaN quiet. A plain double(float) that is stored as a float
+// again is folded away by the host compiler, and the NaN stays signaling
+inline double LdF(uint32_t ea) {
+    uint32_t w = kernel::G<uint32_t>(ea);
+    if (IsSNaN(w)) w |= 0x400000u;
+    float f;
+    std::memcpy(&f, &w, 4);
+    return double(f);
+}
+inline double LdD(uint32_t ea) {
+    uint64_t w = kernel::G<uint64_t>(ea);
+    if (IsSNaN(w)) w |= uint64_t(1) << 51;
+    double d;
+    std::memcpy(&d, &w, 8);
+    return d;
+}
 // the NaN of two that comes out: the larger significand, of two equal ones the positive one
 inline double X87NaN(double d, double s, bool snan) {
     if (snan) return d;
@@ -58,6 +75,6 @@ inline double X87DivR(double d, double s, bool snan = false) { return BothNaN(d,
 
 }  // namespace decomp::regs
 namespace decomp {
-using regs::AddPS, regs::AddSS, regs::IsSNaN, regs::MulPS, regs::MulSS;
+using regs::AddPS, regs::AddSS, regs::IsSNaN, regs::LdD, regs::LdF, regs::MulPS, regs::MulSS;
 using regs::X87Add, regs::X87Div, regs::X87DivR, regs::X87Mul, regs::X87Sub, regs::X87SubR;
 }  // namespace decomp

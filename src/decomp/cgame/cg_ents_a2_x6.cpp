@@ -1280,14 +1280,14 @@ void CG_BulletWhizBy(X86Context& c) {
     c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 00288660 mulss xmm1, xmm0
     c.xmm[3].f[0] = AddSS(c.xmm[3].f[0], c.xmm[1].f[0]);  // 00288664 addss xmm3, xmm1
     W32(c.esp, c.xmm[3].u[0]);  // 00288668 movss [esp], xmm3
-    x87_push(c, double(F(c.esp)));  // 0028866D fld [esp]
+    x87_push(c, LdF(c.esp));  // 0028866D fld [esp]
     W32(c.esp + 0x4u, c.xmm[0].u[0]);  // 00288670 movss [esp+0x04], xmm0
     CallAt(c, 0x0033ACF4, 0x0028867B);  // 00288676 call 0x0033ACF4
     FstpF(c, c.esp);  // 0028867B fstp [esp]
-    x87_push(c, double(F(c.esp)));  // 0028867E fld [esp]
+    x87_push(c, LdF(c.esp));  // 0028867E fld [esp]
     FstpF(c, c.esp);  // 00288681 fstp [esp]
-    x87_push(c, double(F(0x83EAFCu)));  // 00288684 fld [0x0083EAFC]
-    x87_push(c, double(F(c.esp)));  // 0028868A fld [esp]
+    x87_push(c, LdF(0x83EAFCu));  // 00288684 fld [0x0083EAFC]
+    x87_push(c, LdF(c.esp));  // 0028868A fld [esp]
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0028868D fucomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 0028868F fstp st0
     SetHigh8(c.eax, LahfOf(da, db));  // 00288691 lahf
@@ -1351,13 +1351,13 @@ loc_002886CA:
     c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 00288798 mulss xmm0, xmm1
     c.xmm[3].f[0] = AddSS(c.xmm[3].f[0], c.xmm[0].f[0]);  // 0028879C addss xmm3, xmm0
     W32(c.esp, c.xmm[3].u[0]);  // 002887A0 movss [esp], xmm3
-    x87_push(c, double(F(c.esp)));  // 002887A5 fld [esp]
+    x87_push(c, LdF(c.esp));  // 002887A5 fld [esp]
     CallAt(c, 0x0033ACF4, 0x002887AD);  // 002887A8 call 0x0033ACF4
     FstpF(c, c.esp);  // 002887AD fstp [esp]
-    x87_push(c, double(F(c.esp)));  // 002887B0 fld [esp]
+    x87_push(c, LdF(c.esp));  // 002887B0 fld [esp]
     FstpF(c, c.esp);  // 002887B3 fstp [esp]
-    x87_push(c, double(F(0x83EDCCu)));  // 002887B6 fld [0x0083EDCC]
-    x87_push(c, double(F(c.esp)));  // 002887BC fld [esp]
+    x87_push(c, LdF(0x83EDCCu));  // 002887B6 fld [0x0083EDCC]
+    x87_push(c, LdF(c.esp));  // 002887BC fld [esp]
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 002887BF fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 002887C1 fstp st0
     if (da > db) goto loc_002887E3;  // 002887C3 jnbe 0x002887E3

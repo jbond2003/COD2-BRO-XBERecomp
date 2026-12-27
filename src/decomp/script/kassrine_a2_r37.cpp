@@ -166,7 +166,7 @@ loc_005333E0:
     Push(c, c.ecx);  // 00533430 push ecx
     W32(c.esp + 0x38u, c.edx);  // 00533431 mov [esp+0x38], edx
     CallAt(c, R32(0x92226Cu), 0x0053343B);  // 00533435 call [0x0092226C]
-    x87_push(c, double(F(0x83EFB0u)));  // 0053343B fld [0x0083EFB0]
+    x87_push(c, LdF(0x83EFB0u));  // 0053343B fld [0x0083EFB0]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 00533441 fxch st1
     c.esp = c.esp + 0x18u;  // 00533443 add esp, 0x18
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00533446 fcomip st0, st1

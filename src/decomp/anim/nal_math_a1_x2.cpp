@@ -54,7 +54,7 @@ void Quat_FromAxis3(X86Context& c) {
     if (c.xmm[3].f[0] >= F(0x83EFB8u)) {  // 000262CC jb 0x00026349
         c.xmm[3].f[0] = AddSS(c.xmm[3].f[0], F(0x83EB20u));  // 000262CE addss xmm3, [0x0083EB20]
         W32(c.esp + 0xCu, c.xmm[3].u[0]);  // 000262D6 movss [esp+0x0C], xmm3
-        x87_push(c, double(F(c.esp + 0xCu)));  // 000262DC fld [esp+0x0C]
+        x87_push(c, LdF(c.esp + 0xCu));  // 000262DC fld [esp+0x0C]
         c.xmm[1] = M128(c.eax);  // 000262E0 movaps xmm1, [eax]
         { ST(c, 0) = x87_prec(c, std::sqrt(ST(c, 0))); }  // 000262E3 fsqrt
         c.xmm[4] = M128(c.eax + 0x10u);  // 000262E5 movaps xmm4, [eax+0x10]
@@ -93,7 +93,7 @@ void Quat_FromAxis3(X86Context& c) {
         c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[2].f[0];  // 0002635B subss xmm1, xmm2
         c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(0x83EB20u));  // 0002635F addss xmm1, [0x0083EB20]
         W32(c.esp + 0xCu, c.xmm[1].u[0]);  // 00026367 movss [esp+0x0C], xmm1
-        x87_push(c, double(F(c.esp + 0xCu)));  // 0002636D fld [esp+0x0C]
+        x87_push(c, LdF(c.esp + 0xCu));  // 0002636D fld [esp+0x0C]
         c.xmm[3] = M128(c.eax);  // 00026371 movaps xmm3, [eax]
         { ST(c, 0) = x87_prec(c, std::sqrt(ST(c, 0))); }  // 00026374 fsqrt
         c.xmm[2] = M128(c.eax + 0x20u);  // 00026376 movaps xmm2, [eax+0x20]
@@ -121,7 +121,7 @@ void Quat_FromAxis3(X86Context& c) {
     c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[2].f[0];  // 000263C6 subss xmm0, xmm2
     c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EB20u));  // 000263CA addss xmm0, [0x0083EB20]
     W32(c.esp + 0xCu, c.xmm[0].u[0]);  // 000263D2 movss [esp+0x0C], xmm0
-    x87_push(c, double(F(c.esp + 0xCu)));  // 000263D8 fld [esp+0x0C]
+    x87_push(c, LdF(c.esp + 0xCu));  // 000263D8 fld [esp+0x0C]
     c.xmm[1] = M128(c.eax + 0x10u);  // 000263DC movaps xmm1, [eax+0x10]
     { ST(c, 0) = x87_prec(c, std::sqrt(ST(c, 0))); }  // 000263E0 fsqrt
     c.xmm[2] = M128(c.eax + 0x20u);  // 000263E2 movaps xmm2, [eax+0x20]
@@ -158,7 +158,7 @@ loc_0002643F:
     c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(0x83EB20u));  // 00026447 addss xmm2, [0x0083EB20]
     c.xmm[0] = c.xmm[2];  // 0002644F movaps xmm0, xmm2
     W32(c.esp + 0xCu, c.xmm[0].u[0]);  // 00026452 movss [esp+0x0C], xmm0
-    x87_push(c, double(F(c.esp + 0xCu)));  // 00026458 fld [esp+0x0C]
+    x87_push(c, LdF(c.esp + 0xCu));  // 00026458 fld [esp+0x0C]
     c.xmm[1] = M128(c.eax);  // 0002645C movaps xmm1, [eax]
     { ST(c, 0) = x87_prec(c, std::sqrt(ST(c, 0))); }  // 0002645F fsqrt
     c.xmm[4] = M128(c.eax + 0x10u);  // 00026461 movaps xmm4, [eax+0x10]

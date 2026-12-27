@@ -87,7 +87,7 @@ loc_004F3B8C:
     Push(c, c.ecx);  // 004F3BC4 push ecx
     W32(c.esp + 0x24u, c.edx);  // 004F3BC5 mov [esp+0x24], edx
     CallAt(c, R32(0x922268u), 0x004F3BCF);  // 004F3BC9 call [0x00922268]
-    x87_push(c, double(F(0x83F154u)));  // 004F3BCF fld [0x0083F154]
+    x87_push(c, LdF(0x83F154u));  // 004F3BCF fld [0x0083F154]
     c.esp = c.esp + 0x10u;  // 004F3BD5 add esp, 0x10
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 004F3BD8 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 004F3BDA fstp st0

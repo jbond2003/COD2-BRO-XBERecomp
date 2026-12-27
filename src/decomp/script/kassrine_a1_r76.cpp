@@ -65,7 +65,7 @@ loc_00531BA0:
     Push(c, c.edx);  // 00531BE9 push edx
     W32(c.esp + 0x30u, c.eax);  // 00531BEA mov [esp+0x30], eax
     CallAt(c, R32(0x92226Cu), 0x00531BF4);  // 00531BEE call [0x0092226C]
-    x87_push(c, double(F(c.esp + 0x50u)));  // 00531BF4 fld [esp+0x50]
+    x87_push(c, LdF(c.esp + 0x50u));  // 00531BF4 fld [esp+0x50]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 00531BF8 fxch st1
     c.esp = c.esp + 0x18u;  // 00531BFA add esp, 0x18
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00531BFD fcomip st0, st1

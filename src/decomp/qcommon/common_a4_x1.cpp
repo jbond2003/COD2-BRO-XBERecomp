@@ -1070,7 +1070,7 @@ void AnglesToAxis(X86Context& c) {
     c.ebx = R32(c.esp + 0x1Cu);  // 002A2AF4 mov ebx, [esp+0x1C]
     Push(c, c.ebp);  // 002A2AF8 push ebp
     c.ebp = R32(c.esp + 0x1Cu);  // 002A2AF9 mov ebp, [esp+0x1C]
-    x87_push(c, double(F(c.ebp + 0x4u)));  // 002A2AFD fld [ebp+0x04]
+    x87_push(c, LdF(c.ebp + 0x4u));  // 002A2AFD fld [ebp+0x04]
     c.ecx = c.esp + 0xCu;  // 002A2B00 lea ecx, [esp+0x0C]
     { uint32_t ea = (uint32_t)(0x83EDD8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002A2B04 fmul [0x0083EDD8]
     FstpF(c, c.esp + 0x20u);  // 002A2B0A fstp [esp+0x20]
@@ -1078,7 +1078,7 @@ void AnglesToAxis(X86Context& c) {
     Push(c, c.eax);  // 002A2B12 push eax
     c.eax = c.esp + 0xCu;  // 002A2B13 lea eax, [esp+0x0C]
     CallAt(c, 0x000110F0, 0x002A2B1C);  // 002A2B17 call 0x000110F0
-    x87_push(c, double(F(c.ebp)));  // 002A2B1C fld [ebp]
+    x87_push(c, LdF(c.ebp));  // 002A2B1C fld [ebp]
     { uint32_t ea = (uint32_t)(0x83EDD8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002A2B1F fmul [0x0083EDD8]
     c.eax = c.esp + 0x20u;  // 002A2B25 lea eax, [esp+0x20]
     FstpF(c, c.esp + 0x24u);  // 002A2B29 fstp [esp+0x24]
@@ -1095,7 +1095,7 @@ void AnglesToAxis(X86Context& c) {
     c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esp + 0x24u);  // 002A2B58 subss xmm0, [esp+0x24]
     W32(c.ebx, c.xmm[1].u[0]);  // 002A2B5E movss [ebx], xmm1
     W32(c.ebx + 0x8u, c.xmm[0].u[0]);  // 002A2B62 movss [ebx+0x08], xmm0
-    x87_push(c, double(F(c.ebp + 0x8u)));  // 002A2B67 fld [ebp+0x08]
+    x87_push(c, LdF(c.ebp + 0x8u));  // 002A2B67 fld [ebp+0x08]
     { uint32_t ea = (uint32_t)(0x83EDD8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002A2B6A fmul [0x0083EDD8]
     c.ecx = c.esp + 0x1Cu;  // 002A2B70 lea ecx, [esp+0x1C]
     c.eax = c.esp + 0x28u;  // 002A2B74 lea eax, [esp+0x28]

@@ -142,7 +142,7 @@ loc_0041A9B0:
     CallAt(c, R32(0x922230u), 0x0041A9BB);  // 0041A9B5 call [0x00922230]
     c.ecx = R32(c.esp + 0x10u);  // 0041A9BB mov ecx, [esp+0x10]
     W32(c.esp + 0x8u, c.ecx);  // 0041A9BF mov [esp+0x08], ecx
-    x87_push(c, double(F(c.esp + 0x8u)));  // 0041A9C3 fld [esp+0x08]
+    x87_push(c, LdF(c.esp + 0x8u));  // 0041A9C3 fld [esp+0x08]
     { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s)); }  // 0041A9C7 fadd st0, st1
     FstpF(c, c.esp);  // 0041A9C9 fstp [esp]
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 0041A9CC fstp st0
@@ -890,7 +890,7 @@ loc_00425186:
     W32(c.esp + 0x58u, c.ecx);  // 00425224 mov [esp+0x58], ecx
     W32(c.esp + 0x5Cu, c.edx);  // 00425228 mov [esp+0x5C], edx
     CallAt(c, R32(0x922B20u), 0x00425232);  // 0042522C call [0x00922B20]
-    x87_push(c, double(F(c.esp + 0xA4u)));  // 00425232 fld [esp+0xA4]
+    x87_push(c, LdF(c.esp + 0xA4u));  // 00425232 fld [esp+0xA4]
     c.ecx = R32(c.eax);  // 00425239 mov ecx, [eax]
     { uint32_t ea = (uint32_t)(0x83EB20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0042523B fsub [0x0083EB20]
     c.edx = R32(c.eax + 0x4u);  // 00425241 mov edx, [eax+0x04]
@@ -1318,7 +1318,7 @@ loc_004297F3:
     Push(c, c.edx);  // 0042989A push edx
     W32(c.esp + 0x38u, c.eax);  // 0042989B mov [esp+0x38], eax
     CallAt(c, R32(0x92226Cu), 0x004298A5);  // 0042989F call [0x0092226C]
-    x87_push(c, double(F(0x83F010u)));  // 004298A5 fld [0x0083F010]
+    x87_push(c, LdF(0x83F010u));  // 004298A5 fld [0x0083F010]
     c.esp = c.esp + 0x10u;  // 004298AB add esp, 0x10
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 004298AE fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 004298B0 fstp st0
@@ -2130,7 +2130,7 @@ loc_0043D203:
     Push(c, c.ecx);  // 0043D22A push ecx
     W32(c.esp + 0x48u, c.edx);  // 0043D22B mov [esp+0x48], edx
     CallAt(c, R32(0x92226Cu), 0x0043D235);  // 0043D22F call [0x0092226C]
-    x87_push(c, double(F(c.esp + 0x24u)));  // 0043D235 fld [esp+0x24]
+    x87_push(c, LdF(c.esp + 0x24u));  // 0043D235 fld [esp+0x24]
     c.esp = c.esp + 0x10u;  // 0043D239 add esp, 0x10
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0043D23C fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 0043D23E fstp st0

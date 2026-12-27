@@ -216,7 +216,7 @@ loc_00598F40:
     }
     Push(c, 0x3F800000u);  // 005990E9 push 0x3F800000
     CallAt(c, R32(0x922230u), 0x005990F4);  // 005990EE call [0x00922230]
-    x87_push(c, double(F(0x7E4400u)));  // 005990F4 fld [0x007E4400]
+    x87_push(c, LdF(0x7E4400u));  // 005990F4 fld [0x007E4400]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 005990FA fxch st1
     c.esp = c.esp + 0x4u;  // 005990FC add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 005990FF fcomip st0, st1
@@ -358,7 +358,7 @@ loc_00598F40:
     }
     Push(c, 0x3F800000u);  // 005990E9 push 0x3F800000
     CallAt(c, R32(0x922230u), 0x005990F4);  // 005990EE call [0x00922230]
-    x87_push(c, double(F(0x7E4400u)));  // 005990F4 fld [0x007E4400]
+    x87_push(c, LdF(0x7E4400u));  // 005990F4 fld [0x007E4400]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 005990FA fxch st1
     c.esp = c.esp + 0x4u;  // 005990FC add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 005990FF fcomip st0, st1

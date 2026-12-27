@@ -1179,7 +1179,7 @@ loc_001E19AB:
 loc_001E1A68:
     Push(c, c.esi);  // 001E1A68 push esi
     CallAt(c, R32(0x922DF0u), 0x001E1A6F);  // 001E1A69 call [0x00922DF0]
-    x87_push(c, double(F(0x83EF08u)));  // 001E1A6F fld [0x0083EF08]
+    x87_push(c, LdF(0x83EF08u));  // 001E1A6F fld [0x0083EF08]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 001E1A75 fxch st1
     c.esp = c.esp + 0x4u;  // 001E1A77 add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 001E1A7A fcomip st0, st1

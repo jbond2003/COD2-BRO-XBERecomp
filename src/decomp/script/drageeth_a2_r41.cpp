@@ -167,7 +167,7 @@ loc_007A3454:
     Push(c, c.edx);  // 007A35E2 push edx
     W32(c.esp + 0x40u, c.eax);  // 007A35E3 mov [esp+0x40], eax
     CallAt(c, R32(0x922268u), 0x007A35ED);  // 007A35E7 call [0x00922268]
-    x87_push(c, double(F(0x83EB90u)));  // 007A35ED fld [0x0083EB90]
+    x87_push(c, LdF(0x83EB90u));  // 007A35ED fld [0x0083EB90]
     c.esp = c.esp + 0x10u;  // 007A35F3 add esp, 0x10
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 007A35F6 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 007A35F8 fstp st0

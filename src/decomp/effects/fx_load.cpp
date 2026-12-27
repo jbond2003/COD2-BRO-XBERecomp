@@ -932,9 +932,9 @@ static void FxRandom_Range(X86Context& c) {
     c.eax = c.eax >> 8u;  // 000992AE shr eax, 0x08
     c.eax = c.eax | 0x3F800000u;  // 000992B1 or eax, 0x3F800000
     W32(c.esp, c.eax);  // 000992B6 mov [esp], eax
-    x87_push(c, double(F(c.esp)));  // 000992B9 fld [esp]
+    x87_push(c, LdF(c.esp));  // 000992B9 fld [esp]
     { uint32_t ea = (uint32_t)(0x83EB20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 000992BC fsub [0x0083EB20]
-    x87_push(c, double(F(c.esp + 0xCu)));  // 000992C2 fld [esp+0x0C]
+    x87_push(c, LdF(c.esp + 0xCu));  // 000992C2 fld [esp+0x0C]
     { uint32_t ea = (uint32_t)(c.esp + 0x8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 000992C6 fsub [esp+0x08]
     { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, X87Mul(d, s)); x87_pop(c); }  // 000992CA fmulp st1, st0
     { uint32_t ea = (uint32_t)(c.esp + 0x8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 000992CC fadd [esp+0x08]

@@ -742,11 +742,11 @@ void StreamRequest_GetProgress(X86Context& c) {
             c.ecx = Pop(c);  // 0028C313 pop ecx
             return Ret(c);  // 0028C314 ret
         }
-        x87_push(c, double(F(0x83EAFCu)));  // 0028C315 fld [0x0083EAFC]
+        x87_push(c, LdF(0x83EAFCu));  // 0028C315 fld [0x0083EAFC]
         c.ecx = Pop(c);  // 0028C31B pop ecx
         return Ret(c);  // 0028C31C ret
     }
-    x87_push(c, double(F(0x83EB20u)));  // 0028C31D fld [0x0083EB20]
+    x87_push(c, LdF(0x83EB20u));  // 0028C31D fld [0x0083EB20]
     c.ecx = Pop(c);  // 0028C323 pop ecx
     return Ret(c);  // 0028C324 ret
 }
@@ -1080,14 +1080,14 @@ loc_0028C930:
     c.ecx = R32(c.esp + c.eax * 1 + 0x418u);  // 0028C951 mov ecx, [esp+eax*1+0x418]
     c.ecx = c.ecx & c.edx;  // 0028C958 and ecx, edx
     if (c.ecx != 0) {  // 0028C95A jz 0x0028C96A
-        x87_push(c, double(F(c.esp + 0xCu)));  // 0028C95C fld [esp+0x0C]
+        x87_push(c, LdF(c.esp + 0xCu));  // 0028C95C fld [esp+0x0C]
         { uint32_t ea = (uint32_t)(0x83ECB0u); double s = kernel::G<double>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint64_t>(ea)))); }  // 0028C960 fadd [0x0083ECB0]
         FstpF(c, c.esp + 0xCu);  // 0028C966 fstp [esp+0x0C]
     }
     c.eax = R32(c.esp + c.eax * 1 + 0x420u);  // 0028C96A mov eax, [esp+eax*1+0x420]
     c.eax = c.eax & c.edx;  // 0028C971 and eax, edx
     if (c.eax != 0) {  // 0028C973 jz 0x0028C983
-        x87_push(c, double(F(c.esp + 0xCu)));  // 0028C975 fld [esp+0x0C]
+        x87_push(c, LdF(c.esp + 0xCu));  // 0028C975 fld [esp+0x0C]
         { uint32_t ea = (uint32_t)(0x83ECB0u); double s = kernel::G<double>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint64_t>(ea)))); }  // 0028C979 fadd [0x0083ECB0]
         FstpF(c, c.esp + 0xCu);  // 0028C97F fstp [esp+0x0C]
     }

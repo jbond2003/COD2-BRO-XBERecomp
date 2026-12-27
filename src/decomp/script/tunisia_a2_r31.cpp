@@ -589,7 +589,7 @@ loc_004C6D02:
     Push(c, c.eax);  // 004C6DBF push eax
     W32(c.esp + 0x78u, c.ecx);  // 004C6DC0 mov [esp+0x78], ecx
     CallAt(c, R32(0x92227Cu), 0x004C6DCA);  // 004C6DC4 call [0x0092227C]
-    x87_push(c, double(F(0x7FE76Cu)));  // 004C6DCA fld [0x007FE76C]
+    x87_push(c, LdF(0x7FE76Cu));  // 004C6DCA fld [0x007FE76C]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 004C6DD0 fxch st1
     c.esp = c.esp + 0x18u;  // 004C6DD2 add esp, 0x18
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 004C6DD5 fcomip st0, st1

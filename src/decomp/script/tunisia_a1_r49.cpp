@@ -1680,7 +1680,7 @@ void BroLvl_tunisia_VarsB_GetFloat(X86Context& c) {
     Push(c, c.ecx);  // 004EA3E9 push ecx
     c.ecx = c.eax;  // 004EA3EA mov ecx, eax
     CallAt(c, 0x0045E8A0, 0x004EA3F1);  // 004EA3EC call 0x0045E8A0
-    x87_push(c, double(F(c.eax)));  // 004EA3F1 fld [eax]
+    x87_push(c, LdF(c.eax));  // 004EA3F1 fld [eax]
     c.ecx = Pop(c);  // 004EA3F3 pop ecx
     return Ret(c);  // 004EA3F4 ret
 }
@@ -1937,7 +1937,7 @@ void BroLvl_tunisia_VarsB_GetFloat_4EA690(X86Context& c) {
     Push(c, c.ecx);  // 004EA6A9 push ecx
     c.ecx = c.eax;  // 004EA6AA mov ecx, eax
     CallAt(c, 0x0045E8A0, 0x004EA6B1);  // 004EA6AC call 0x0045E8A0
-    x87_push(c, double(F(c.eax)));  // 004EA6B1 fld [eax]
+    x87_push(c, LdF(c.eax));  // 004EA6B1 fld [eax]
     c.ecx = Pop(c);  // 004EA6B3 pop ecx
     return Ret(c);  // 004EA6B4 ret
 }

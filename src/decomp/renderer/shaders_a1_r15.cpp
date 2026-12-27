@@ -133,7 +133,7 @@ void ShaderPCUV_Draw(X86Context& c) {
     if (c.edi != c.ecx) goto loc_00047339;  // 00047319 jnz 0x00047339
     if (c.eax != c.edx) goto loc_00047339;  // 0004731D jnz 0x00047339
     c.ecx = R32(0x90291Cu);  // 0004731F mov ecx, [0x0090291C]
-    x87_push(c, double(F(c.ebx + c.ecx * 4u + 0x8u)));  // 00047325 fld [ebx+ecx*4+0x08]
+    x87_push(c, LdF(c.ebx + c.ecx * 4u + 0x8u));  // 00047325 fld [ebx+ecx*4+0x08]
     CallAt(c, 0x001F0BF4, 0x0004732E);  // 00047329 call 0x001F0BF4
     Push(c, c.eax);  // 0004732E push eax
     c.ecx = 0x902F08u;  // 0004732F mov ecx, 0x902F08
@@ -215,18 +215,18 @@ loc_000473D5:
     { X86Xmm a = c.xmm[0], b = c.xmm[0]; c.xmm[0].u[0] = a.u[0]; c.xmm[0].u[1] = a.u[0]; c.xmm[0].u[2] = b.u[0]; c.xmm[0].u[3] = b.u[0]; }  // 00047442 shufps xmm0, xmm0, 0x00
     MulPS(c.xmm[1], c.xmm[0]);  // 00047446 mulps xmm1, xmm0
     { uint32_t ea = (uint32_t)(c.esp + 0x2Cu); kernel::G<X86Xmm>(ea) = c.xmm[1]; }  // 00047449 movaps [esp+0x2C], xmm1
-    x87_push(c, double(F(c.esp + 0x38u)));  // 0004744E fld [esp+0x38]
+    x87_push(c, LdF(c.esp + 0x38u));  // 0004744E fld [esp+0x38]
     c.esp = c.esp + 0x1Cu;  // 00047452 add esp, 0x1C
     CallAt(c, 0x001F0BF4, 0x0004745A);  // 00047455 call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x10u)));  // 0004745A fld [esp+0x10]
+    x87_push(c, LdF(c.esp + 0x10u));  // 0004745A fld [esp+0x10]
     c.edi = c.eax;  // 0004745E mov edi, eax
     c.edi = c.edi << 8u;  // 00047460 shl edi, 0x08
     CallAt(c, 0x001F0BF4, 0x00047468);  // 00047463 call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x14u)));  // 00047468 fld [esp+0x14]
+    x87_push(c, LdF(c.esp + 0x14u));  // 00047468 fld [esp+0x14]
     c.edi = c.edi | c.eax;  // 0004746C or edi, eax
     c.edi = c.edi << 8u;  // 0004746E shl edi, 0x08
     CallAt(c, 0x001F0BF4, 0x00047476);  // 00047471 call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x18u)));  // 00047476 fld [esp+0x18]
+    x87_push(c, LdF(c.esp + 0x18u));  // 00047476 fld [esp+0x18]
     c.edi = c.edi | c.eax;  // 0004747A or edi, eax
     c.edi = c.edi << 8u;  // 0004747C shl edi, 0x08
     CallAt(c, 0x001F0BF4, 0x00047484);  // 0004747F call 0x001F0BF4
@@ -387,18 +387,18 @@ loc_00047C90:
     { X86Xmm a = c.xmm[0], b = c.xmm[0]; c.xmm[0].u[0] = a.u[0]; c.xmm[0].u[1] = a.u[0]; c.xmm[0].u[2] = b.u[0]; c.xmm[0].u[3] = b.u[0]; }  // 00047CD9 shufps xmm0, xmm0, 0x00
     MulPS(c.xmm[1], c.xmm[0]);  // 00047CDD mulps xmm1, xmm0
     { uint32_t ea = (uint32_t)(c.esp + 0x28u); kernel::G<X86Xmm>(ea) = c.xmm[1]; }  // 00047CE0 movaps [esp+0x28], xmm1
-    x87_push(c, double(F(c.esp + 0x34u)));  // 00047CE5 fld [esp+0x34]
+    x87_push(c, LdF(c.esp + 0x34u));  // 00047CE5 fld [esp+0x34]
     c.esp = c.esp + 0x18u;  // 00047CE9 add esp, 0x18
     CallAt(c, 0x001F0BF4, 0x00047CF1);  // 00047CEC call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x10u)));  // 00047CF1 fld [esp+0x10]
+    x87_push(c, LdF(c.esp + 0x10u));  // 00047CF1 fld [esp+0x10]
     c.esi = c.eax;  // 00047CF5 mov esi, eax
     c.esi = c.esi << 8u;  // 00047CF7 shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x00047CFF);  // 00047CFA call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x14u)));  // 00047CFF fld [esp+0x14]
+    x87_push(c, LdF(c.esp + 0x14u));  // 00047CFF fld [esp+0x14]
     c.esi = c.esi | c.eax;  // 00047D03 or esi, eax
     c.esi = c.esi << 8u;  // 00047D05 shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x00047D0D);  // 00047D08 call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x18u)));  // 00047D0D fld [esp+0x18]
+    x87_push(c, LdF(c.esp + 0x18u));  // 00047D0D fld [esp+0x18]
     c.esi = c.esi | c.eax;  // 00047D11 or esi, eax
     c.esi = c.esi << 8u;  // 00047D13 shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x00047D1B);  // 00047D16 call 0x001F0BF4
@@ -556,18 +556,18 @@ loc_000484A0:
     { X86Xmm a = c.xmm[0], b = c.xmm[0]; c.xmm[0].u[0] = a.u[0]; c.xmm[0].u[1] = a.u[0]; c.xmm[0].u[2] = b.u[0]; c.xmm[0].u[3] = b.u[0]; }  // 000484E9 shufps xmm0, xmm0, 0x00
     MulPS(c.xmm[1], c.xmm[0]);  // 000484ED mulps xmm1, xmm0
     { uint32_t ea = (uint32_t)(c.esp + 0x28u); kernel::G<X86Xmm>(ea) = c.xmm[1]; }  // 000484F0 movaps [esp+0x28], xmm1
-    x87_push(c, double(F(c.esp + 0x34u)));  // 000484F5 fld [esp+0x34]
+    x87_push(c, LdF(c.esp + 0x34u));  // 000484F5 fld [esp+0x34]
     c.esp = c.esp + 0x18u;  // 000484F9 add esp, 0x18
     CallAt(c, 0x001F0BF4, 0x00048501);  // 000484FC call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x10u)));  // 00048501 fld [esp+0x10]
+    x87_push(c, LdF(c.esp + 0x10u));  // 00048501 fld [esp+0x10]
     c.esi = c.eax;  // 00048505 mov esi, eax
     c.esi = c.esi << 8u;  // 00048507 shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x0004850F);  // 0004850A call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x14u)));  // 0004850F fld [esp+0x14]
+    x87_push(c, LdF(c.esp + 0x14u));  // 0004850F fld [esp+0x14]
     c.esi = c.esi | c.eax;  // 00048513 or esi, eax
     c.esi = c.esi << 8u;  // 00048515 shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x0004851D);  // 00048518 call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x18u)));  // 0004851D fld [esp+0x18]
+    x87_push(c, LdF(c.esp + 0x18u));  // 0004851D fld [esp+0x18]
     c.esi = c.esi | c.eax;  // 00048521 or esi, eax
     c.esi = c.esi << 8u;  // 00048523 shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x0004852B);  // 00048526 call 0x001F0BF4
@@ -735,18 +735,18 @@ loc_0004AF0E:
     { X86Xmm a = c.xmm[0], b = c.xmm[0]; c.xmm[0].u[0] = a.u[0]; c.xmm[0].u[1] = a.u[0]; c.xmm[0].u[2] = b.u[0]; c.xmm[0].u[3] = b.u[0]; }  // 0004AF57 shufps xmm0, xmm0, 0x00
     MulPS(c.xmm[1], c.xmm[0]);  // 0004AF5B mulps xmm1, xmm0
     { uint32_t ea = (uint32_t)(c.esp + 0x28u); kernel::G<X86Xmm>(ea) = c.xmm[1]; }  // 0004AF5E movaps [esp+0x28], xmm1
-    x87_push(c, double(F(c.esp + 0x34u)));  // 0004AF63 fld [esp+0x34]
+    x87_push(c, LdF(c.esp + 0x34u));  // 0004AF63 fld [esp+0x34]
     c.esp = c.esp + 0x18u;  // 0004AF67 add esp, 0x18
     CallAt(c, 0x001F0BF4, 0x0004AF6F);  // 0004AF6A call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x10u)));  // 0004AF6F fld [esp+0x10]
+    x87_push(c, LdF(c.esp + 0x10u));  // 0004AF6F fld [esp+0x10]
     c.esi = c.eax;  // 0004AF73 mov esi, eax
     c.esi = c.esi << 8u;  // 0004AF75 shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x0004AF7D);  // 0004AF78 call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x14u)));  // 0004AF7D fld [esp+0x14]
+    x87_push(c, LdF(c.esp + 0x14u));  // 0004AF7D fld [esp+0x14]
     c.esi = c.esi | c.eax;  // 0004AF81 or esi, eax
     c.esi = c.esi << 8u;  // 0004AF83 shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x0004AF8B);  // 0004AF86 call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x18u)));  // 0004AF8B fld [esp+0x18]
+    x87_push(c, LdF(c.esp + 0x18u));  // 0004AF8B fld [esp+0x18]
     c.esi = c.esi | c.eax;  // 0004AF8F or esi, eax
     c.esi = c.esi << 8u;  // 0004AF91 shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x0004AF99);  // 0004AF94 call 0x001F0BF4
@@ -866,7 +866,7 @@ void cdDecal_Draw(X86Context& c) {
     W32(0x902FF8u, c.eax);  // 0004B697 mov [0x00902FF8], eax
     CallAt(c, 0x00046DF0, 0x0004B6A1);  // 0004B69C call 0x00046DF0
     { uint32_t ea = (uint32_t)(c.esp + 0xCu); kernel::G<float>(ea) = (float)ST_a1_r15(c, 0); }  // 0004B6A1 fst [esp+0x0C]
-    x87_push(c, double(F(0x83EC9Cu)));  // 0004B6A5 fld [0x0083EC9C]
+    x87_push(c, LdF(0x83EC9Cu));  // 0004B6A5 fld [0x0083EC9C]
     LoadSS(c, 0, R32(0x83EC9Cu));  // 0004B6AB movss xmm0, dword ptr [0x0083EC9C]
     da = ST_a1_r15(c, 0); db = ST_a1_r15(c, 1); x87_pop(c);  // 0004B6B3 fcomip st0, st1
     { ST_a1_r15(c, 0) = ST_a1_r15(c, 0); x87_pop(c); }  // 0004B6B5 fstp st0
@@ -932,18 +932,18 @@ loc_0004B742:
     { X86Xmm a = c.xmm[0], b = c.xmm[0]; c.xmm[0].u[0] = a.u[0]; c.xmm[0].u[1] = a.u[0]; c.xmm[0].u[2] = b.u[0]; c.xmm[0].u[3] = b.u[0]; }  // 0004B79B shufps xmm0, xmm0, 0x00
     MulPS(c.xmm[1], c.xmm[0]);  // 0004B79F mulps xmm1, xmm0
     { uint32_t ea = (uint32_t)(c.esp + 0x28u); kernel::G<X86Xmm>(ea) = c.xmm[1]; }  // 0004B7A2 movaps [esp+0x28], xmm1
-    x87_push(c, double(F(c.esp + 0x34u)));  // 0004B7A7 fld [esp+0x34]
+    x87_push(c, LdF(c.esp + 0x34u));  // 0004B7A7 fld [esp+0x34]
     c.esp = c.esp + 0x18u;  // 0004B7AB add esp, 0x18
     CallAt(c, 0x001F0BF4, 0x0004B7B3);  // 0004B7AE call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x10u)));  // 0004B7B3 fld [esp+0x10]
+    x87_push(c, LdF(c.esp + 0x10u));  // 0004B7B3 fld [esp+0x10]
     c.esi = c.eax;  // 0004B7B7 mov esi, eax
     c.esi = c.esi << 8u;  // 0004B7B9 shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x0004B7C1);  // 0004B7BC call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x14u)));  // 0004B7C1 fld [esp+0x14]
+    x87_push(c, LdF(c.esp + 0x14u));  // 0004B7C1 fld [esp+0x14]
     c.esi = c.esi | c.eax;  // 0004B7C5 or esi, eax
     c.esi = c.esi << 8u;  // 0004B7C7 shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x0004B7CF);  // 0004B7CA call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x18u)));  // 0004B7CF fld [esp+0x18]
+    x87_push(c, LdF(c.esp + 0x18u));  // 0004B7CF fld [esp+0x18]
     c.esi = c.esi | c.eax;  // 0004B7D3 or esi, eax
     c.esi = c.esi << 8u;  // 0004B7D5 shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x0004B7DD);  // 0004B7D8 call 0x001F0BF4
@@ -1108,18 +1108,18 @@ loc_0004BE66:
     { X86Xmm a = c.xmm[0], b = c.xmm[0]; c.xmm[0].u[0] = a.u[0]; c.xmm[0].u[1] = a.u[0]; c.xmm[0].u[2] = b.u[0]; c.xmm[0].u[3] = b.u[0]; }  // 0004BECE shufps xmm0, xmm0, 0x00
     MulPS(c.xmm[1], c.xmm[0]);  // 0004BED2 mulps xmm1, xmm0
     { uint32_t ea = (uint32_t)(c.esp + 0x34u); kernel::G<X86Xmm>(ea) = c.xmm[1]; }  // 0004BED5 movaps [esp+0x34], xmm1
-    x87_push(c, double(F(c.esp + 0x40u)));  // 0004BEDA fld [esp+0x40]
+    x87_push(c, LdF(c.esp + 0x40u));  // 0004BEDA fld [esp+0x40]
     c.esp = c.esp + 0x24u;  // 0004BEDE add esp, 0x24
     CallAt(c, 0x001F0BF4, 0x0004BEE6);  // 0004BEE1 call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x10u)));  // 0004BEE6 fld [esp+0x10]
+    x87_push(c, LdF(c.esp + 0x10u));  // 0004BEE6 fld [esp+0x10]
     c.esi = c.eax;  // 0004BEEA mov esi, eax
     c.esi = c.esi << 8u;  // 0004BEEC shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x0004BEF4);  // 0004BEEF call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x14u)));  // 0004BEF4 fld [esp+0x14]
+    x87_push(c, LdF(c.esp + 0x14u));  // 0004BEF4 fld [esp+0x14]
     c.esi = c.esi | c.eax;  // 0004BEF8 or esi, eax
     c.esi = c.esi << 8u;  // 0004BEFA shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x0004BF02);  // 0004BEFD call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x18u)));  // 0004BF02 fld [esp+0x18]
+    x87_push(c, LdF(c.esp + 0x18u));  // 0004BF02 fld [esp+0x18]
     c.esi = c.esi | c.eax;  // 0004BF06 or esi, eax
     c.esi = c.esi << 8u;  // 0004BF08 shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x0004BF10);  // 0004BF0B call 0x001F0BF4
@@ -1255,18 +1255,18 @@ loc_0004C579:
     { X86Xmm a = c.xmm[0], b = c.xmm[0]; c.xmm[0].u[0] = a.u[0]; c.xmm[0].u[1] = a.u[0]; c.xmm[0].u[2] = b.u[0]; c.xmm[0].u[3] = b.u[0]; }  // 0004C5D4 shufps xmm0, xmm0, 0x00
     MulPS(c.xmm[1], c.xmm[0]);  // 0004C5D8 mulps xmm1, xmm0
     { uint32_t ea = (uint32_t)(c.esp + 0x28u); kernel::G<X86Xmm>(ea) = c.xmm[1]; }  // 0004C5DB movaps [esp+0x28], xmm1
-    x87_push(c, double(F(c.esp + 0x34u)));  // 0004C5E0 fld [esp+0x34]
+    x87_push(c, LdF(c.esp + 0x34u));  // 0004C5E0 fld [esp+0x34]
     c.esp = c.esp + 0x18u;  // 0004C5E4 add esp, 0x18
     CallAt(c, 0x001F0BF4, 0x0004C5EC);  // 0004C5E7 call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x10u)));  // 0004C5EC fld [esp+0x10]
+    x87_push(c, LdF(c.esp + 0x10u));  // 0004C5EC fld [esp+0x10]
     c.esi = c.eax;  // 0004C5F0 mov esi, eax
     c.esi = c.esi << 8u;  // 0004C5F2 shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x0004C5FA);  // 0004C5F5 call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x14u)));  // 0004C5FA fld [esp+0x14]
+    x87_push(c, LdF(c.esp + 0x14u));  // 0004C5FA fld [esp+0x14]
     c.esi = c.esi | c.eax;  // 0004C5FE or esi, eax
     c.esi = c.esi << 8u;  // 0004C600 shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x0004C608);  // 0004C603 call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x18u)));  // 0004C608 fld [esp+0x18]
+    x87_push(c, LdF(c.esp + 0x18u));  // 0004C608 fld [esp+0x18]
     c.esi = c.esi | c.eax;  // 0004C60C or esi, eax
     c.esi = c.esi << 8u;  // 0004C60E shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x0004C616);  // 0004C611 call 0x001F0BF4
@@ -1554,18 +1554,18 @@ void cdAirplaneMetal_Draw(X86Context& c) {
     { X86Xmm a = c.xmm[0], b = c.xmm[0]; c.xmm[0].u[0] = a.u[0]; c.xmm[0].u[1] = a.u[0]; c.xmm[0].u[2] = b.u[0]; c.xmm[0].u[3] = b.u[0]; }  // 0004CFA3 shufps xmm0, xmm0, 0x00
     MulPS(c.xmm[1], c.xmm[0]);  // 0004CFA7 mulps xmm1, xmm0
     { uint32_t ea = (uint32_t)(c.esp + 0x28u); kernel::G<X86Xmm>(ea) = c.xmm[1]; }  // 0004CFAA movaps [esp+0x28], xmm1
-    x87_push(c, double(F(c.esp + 0x34u)));  // 0004CFAF fld [esp+0x34]
+    x87_push(c, LdF(c.esp + 0x34u));  // 0004CFAF fld [esp+0x34]
     c.esp = c.esp + 0x18u;  // 0004CFB3 add esp, 0x18
     CallAt(c, 0x001F0BF4, 0x0004CFBB);  // 0004CFB6 call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x10u)));  // 0004CFBB fld [esp+0x10]
+    x87_push(c, LdF(c.esp + 0x10u));  // 0004CFBB fld [esp+0x10]
     c.esi = c.eax;  // 0004CFBF mov esi, eax
     c.esi = c.esi << 8u;  // 0004CFC1 shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x0004CFC9);  // 0004CFC4 call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x14u)));  // 0004CFC9 fld [esp+0x14]
+    x87_push(c, LdF(c.esp + 0x14u));  // 0004CFC9 fld [esp+0x14]
     c.esi = c.esi | c.eax;  // 0004CFCD or esi, eax
     c.esi = c.esi << 8u;  // 0004CFCF shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x0004CFD7);  // 0004CFD2 call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x18u)));  // 0004CFD7 fld [esp+0x18]
+    x87_push(c, LdF(c.esp + 0x18u));  // 0004CFD7 fld [esp+0x18]
     c.esi = c.esi | c.eax;  // 0004CFDB or esi, eax
     c.esi = c.esi << 8u;  // 0004CFDD shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x0004CFE5);  // 0004CFE0 call 0x001F0BF4
@@ -1745,18 +1745,18 @@ loc_0004D79F:
     { X86Xmm a = c.xmm[0], b = c.xmm[0]; c.xmm[0].u[0] = a.u[0]; c.xmm[0].u[1] = a.u[0]; c.xmm[0].u[2] = b.u[0]; c.xmm[0].u[3] = b.u[0]; }  // 0004D7E8 shufps xmm0, xmm0, 0x00
     MulPS(c.xmm[1], c.xmm[0]);  // 0004D7EC mulps xmm1, xmm0
     { uint32_t ea = (uint32_t)(c.esp + 0x28u); kernel::G<X86Xmm>(ea) = c.xmm[1]; }  // 0004D7EF movaps [esp+0x28], xmm1
-    x87_push(c, double(F(c.esp + 0x34u)));  // 0004D7F4 fld [esp+0x34]
+    x87_push(c, LdF(c.esp + 0x34u));  // 0004D7F4 fld [esp+0x34]
     c.esp = c.esp + 0x18u;  // 0004D7F8 add esp, 0x18
     CallAt(c, 0x001F0BF4, 0x0004D800);  // 0004D7FB call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x10u)));  // 0004D800 fld [esp+0x10]
+    x87_push(c, LdF(c.esp + 0x10u));  // 0004D800 fld [esp+0x10]
     c.esi = c.eax;  // 0004D804 mov esi, eax
     c.esi = c.esi << 8u;  // 0004D806 shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x0004D80E);  // 0004D809 call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x14u)));  // 0004D80E fld [esp+0x14]
+    x87_push(c, LdF(c.esp + 0x14u));  // 0004D80E fld [esp+0x14]
     c.esi = c.esi | c.eax;  // 0004D812 or esi, eax
     c.esi = c.esi << 8u;  // 0004D814 shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x0004D81C);  // 0004D817 call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x18u)));  // 0004D81C fld [esp+0x18]
+    x87_push(c, LdF(c.esp + 0x18u));  // 0004D81C fld [esp+0x18]
     c.esi = c.esi | c.eax;  // 0004D820 or esi, eax
     c.esi = c.esi << 8u;  // 0004D822 shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x0004D82A);  // 0004D825 call 0x001F0BF4
@@ -1914,18 +1914,18 @@ loc_0004E5D0:
     { X86Xmm a = c.xmm[0], b = c.xmm[0]; c.xmm[0].u[0] = a.u[0]; c.xmm[0].u[1] = a.u[0]; c.xmm[0].u[2] = b.u[0]; c.xmm[0].u[3] = b.u[0]; }  // 0004E619 shufps xmm0, xmm0, 0x00
     MulPS(c.xmm[1], c.xmm[0]);  // 0004E61D mulps xmm1, xmm0
     { uint32_t ea = (uint32_t)(c.esp + 0x28u); kernel::G<X86Xmm>(ea) = c.xmm[1]; }  // 0004E620 movaps [esp+0x28], xmm1
-    x87_push(c, double(F(c.esp + 0x34u)));  // 0004E625 fld [esp+0x34]
+    x87_push(c, LdF(c.esp + 0x34u));  // 0004E625 fld [esp+0x34]
     c.esp = c.esp + 0x18u;  // 0004E629 add esp, 0x18
     CallAt(c, 0x001F0BF4, 0x0004E631);  // 0004E62C call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x10u)));  // 0004E631 fld [esp+0x10]
+    x87_push(c, LdF(c.esp + 0x10u));  // 0004E631 fld [esp+0x10]
     c.esi = c.eax;  // 0004E635 mov esi, eax
     c.esi = c.esi << 8u;  // 0004E637 shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x0004E63F);  // 0004E63A call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x14u)));  // 0004E63F fld [esp+0x14]
+    x87_push(c, LdF(c.esp + 0x14u));  // 0004E63F fld [esp+0x14]
     c.esi = c.esi | c.eax;  // 0004E643 or esi, eax
     c.esi = c.esi << 8u;  // 0004E645 shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x0004E64D);  // 0004E648 call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x18u)));  // 0004E64D fld [esp+0x18]
+    x87_push(c, LdF(c.esp + 0x18u));  // 0004E64D fld [esp+0x18]
     c.esi = c.esi | c.eax;  // 0004E651 or esi, eax
     c.esi = c.esi << 8u;  // 0004E653 shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x0004E65B);  // 0004E656 call 0x001F0BF4
@@ -2113,18 +2113,18 @@ loc_000513D9:
     { X86Xmm a = c.xmm[0], b = c.xmm[0]; c.xmm[0].u[0] = a.u[0]; c.xmm[0].u[1] = a.u[0]; c.xmm[0].u[2] = b.u[0]; c.xmm[0].u[3] = b.u[0]; }  // 00051422 shufps xmm0, xmm0, 0x00
     MulPS(c.xmm[1], c.xmm[0]);  // 00051426 mulps xmm1, xmm0
     { uint32_t ea = (uint32_t)(c.esp + 0x28u); kernel::G<X86Xmm>(ea) = c.xmm[1]; }  // 00051429 movaps [esp+0x28], xmm1
-    x87_push(c, double(F(c.esp + 0x34u)));  // 0005142E fld [esp+0x34]
+    x87_push(c, LdF(c.esp + 0x34u));  // 0005142E fld [esp+0x34]
     c.esp = c.esp + 0x18u;  // 00051432 add esp, 0x18
     CallAt(c, 0x001F0BF4, 0x0005143A);  // 00051435 call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x10u)));  // 0005143A fld [esp+0x10]
+    x87_push(c, LdF(c.esp + 0x10u));  // 0005143A fld [esp+0x10]
     c.esi = c.eax;  // 0005143E mov esi, eax
     c.esi = c.esi << 8u;  // 00051440 shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x00051448);  // 00051443 call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x14u)));  // 00051448 fld [esp+0x14]
+    x87_push(c, LdF(c.esp + 0x14u));  // 00051448 fld [esp+0x14]
     c.esi = c.esi | c.eax;  // 0005144C or esi, eax
     c.esi = c.esi << 8u;  // 0005144E shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x00051456);  // 00051451 call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x18u)));  // 00051456 fld [esp+0x18]
+    x87_push(c, LdF(c.esp + 0x18u));  // 00051456 fld [esp+0x18]
     c.esi = c.esi | c.eax;  // 0005145A or esi, eax
     c.esi = c.esi << 8u;  // 0005145C shl esi, 0x08
     CallAt(c, 0x001F0BF4, 0x00051464);  // 0005145F call 0x001F0BF4

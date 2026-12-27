@@ -335,7 +335,7 @@ void BroLvl_mons1_Wait_6DC570(X86Context& c) {
     c.edx = R32(c.eax);  // 006DC5F1 mov edx, [eax]
     c.ecx = R32(c.eax + 0x4u);  // 006DC5F3 mov ecx, [eax+0x04]
     W32(c.esp + 0x48u, c.edx);  // 006DC5F6 mov [esp+0x48], edx
-    x87_push(c, double(F(c.esp + 0x48u)));  // 006DC5FA fld [esp+0x48]
+    x87_push(c, LdF(c.esp + 0x48u));  // 006DC5FA fld [esp+0x48]
     c.edx = R32(c.eax + 0x8u);  // 006DC5FE mov edx, [eax+0x08]
     { uint32_t ea = (uint32_t)(c.esp + 0x38u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 006DC601 fadd [esp+0x38]
     W32(c.esp + 0x4Cu, c.ecx);  // 006DC605 mov [esp+0x4C], ecx

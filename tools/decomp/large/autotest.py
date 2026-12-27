@@ -185,6 +185,7 @@ X87OP = {'d + s': 'Add', 's + d': 'Add', 'd * s': 'Mul', 's * d': 'Mul', 'd - s'
 def cpu_nan(l):
     """AT_CPU_NAN: a line of the original with the CPU's choice of NaN when both operands are one (decomp/fpu.h): the
     generated a + b and a * b leave it to the host compiler, and then the reference is not what the game does"""
+    l = re.sub(r'(x87_push\(ctx, )(?:\(double\)X86_MEMF(32)|X86_MEMF(64))\(ea\)', lambda q: q[1] + 'decomp::regs::Ld%s(ea)' % ('F' if q[2] else 'D'), l)
     if 'double d = ' in l:
         m = re.search(r'double s = (?:\(double\))?X86_MEMF(32|64)\(ea\);', l)
         snan = ', decomp::regs::IsSNaN(uint%s_t(X86_MEM%s(ea)))' % (m[1], m[1]) if m else ''

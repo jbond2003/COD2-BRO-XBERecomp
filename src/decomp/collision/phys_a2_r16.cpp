@@ -482,11 +482,11 @@ loc_000B2870:
     { uint32_t ea = (uint32_t)(0x83F278u); double s = (double)kernel::G<float>(ea); double d = ST_a2_r16(c, 0); ST_a2_r16(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 000B292A fadd [0x0083F278]
     { double v = ST_a2_r16(c, 0); x87_push(c, v); }  // 000B2930 fld st0
     { double s = ST_a2_r16(c, 0); double d = ST_a2_r16(c, 1); ST_a2_r16(c, 1) = x87_prec(c, X87Mul(d, s)); x87_pop(c); }  // 000B2932 fmulp st1, st0
-    x87_push(c, double(F(c.esp + 0x20u)));  // 000B2934 fld [esp+0x20]
+    x87_push(c, LdF(c.esp + 0x20u));  // 000B2934 fld [esp+0x20]
     da = ST_a2_r16(c, 0); db = ST_a2_r16(c, 1); x87_pop(c);  // 000B2938 fcomip st0, st1
     { ST_a2_r16(c, 0) = ST_a2_r16(c, 0); x87_pop(c); }  // 000B293A fstp st0
     if (da > db) goto loc_000B2834;  // 000B293C jnbe 0x000B2834
-    x87_push(c, double(F(c.esp + 0x20u)));  // 000B2942 fld [esp+0x20]
+    x87_push(c, LdF(c.esp + 0x20u));  // 000B2942 fld [esp+0x20]
     { ST_a2_r16(c, 0) = x87_prec(c, std::sqrt(ST_a2_r16(c, 0))); }  // 000B2946 fsqrt
     FstpF_a2_r16(c, c.esp + 0x18u);  // 000B2948 fstp [esp+0x18]
     LoadSS(c, 0, R32(c.esp + 0x18u));  // 000B294C movss xmm0, dword ptr [esp+0x18]
@@ -891,7 +891,7 @@ void PhysRagdoll_GetBodyField134(X86Context& c) {
     c.eax = R32(c.ecx + 0x28u);  // 000B32C0 mov eax, [ecx+0x28]
     c.ecx = R32(c.esp + 0x4u);  // 000B32C3 mov ecx, [esp+0x04]
     c.edx = R32(c.eax + c.ecx * 4);  // 000B32C7 mov edx, [eax+ecx*4]
-    x87_push(c, double(F(c.edx + 0x134u)));  // 000B32CA fld [edx+0x134]
+    x87_push(c, LdF(c.edx + 0x134u));  // 000B32CA fld [edx+0x134]
     return Ret(c, 0x4);  // 000B32D0 ret 0x04
 }
 
@@ -1011,7 +1011,7 @@ void CM_World_SetFloat10(X86Context& c) {
 // CM_World_GetFloat10 (000B4060): the physics world's float +0x10 on the x87 stack
 void CM_World_GetFloat10(X86Context& c) {
     c.eax = R32(0x90A87Cu);  // 000B4060 mov eax, [0x0090A87C]
-    x87_push(c, double(F(c.eax + 0x10u)));  // 000B4065 fld [eax+0x10]
+    x87_push(c, LdF(c.eax + 0x10u));  // 000B4065 fld [eax+0x10]
     return Ret(c);  // 000B4068 ret
 }
 
@@ -1052,7 +1052,7 @@ void CM_GetTraceEnd(X86Context& c) {
 // CM_QuadTree_GetFloat2C (000B4150): the world's float +0x2c on the x87 stack (CM_QuadTree_SetFloat2C's)
 void CM_QuadTree_GetFloat2C(X86Context& c) {
     c.eax = R32(0x90A87Cu);  // 000B4150 mov eax, [0x0090A87C]
-    x87_push(c, double(F(c.eax + 0x2Cu)));  // 000B4155 fld [eax+0x2C]
+    x87_push(c, LdF(c.eax + 0x2Cu));  // 000B4155 fld [eax+0x2C]
     return Ret(c);  // 000B4158 ret
 }
 
@@ -2413,10 +2413,10 @@ void PhysConstraint_ClearState(X86Context& c) {
 
 // PhysJoint_SetAngle (000B74D0): (angle), this in ecx: its cosine and sine stored at +0x10 and +0x14 (x87, ret 4)
 void PhysJoint_SetAngle(X86Context& c) {
-    x87_push(c, double(F(c.esp + 0x4u)));  // 000B74D0 fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 000B74D0 fld [esp+0x04]
     { ST_a2_r16(c, 0) = std::cos(ST_a2_r16(c, 0)); c.fsw &= ~0x400; }  // 000B74D4 fcos
     FstpF_a2_r16(c, c.ecx + 0x10u);  // 000B74D6 fstp [ecx+0x10]
-    x87_push(c, double(F(c.esp + 0x4u)));  // 000B74D9 fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 000B74D9 fld [esp+0x04]
     { ST_a2_r16(c, 0) = std::sin(ST_a2_r16(c, 0)); c.fsw &= ~0x400; }  // 000B74DD fsin
     FstpF_a2_r16(c, c.ecx + 0x14u);  // 000B74DF fstp [ecx+0x14]
     return Ret(c, 0x4);  // 000B74E2 ret 0x04

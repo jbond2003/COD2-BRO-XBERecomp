@@ -694,7 +694,7 @@ void BroLvl_kasserine_pass_WaitNotify_4F4FC0(X86Context& c) {
     c.ecx = R32(c.esp + 0x2Cu);  // 004F5015 mov ecx, [esp+0x2C]
     c.eax = c.esp;  // 004F5019 mov eax, esp
     W32(c.esp + 0x24u, c.edx);  // 004F501B mov [esp+0x24], edx
-    x87_push(c, double(F(c.esp + 0x24u)));  // 004F501F fld [esp+0x24]
+    x87_push(c, LdF(c.esp + 0x24u));  // 004F501F fld [esp+0x24]
     Push(c, 0x4EF7D0u);  // 004F5023 push 0x4EF7D0
     { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s)); }  // 004F5028 fadd st0, st1
     Push(c, 0x0u);  // 004F502A push 0x00

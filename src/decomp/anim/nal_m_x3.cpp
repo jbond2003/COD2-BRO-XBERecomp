@@ -238,7 +238,7 @@ loc_0008B130:
     }
     W32(c.esp + 0x24u, c.xmm[1].u[0]);  // 0008B202 movss [esp+0x24], xmm1
 loc_0008B208:
-    x87_push(c, double(F(c.esp + 0x24u)));  // 0008B208 fld [esp+0x24]
+    x87_push(c, LdF(c.esp + 0x24u));  // 0008B208 fld [esp+0x24]
     CallAt(c, 0x001F0FF4, 0x0008B211);  // 0008B20C call 0x001F0FF4
     LoadSS(c, 4, R32(c.esp + 0x5Cu));  // 0008B211 movss xmm4, dword ptr [esp+0x5C]
     LoadSS(c, 2, R32(c.esp + 0x58u));  // 0008B217 movss xmm2, dword ptr [esp+0x58]

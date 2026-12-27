@@ -733,7 +733,7 @@ loc_00425E9E:
     c.edx = R32(c.esp + 0xF8u);  // 00425E9E mov edx, [esp+0xF8]
     Push(c, c.edx);  // 00425EA5 push edx
     CallAt(c, R32(0x922230u), 0x00425EAC);  // 00425EA6 call [0x00922230]
-    x87_push(c, double(F(c.esp + 0x2Cu)));  // 00425EAC fld [esp+0x2C]
+    x87_push(c, LdF(c.esp + 0x2Cu));  // 00425EAC fld [esp+0x2C]
     { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s)); }  // 00425EB0 fadd st0, st1
     FstpF(c, c.esp);  // 00425EB2 fstp [esp]
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00425EB5 fstp st0

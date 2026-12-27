@@ -129,7 +129,7 @@ void UITextBase_SetField30(X86Context& c) {
 
 // UITextBase_GetField3C (00011620): (ecx the text) the float +0x3C on st0
 void UITextBase_GetField3C(X86Context& c) {
-    x87_push(c, double(F(c.ecx + 0x3Cu)));  // 00011620 fld [ecx+0x3C]
+    x87_push(c, LdF(c.ecx + 0x3Cu));  // 00011620 fld [ecx+0x3C]
     return Ret(c);  // 00011623 ret
 }
 

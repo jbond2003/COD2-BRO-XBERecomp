@@ -135,7 +135,7 @@ void nglUpdateSceneMatrices(X86Context& c) {
     W32(c.esp + 0xC0u, c.xmm[7].u[0]);  // 0005FE53 movss [esp+0xC0], xmm7
     if (ua != ub) goto loc_00060366;  // 0005FE5C jnz 0x00060366
     LoadSS(c, 0, R32(c.edi + 0x3C0u));  // 0005FE62 movss xmm0, dword ptr [edi+0x3C0]
-    x87_push(c, double(F(c.edi + 0x350u)));  // 0005FE6A fld [edi+0x350]
+    x87_push(c, LdF(c.edi + 0x350u));  // 0005FE6A fld [edi+0x350]
     c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83ECF0u));  // 0005FE70 mulss xmm0, [0x0083ECF0]
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 0005FE78 fabs
     LoadSS(c, 5, R32(0x83EFE0u));  // 0005FE7A movss xmm5, dword ptr [0x0083EFE0]
@@ -195,7 +195,7 @@ void nglUpdateSceneMatrices(X86Context& c) {
     AddPs(c.xmm[5], c.xmm[6]);  // 0005FF63 addps xmm5, xmm6
     c.xmm[6] = M128(0x7BC580u);  // 0005FF66 movaps xmm6, [0x007BC580]
     FstpF(c, c.esp + 0x94u);  // 0005FF6D fstp [esp+0x94]
-    x87_push(c, double(F(c.edi + 0x348u)));  // 0005FF74 fld [edi+0x348]
+    x87_push(c, LdF(c.edi + 0x348u));  // 0005FF74 fld [edi+0x348]
     MulPs(c.xmm[0], c.xmm[6]);  // 0005FF7A mulps xmm0, xmm6
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 0005FF7D fabs
     AddPs(c.xmm[5], c.xmm[0]);  // 0005FF7F addps xmm5, xmm0
@@ -204,9 +204,9 @@ void nglUpdateSceneMatrices(X86Context& c) {
     c.xmm[0].f[0] = c.xmm[0].f[0] / c.xmm[5].f[0];  // 0005FF89 divss xmm0, xmm5
     LoadSS(c, 5, R32(c.edi + 0x3BCu));  // 0005FF8D movss xmm5, dword ptr [edi+0x3BC]
     FstpF(c, c.esp + 0x9Cu);  // 0005FF95 fstp [esp+0x9C]
-    x87_push(c, double(F(c.esp + 0x94u)));  // 0005FF9C fld [esp+0x94]
+    x87_push(c, LdF(c.esp + 0x94u));  // 0005FF9C fld [esp+0x94]
     M128(c.esp + 0x10u) = c.xmm[0];  // 0005FFA3 movaps [esp+0x10], xmm0
-    x87_push(c, double(F(c.esp + 0x9Cu)));  // 0005FFA8 fld [esp+0x9C]
+    x87_push(c, LdF(c.esp + 0x9Cu));  // 0005FFA8 fld [esp+0x9C]
     LoadSS(c, 6, R32(c.esp + 0x10u));  // 0005FFAF movss xmm6, dword ptr [esp+0x10]
     LoadSS(c, 0, R32(c.esp + 0x9Cu));  // 0005FFB5 movss xmm0, dword ptr [esp+0x9C]
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0005FFBE fcomip st0, st1
@@ -215,16 +215,16 @@ void nglUpdateSceneMatrices(X86Context& c) {
     if (!(da > db)) {  // 0005FFC6 jnbe 0x0005FFD1
         LoadSS(c, 0, R32(c.esp + 0x94u));  // 0005FFC8 movss xmm0, dword ptr [esp+0x94]
     }
-    x87_push(c, double(F(c.edi + 0x354u)));  // 0005FFD1 fld [edi+0x354]
+    x87_push(c, LdF(c.edi + 0x354u));  // 0005FFD1 fld [edi+0x354]
     W32(c.esp + 0xD0u, c.xmm[0].u[0]);  // 0005FFD7 movss [esp+0xD0], xmm0
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 0005FFE0 fabs
     FstpF(c, c.esp + 0x9Cu);  // 0005FFE2 fstp [esp+0x9C]
-    x87_push(c, double(F(c.edi + 0x34Cu)));  // 0005FFE9 fld [edi+0x34C]
+    x87_push(c, LdF(c.edi + 0x34Cu));  // 0005FFE9 fld [edi+0x34C]
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 0005FFEF fabs
     FstpF(c, c.esp + 0x94u);  // 0005FFF1 fstp [esp+0x94]
-    x87_push(c, double(F(c.esp + 0x9Cu)));  // 0005FFF8 fld [esp+0x9C]
+    x87_push(c, LdF(c.esp + 0x9Cu));  // 0005FFF8 fld [esp+0x9C]
     LoadSS(c, 7, R32(c.esp + 0x94u));  // 0005FFFF movss xmm7, dword ptr [esp+0x94]
-    x87_push(c, double(F(c.esp + 0x94u)));  // 00060008 fld [esp+0x94]
+    x87_push(c, LdF(c.esp + 0x94u));  // 00060008 fld [esp+0x94]
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0006000F fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00060011 fstp st0
     if (!(da > db)) {  // 00060013 jnbe 0x0006001E
@@ -304,7 +304,7 @@ void nglUpdateSceneMatrices(X86Context& c) {
     c.xmm[0] = c.xmm[5];  // 000601B7 movaps xmm0, xmm5
     c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0xC4u));  // 000601BA mulss xmm0, [esp+0xC4]
     W32(c.esp + 0xC4u, c.xmm[0].u[0]);  // 000601C3 movss [esp+0xC4], xmm0
-    x87_push(c, double(F(c.esp + 0xC4u)));  // 000601CC fld [esp+0xC4]
+    x87_push(c, LdF(c.esp + 0xC4u));  // 000601CC fld [esp+0xC4]
     { uint32_t ea = (uint32_t)(c.esp + 0xC4u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 000601D3 fmul [esp+0xC4]
     { uint32_t ea = (uint32_t)(0x83EB20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 000601DA fadd [0x0083EB20]
     { ST(c, 0) = x87_prec(c, std::sqrt(ST(c, 0))); }  // 000601E0 fsqrt
@@ -312,7 +312,7 @@ void nglUpdateSceneMatrices(X86Context& c) {
     FstpF(c, c.esp + 0x6Cu);  // 000601E8 fstp [esp+0x6C]
     c.xmm[5].f[0] = MulSS(c.xmm[5].f[0], F(c.esp + 0xBCu));  // 000601EC mulss xmm5, [esp+0xBC]
     W32(c.esp + 0xBCu, c.xmm[5].u[0]);  // 000601F5 movss [esp+0xBC], xmm5
-    x87_push(c, double(F(c.esp + 0xBCu)));  // 000601FE fld [esp+0xBC]
+    x87_push(c, LdF(c.esp + 0xBCu));  // 000601FE fld [esp+0xBC]
     LoadSS(c, 1, R32(c.esp + 0x6Cu));  // 00060205 movss xmm1, dword ptr [esp+0x6C]
     { uint32_t ea = (uint32_t)(c.esp + 0xBCu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0006020B fmul [esp+0xBC]
     c.xmm[2] = c.xmm[1];  // 00060212 movaps xmm2, xmm1
@@ -343,7 +343,7 @@ void nglUpdateSceneMatrices(X86Context& c) {
     c.xmm[0] = c.xmm[6];  // 00060290 movaps xmm0, xmm6
     c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0xB8u));  // 00060293 mulss xmm0, [esp+0xB8]
     W32(c.esp + 0xB8u, c.xmm[0].u[0]);  // 0006029C movss [esp+0xB8], xmm0
-    x87_push(c, double(F(c.esp + 0xB8u)));  // 000602A5 fld [esp+0xB8]
+    x87_push(c, LdF(c.esp + 0xB8u));  // 000602A5 fld [esp+0xB8]
     c.xmm[6].f[0] = MulSS(c.xmm[6].f[0], F(c.esp + 0xC0u));  // 000602AC mulss xmm6, [esp+0xC0]
     { uint32_t ea = (uint32_t)(c.esp + 0xB8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 000602B5 fmul [esp+0xB8]
     W32(c.esp + 0xC0u, c.xmm[6].u[0]);  // 000602BC movss [esp+0xC0], xmm6
@@ -353,7 +353,7 @@ void nglUpdateSceneMatrices(X86Context& c) {
     { ST(c, 0) = x87_prec(c, std::sqrt(ST(c, 0))); }  // 000602D7 fsqrt
     { uint32_t ea = (uint32_t)(0x83EB20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87DivR(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 000602D9 fdivr [0x0083EB20]
     FstpF(c, c.esp + 0x6Cu);  // 000602DF fstp [esp+0x6C]
-    x87_push(c, double(F(c.esp + 0xC0u)));  // 000602E3 fld [esp+0xC0]
+    x87_push(c, LdF(c.esp + 0xC0u));  // 000602E3 fld [esp+0xC0]
     { uint32_t ea = (uint32_t)(c.esp + 0xC0u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 000602EA fmul [esp+0xC0]
     LoadSS(c, 1, R32(c.esp + 0x6Cu));  // 000602F1 movss xmm1, dword ptr [esp+0x6C]
     c.xmm[2] = c.xmm[1];  // 000602F7 movaps xmm2, xmm1
@@ -1964,8 +1964,8 @@ void nglInit(X86Context& c) {
     }
     { uint32_t ea = (uint32_t)(0x83EC10u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00064D7F fmul [0x0083EC10]
     FstpF(c, 0x9028C8u);  // 00064D85 fstp [0x009028C8]
-    x87_push(c, double(F(0x83EB20u)));  // 00064D8B fld [0x0083EB20]
-    x87_push(c, double(F(0x9028C4u)));  // 00064D91 fld [0x009028C4]
+    x87_push(c, LdF(0x83EB20u));  // 00064D8B fld [0x0083EB20]
+    x87_push(c, LdF(0x9028C4u));  // 00064D91 fld [0x009028C4]
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00064D97 fucomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00064D99 fstp st0
     SetHigh8(c.eax, LahfOf(da, db));  // 00064D9B lahf

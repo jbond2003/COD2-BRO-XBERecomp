@@ -73,7 +73,7 @@ void FE_PulseUpdate(X86Context& c) {
     Push(c, c.ecx);  // 00315DA0 push ecx
     c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.eax + 0x4u));  // 00315DA1 addss xmm0, [eax+0x04]
     W32(c.esp, c.xmm[0].u[0]);  // 00315DA6 movss [esp], xmm0
-    x87_push(c, double(F(c.esp)));  // 00315DAB fld [esp]
+    x87_push(c, LdF(c.esp));  // 00315DAB fld [esp]
     W32(c.eax + 0x4u, c.xmm[0].u[0]);  // 00315DAE movss [eax+0x04], xmm0
     { uint32_t ea = (uint32_t)(c.eax + 0xCu); double s = (double)kernel::G<float>(ea); double d = ST_a3_r20(c, 0); ST_a3_r20(c, 0) = x87_prec(c, X87Div(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00315DB3 fdiv [eax+0x0C]
     { uint32_t ea = (uint32_t)(0x83EDACu); double s = (double)kernel::G<float>(ea); double d = ST_a3_r20(c, 0); ST_a3_r20(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00315DB6 fmul [0x0083EDAC]
@@ -493,10 +493,10 @@ void FE_BonusVehicleUpdate(X86Context& c) {
     SetLow8(c.eax, uint32_t(R8(c.esi + 0x4Cu)));  // 0031C450 mov al, byte ptr [esi+0x4C]
     if ((c.eax & 0xFF) != 0) {  // 0031C455 jz 0x0031C490
         LoadSS(c, 0, R32(c.esp + 0x14u));  // 0031C457 movss xmm0, dword ptr [esp+0x14]
-        { uint32_t ea = (uint32_t)(0x83EB10u); x87_push(c, kernel::G<double>(ea)); }  // 0031C45D fld [0x0083EB10]
+        { uint32_t ea = (uint32_t)(0x83EB10u); x87_push(c, LdD(ea)); }  // 0031C45D fld [0x0083EB10]
         c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esi + 0x48u));  // 0031C463 addss xmm0, [esi+0x48]
         W32(c.esp + 0x14u, c.xmm[0].u[0]);  // 0031C468 movss [esp+0x14], xmm0
-        x87_push(c, double(F(c.esp + 0x14u)));  // 0031C46E fld [esp+0x14]
+        x87_push(c, LdF(c.esp + 0x14u));  // 0031C46E fld [esp+0x14]
         W32(c.esi + 0x48u, c.xmm[0].u[0]);  // 0031C472 movss [esi+0x48], xmm0
         da = ST_a3_r20(c, 0); db = ST_a3_r20(c, 1); x87_pop(c);  // 0031C477 fcomip st0, st1
         { ST_a3_r20(c, 0) = ST_a3_r20(c, 0); x87_pop(c); }  // 0031C479 fstp st0

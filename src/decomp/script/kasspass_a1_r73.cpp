@@ -219,7 +219,7 @@ loc_004F1250:
     FstpF(c, c.esp + 0x3Cu);  // 004F127E fstp [esp+0x3C]
     Push(c, 0xC3800000u);  // 004F1282 push 0xC3800000
     CallAt(c, R32(0x922238u), 0x004F128D);  // 004F1287 call [0x00922238]
-    x87_push(c, double(F(c.esp + 0x40u)));  // 004F128D fld [esp+0x40]
+    x87_push(c, LdF(c.esp + 0x40u));  // 004F128D fld [esp+0x40]
     { uint32_t ea = (uint32_t)(c.esp + 0x28u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 004F1291 fadd [esp+0x28]
     Push(c, 0x0u);  // 004F1295 push 0x00
     Push(c, 0x0u);  // 004F1297 push 0x00

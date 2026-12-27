@@ -4385,7 +4385,7 @@ void BroLvl_kasspass_VarsB_GetFloat(X86Context& c) {
     Push(c, c.ecx);  // 00530919 push ecx
     c.ecx = c.eax;  // 0053091A mov ecx, eax
     CallAt(c, 0x0045E8A0, 0x00530921);  // 0053091C call 0x0045E8A0
-    x87_push(c, double(F(c.eax)));  // 00530921 fld [eax]
+    x87_push(c, LdF(c.eax));  // 00530921 fld [eax]
     c.ecx = Pop(c);  // 00530923 pop ecx
     return Ret(c);  // 00530924 ret
 }
@@ -4642,7 +4642,7 @@ void BroLvl_kasspass_VarsB_GetFloat_530BC0(X86Context& c) {
     Push(c, c.ecx);  // 00530BD9 push ecx
     c.ecx = c.eax;  // 00530BDA mov ecx, eax
     CallAt(c, 0x0045E8A0, 0x00530BE1);  // 00530BDC call 0x0045E8A0
-    x87_push(c, double(F(c.eax)));  // 00530BE1 fld [eax]
+    x87_push(c, LdF(c.eax));  // 00530BE1 fld [eax]
     c.ecx = Pop(c);  // 00530BE3 pop ecx
     return Ret(c);  // 00530BE4 ret
 }

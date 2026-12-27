@@ -142,7 +142,7 @@ loc_0056BE92:
     c.edx = c.esp + 0x3Cu;  // 0056BF63 lea edx, [esp+0x3C]
     FstpF(c, c.esp + 0x1Cu);  // 0056BF67 fstp [esp+0x1C]
     c.ecx = R32(c.esp + 0x1Cu);  // 0056BF6B mov ecx, [esp+0x1C]
-    x87_push(c, double(F(c.esp + 0x20u)));  // 0056BF6F fld [esp+0x20]
+    x87_push(c, LdF(c.esp + 0x20u));  // 0056BF6F fld [esp+0x20]
     { uint32_t ea = (uint32_t)(0x83EB20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0056BF73 fadd [0x0083EB20]
     Push(c, c.ecx);  // 0056BF79 push ecx
     Push(c, c.ecx);  // 0056BF7A push ecx
@@ -1176,7 +1176,7 @@ loc_00599B26:
     Push(c, c.ecx);  // 00599BA2 push ecx
     W32(c.esp + 0x38u, c.edx);  // 00599BA3 mov [esp+0x38], edx
     CallAt(c, R32(0x922268u), 0x00599BAD);  // 00599BA7 call [0x00922268]
-    x87_push(c, double(F(0x83EF08u)));  // 00599BAD fld [0x0083EF08]
+    x87_push(c, LdF(0x83EF08u));  // 00599BAD fld [0x0083EF08]
     c.esp = c.esp + 0x18u;  // 00599BB3 add esp, 0x18
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00599BB6 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00599BB8 fstp st0

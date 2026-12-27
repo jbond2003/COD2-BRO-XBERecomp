@@ -403,7 +403,7 @@ loc_00611A30:
     Push(c, c.ecx);  // 00611A7B push ecx
     W32(c.esp + 0x70u, c.edx);  // 00611A7C mov [esp+0x70], edx
     CallAt(c, R32(0x92226Cu), 0x00611A86);  // 00611A80 call [0x0092226C]
-    x87_push(c, double(F(c.esp + 0x44u)));  // 00611A86 fld [esp+0x44]
+    x87_push(c, LdF(c.esp + 0x44u));  // 00611A86 fld [esp+0x44]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 00611A8A fxch st1
     c.esp = c.esp + 0x18u;  // 00611A8C add esp, 0x18
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00611A8F fcomip st0, st1
@@ -624,7 +624,7 @@ loc_00611A30:
     Push(c, c.ecx);  // 00611A7B push ecx
     W32(c.esp + 0x70u, c.edx);  // 00611A7C mov [esp+0x70], edx
     CallAt(c, R32(0x92226Cu), 0x00611A86);  // 00611A80 call [0x0092226C]
-    x87_push(c, double(F(c.esp + 0x44u)));  // 00611A86 fld [esp+0x44]
+    x87_push(c, LdF(c.esp + 0x44u));  // 00611A86 fld [esp+0x44]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 00611A8A fxch st1
     c.esp = c.esp + 0x18u;  // 00611A8C add esp, 0x18
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00611A8F fcomip st0, st1

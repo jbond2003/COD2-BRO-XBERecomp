@@ -332,7 +332,7 @@ void BroLvl_oran_FacePoint(X86Context& c) {
     Push(c, c.ecx);  // 00466E32 push ecx
     W32(c.esp + 0x68u, c.edx);  // 00466E33 mov [esp+0x68], edx
     CallAt(c, R32(0x92227Cu), 0x00466E3D);  // 00466E37 call [0x0092227C]
-    x87_push(c, double(F(0x7F8D7Cu)));  // 00466E3D fld [0x007F8D7C]
+    x87_push(c, LdF(0x7F8D7Cu));  // 00466E3D fld [0x007F8D7C]
     c.esp = c.esp + 0x38u;  // 00466E43 add esp, 0x38
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00466E46 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00466E48 fstp st0
@@ -4447,7 +4447,7 @@ loc_00480760:
     c.eax = R32(c.esp + 0xCu);  // 00480760 mov eax, [esp+0x0C]
     Push(c, c.eax);  // 00480764 push eax
     CallAt(c, R32(0x922230u), 0x0048076B);  // 00480765 call [0x00922230]
-    x87_push(c, double(F(c.esp + 0x14u)));  // 0048076B fld [esp+0x14]
+    x87_push(c, LdF(c.esp + 0x14u));  // 0048076B fld [esp+0x14]
     c.eax = R32(c.esp + 0x24u);  // 0048076F mov eax, [esp+0x24]
     { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s)); }  // 00480773 fadd st0, st1
     c.esp = c.esp + 0x4u;  // 00480775 add esp, 0x04
@@ -4529,7 +4529,7 @@ loc_00480760:
     c.eax = R32(c.esp + 0xCu);  // 00480760 mov eax, [esp+0x0C]
     Push(c, c.eax);  // 00480764 push eax
     CallAt(c, R32(0x922230u), 0x0048076B);  // 00480765 call [0x00922230]
-    x87_push(c, double(F(c.esp + 0x14u)));  // 0048076B fld [esp+0x14]
+    x87_push(c, LdF(c.esp + 0x14u));  // 0048076B fld [esp+0x14]
     c.eax = R32(c.esp + 0x24u);  // 0048076F mov eax, [esp+0x24]
     { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s)); }  // 00480773 fadd st0, st1
     c.esp = c.esp + 0x4u;  // 00480775 add esp, 0x04

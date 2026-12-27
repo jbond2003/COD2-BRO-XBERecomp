@@ -132,7 +132,7 @@ loc_00072820:
 loc_0007285D:
     c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], F(0x83EB8Cu));  // 0007285D mulss xmm1, [0x0083EB8C]
     W32(c.esp + 0x20u, c.xmm[1].u[0]);  // 00072865 movss [esp+0x20], xmm1
-    x87_push(c, double(F(c.esp + 0x20u)));  // 0007286B fld [esp+0x20]
+    x87_push(c, LdF(c.esp + 0x20u));  // 0007286B fld [esp+0x20]
     { ST_a2r22(c, 0) = x87_round(c, ST_a2r22(c, 0)); }  // 0007286F frndint
     { uint32_t ea = (uint32_t)(c.esp + 0x24u); kernel::G<uint32_t>(ea) = (uint32_t)x87_to_i32(c, ST_a2r22(c, 0)); x87_pop(c); }  // 00072871 fistp [esp+0x24]
     SetLow8(c.edx, uint32_t(R8(c.esp + 0x24u)));  // 00072875 mov dl, byte ptr [esp+0x24]

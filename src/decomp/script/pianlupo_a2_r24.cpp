@@ -974,7 +974,7 @@ void BroLvl_pianlupo_RandomlyNegateFloat(X86Context& c) {
     double da = 0, db = 0;
     Push(c, 0x3F800000u);  // 00608BD0 push 0x3F800000
     CallAt(c, R32(0x922230u), 0x00608BDB);  // 00608BD5 call [0x00922230]
-    x87_push(c, double(F(0x83EB24u)));  // 00608BDB fld [0x0083EB24]
+    x87_push(c, LdF(0x83EB24u));  // 00608BDB fld [0x0083EB24]
     c.eax = R32(c.esp + 0x8u);  // 00608BE1 mov eax, [esp+0x08]
     c.esp = c.esp + 0x4u;  // 00608BE5 add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00608BE8 fcomip st0, st1

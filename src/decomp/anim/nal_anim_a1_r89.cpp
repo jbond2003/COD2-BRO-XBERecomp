@@ -522,7 +522,7 @@ loc_00088B08:
         M128(c.esp + 0x460u) = c.xmm[4];  // 00088D8E movaps [esp+0x460], xmm4
         c.xmm[3].f[0] = MulSS(c.xmm[3].f[0], F(0x83EB24u));  // 00088D96 mulss xmm3, [0x0083EB24]
         W32(c.esp + 0xACu, c.xmm[3].u[0]);  // 00088D9E movss [esp+0xAC], xmm3
-        x87_push(c, double(F(c.esp + 0xACu)));  // 00088DA7 fld [esp+0xAC]
+        x87_push(c, LdF(c.esp + 0xACu));  // 00088DA7 fld [esp+0xAC]
         W32(c.ecx + 0xCu, c.esi);  // 00088DAE mov [ecx+0x0C], esi
         { ST(c, 0) = std::cos(ST(c, 0)); c.fsw &= ~0x400; }  // 00088DB1 fcos
         c.ecx = R32(c.esp + 0x460u);  // 00088DB3 mov ecx, [esp+0x460]
@@ -539,7 +539,7 @@ loc_00088B08:
         c.eax = c.eax << 6u;  // 00088DE9 shl eax, 0x06
         c.esi = c.eax + c.edx * 1;  // 00088DEC lea esi, [eax+edx*1]
         FstpF(c, c.esp + 0x1Cu);  // 00088DEF fstp [esp+0x1C]
-        x87_push(c, double(F(c.esp + 0xACu)));  // 00088DF3 fld [esp+0xAC]
+        x87_push(c, LdF(c.esp + 0xACu));  // 00088DF3 fld [esp+0xAC]
         { ST(c, 0) = std::sin(ST(c, 0)); c.fsw &= ~0x400; }  // 00088DFA fsin
         LoadSS(c, 0, R32(c.esp + 0x1Cu));  // 00088DFC movss xmm0, dword ptr [esp+0x1C]
         W32(c.esp + 0x50Cu, c.xmm[0].u[0]);  // 00088E02 movss [esp+0x50C], xmm0
@@ -1161,7 +1161,7 @@ loc_0008995E:
     W32(c.esp + 0x24u, c.eax);  // 00089962 mov [esp+0x24], eax
     W32(c.esp + 0x28u, c.ecx);  // 00089966 mov [esp+0x28], ecx
 loc_0008996A:
-    x87_push(c, double(F(c.esp + 0x3Cu)));  // 0008996A fld [esp+0x3C]
+    x87_push(c, LdF(c.esp + 0x3Cu));  // 0008996A fld [esp+0x3C]
     c.edx = uint32_t(R8(c.esp + 0x18u));  // 0008996E movzx edx, byte ptr [esp+0x18]
     { ST(c, 0) = std::cos(ST(c, 0)); c.fsw &= ~0x400; }  // 00089973 fcos
     c.eax = R32(c.ebp + 0xCu);  // 00089975 mov eax, [ebp+0x0C]
@@ -1174,7 +1174,7 @@ loc_0008996A:
     c.edx = c.esp + 0x3Cu;  // 00089987 lea edx, [esp+0x3C]
     c.eax = c.esp + 0x368u;  // 0008998B lea eax, [esp+0x368]
     FstpF(c, c.esp + 0x4u);  // 00089992 fstp [esp+0x04]
-    x87_push(c, double(F(c.esp + 0x4Cu)));  // 00089996 fld [esp+0x4C]
+    x87_push(c, LdF(c.esp + 0x4Cu));  // 00089996 fld [esp+0x4C]
     { ST(c, 0) = std::sin(ST(c, 0)); c.fsw &= ~0x400; }  // 0008999A fsin
     FstpF(c, c.esp);  // 0008999C fstp [esp]
     Push(c, c.ecx);  // 0008999F push ecx
@@ -1738,7 +1738,7 @@ loc_0008A478:
     W32(c.esp + 0x24u, c.eax);  // 0008A47C mov [esp+0x24], eax
     W32(c.esp + 0x28u, c.ecx);  // 0008A480 mov [esp+0x28], ecx
 loc_0008A484:
-    x87_push(c, double(F(c.esp + 0x3Cu)));  // 0008A484 fld [esp+0x3C]
+    x87_push(c, LdF(c.esp + 0x3Cu));  // 0008A484 fld [esp+0x3C]
     c.edx = c.esp + 0x2C0u;  // 0008A488 lea edx, [esp+0x2C0]
     { ST(c, 0) = std::cos(ST(c, 0)); c.fsw &= ~0x400; }  // 0008A48F fcos
     Push(c, c.edx);  // 0008A491 push edx
@@ -1749,7 +1749,7 @@ loc_0008A484:
     c.edx = c.esp + 0x3Cu;  // 0008A4A1 lea edx, [esp+0x3C]
     c.eax = c.esp + 0x368u;  // 0008A4A5 lea eax, [esp+0x368]
     FstpF(c, c.esp + 0x4u);  // 0008A4AC fstp [esp+0x04]
-    x87_push(c, double(F(c.esp + 0x4Cu)));  // 0008A4B0 fld [esp+0x4C]
+    x87_push(c, LdF(c.esp + 0x4Cu));  // 0008A4B0 fld [esp+0x4C]
     { ST(c, 0) = std::sin(ST(c, 0)); c.fsw &= ~0x400; }  // 0008A4B4 fsin
     FstpF(c, c.esp);  // 0008A4B6 fstp [esp]
     Push(c, c.ecx);  // 0008A4B9 push ecx
@@ -2013,7 +2013,7 @@ loc_0008A484:
     LoadSS(c, 0, R32(c.esp + 0x24Cu));  // 0008AA3D movss xmm0, dword ptr [esp+0x24C]
     c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EB24u));  // 0008AA46 mulss xmm0, [0x0083EB24]
     W32(c.esp + 0xD0u, c.xmm[0].u[0]);  // 0008AA4E movss [esp+0xD0], xmm0
-    x87_push(c, double(F(c.esp + 0xD0u)));  // 0008AA57 fld [esp+0xD0]
+    x87_push(c, LdF(c.esp + 0xD0u));  // 0008AA57 fld [esp+0xD0]
     c.edx = R32(c.esp + 0x328u);  // 0008AA5E mov edx, [esp+0x328]
     { ST(c, 0) = std::cos(ST(c, 0)); c.fsw &= ~0x400; }  // 0008AA65 fcos
     c.eax = R32(c.esp + 0x32Cu);  // 0008AA67 mov eax, [esp+0x32C]
@@ -2047,7 +2047,7 @@ loc_0008A484:
     c.edx = R32(c.esp + 0x5A4u);  // 0008AAED mov edx, [esp+0x5A4]
     Push(c, c.edx);  // 0008AAF4 push edx
     FstpF(c, c.esp + 0x48u);  // 0008AAF5 fstp [esp+0x48]
-    x87_push(c, double(F(c.esp + 0xD4u)));  // 0008AAF9 fld [esp+0xD4]
+    x87_push(c, LdF(c.esp + 0xD4u));  // 0008AAF9 fld [esp+0xD4]
     { ST(c, 0) = std::sin(ST(c, 0)); c.fsw &= ~0x400; }  // 0008AB00 fsin
     LoadSS(c, 0, R32(c.esp + 0x48u));  // 0008AB02 movss xmm0, dword ptr [esp+0x48]
     W32(c.esp + 0x508u, c.xmm[0].u[0]);  // 0008AB08 movss [esp+0x508], xmm0

@@ -1275,7 +1275,7 @@ loc_005177F0:
     Push(c, c.ecx);  // 0051783B push ecx
     W32(c.esp + 0x64u, c.edx);  // 0051783C mov [esp+0x64], edx
     CallAt(c, R32(0x92226Cu), 0x00517846);  // 00517840 call [0x0092226C]
-    x87_push(c, double(F(0x83ED4Cu)));  // 00517846 fld [0x0083ED4C]
+    x87_push(c, LdF(0x83ED4Cu));  // 00517846 fld [0x0083ED4C]
     c.esp = c.esp + 0x18u;  // 0051784C add esp, 0x18
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0051784F fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00517851 fstp st0
@@ -2108,7 +2108,7 @@ loc_00523410:
     Push(c, c.edx);  // 005234D4 push edx
     W32(c.esp + 0x38u, c.eax);  // 005234D5 mov [esp+0x38], eax
     CallAt(c, R32(0x92226Cu), 0x005234DF);  // 005234D9 call [0x0092226C]
-    x87_push(c, double(F(0x801FA8u)));  // 005234DF fld [0x00801FA8]
+    x87_push(c, LdF(0x801FA8u));  // 005234DF fld [0x00801FA8]
     c.esp = c.esp + 0x8u;  // 005234E5 add esp, 0x08
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 005234E8 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 005234EA fstp st0

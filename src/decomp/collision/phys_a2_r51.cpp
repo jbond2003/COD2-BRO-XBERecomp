@@ -93,7 +93,7 @@ loc_000C1E22:
     W32(c.ecx, c.xmm[0].u[0]);  // 000C1E36 movss [ecx], xmm0
     if ((ua & ub) != 0) {  // 000C1E3A jz 0x000C1E55
         c.edx = R32(c.esi + 0x90u);  // 000C1E3C mov edx, [esi+0x90]
-        x87_push(c, double(F(c.edx + 0x68u)));  // 000C1E42 fld [edx+0x68]
+        x87_push(c, LdF(c.edx + 0x68u));  // 000C1E42 fld [edx+0x68]
         { ST(c, 0) = std::fabs(ST(c, 0)); }  // 000C1E45 fabs
         { uint32_t ea = (uint32_t)(c.esi + 0x88u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 000C1E47 fmul [esi+0x88]
         { uint32_t ea = (uint32_t)(c.esi + 0x64u); kernel::G<float>(ea) = (float)ST(c, 0); }  // 000C1E4D fst [esi+0x64]

@@ -414,7 +414,7 @@ loc_0079D3BD:
     Push(c, c.edx);  // 0079D46B push edx
     W32(c.esp + 0x60u, c.eax);  // 0079D46C mov [esp+0x60], eax
     CallAt(c, R32(0x922268u), 0x0079D476);  // 0079D470 call [0x00922268]
-    x87_push(c, double(F(0x83EDB0u)));  // 0079D476 fld [0x0083EDB0]
+    x87_push(c, LdF(0x83EDB0u));  // 0079D476 fld [0x0083EDB0]
     c.esp = c.esp + 0x3Cu;  // 0079D47C add esp, 0x3C
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0079D47F fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 0079D481 fstp st0

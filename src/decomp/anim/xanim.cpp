@@ -1505,8 +1505,8 @@ loc_002BFA40:
     c.esp = c.esp + 0x8u;  // 002BFA53 add esp, 0x08
     c.ecx = R32(c.esp + 0x14u);  // 002BFA56 mov ecx, [esp+0x14]
     W32(c.esp + 0x10u, c.ecx);  // 002BFA5A mov [esp+0x10], ecx
-    x87_push(c, double(F(c.esp + 0x10u)));  // 002BFA5E fld [esp+0x10]
-    x87_push(c, double(F(c.esp + 0x1Cu)));  // 002BFA62 fld [esp+0x1C]
+    x87_push(c, LdF(c.esp + 0x10u));  // 002BFA5E fld [esp+0x10]
+    x87_push(c, LdF(c.esp + 0x1Cu));  // 002BFA62 fld [esp+0x1C]
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 002BFA66 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 002BFA68 fstp st0
     if (da > db) {  // 002BFA6A jbe 0x002BFA78

@@ -54,7 +54,7 @@ loc_006D354A:
     c.xmm[0].f[0] = float(int32_t(c.eax));  // 006D354A cvtsi2ss xmm0, eax
     SetHigh8(c.eax, LahfOf(c.xmm[0].f[0], F(0x83EAFCu)));  // 006D3555 lahf
     if (EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) {  // 006D3559 jnp 0x006D35AE
-        x87_push(c, double(F(c.esp + 0x4u)));  // 006D355B fld [esp+0x04]
+        x87_push(c, LdF(c.esp + 0x4u));  // 006D355B fld [esp+0x04]
         { uint32_t ea = (uint32_t)(c.esp + 0x10u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 006D355F fsub [esp+0x10]
         FstpF(c, c.esp + 0x14u);  // 006D3563 fstp [esp+0x14]
         c.esi = R32(c.esp + 0x14u);  // 006D3567 mov esi, [esp+0x14]
@@ -111,7 +111,7 @@ loc_006D354A:
     c.xmm[0].f[0] = float(int32_t(c.eax));  // 006D354A cvtsi2ss xmm0, eax
     SetHigh8(c.eax, LahfOf(c.xmm[0].f[0], F(0x83EAFCu)));  // 006D3555 lahf
     if (EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) {  // 006D3559 jnp 0x006D35AE
-        x87_push(c, double(F(c.esp + 0x4u)));  // 006D355B fld [esp+0x04]
+        x87_push(c, LdF(c.esp + 0x4u));  // 006D355B fld [esp+0x04]
         { uint32_t ea = (uint32_t)(c.esp + 0x10u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 006D355F fsub [esp+0x10]
         FstpF(c, c.esp + 0x14u);  // 006D3563 fstp [esp+0x14]
         c.esi = R32(c.esp + 0x14u);  // 006D3567 mov esi, [esp+0x14]

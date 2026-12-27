@@ -76,11 +76,11 @@ loc_003193EA:
     c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(0x83066Cu));  // 00319452 addss xmm1, [0x0083066C]
     W32(c.esp + 0x18u, c.xmm[1].u[0]);  // 0031945A movss [esp+0x18], xmm1
 loc_00319460:
-    x87_push(c, double(F(c.esp + 0x18u)));  // 00319460 fld [esp+0x18]
+    x87_push(c, LdF(c.esp + 0x18u));  // 00319460 fld [esp+0x18]
     W8(c.esp + 0x14u, uint8_t(0x0u));  // 00319464 mov byte ptr [esp+0x14], 0x00
     { uint32_t ea = (uint32_t)(0x83EB8Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00319469 fmul [0x0083EB8C]
     CallAt(c, 0x001F0BF4, 0x00319474);  // 0031946F call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x1Cu)));  // 00319474 fld [esp+0x1C]
+    x87_push(c, LdF(c.esp + 0x1Cu));  // 00319474 fld [esp+0x1C]
     { uint32_t ea = (uint32_t)(0x83EB8Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00319478 fmul [0x0083EB8C]
     W8(c.esp + 0x15u, uint8_t((c.eax & 0xFF)));  // 0031947E mov byte ptr [esp+0x15], al
     CallAt(c, 0x001F0BF4, 0x00319487);  // 00319482 call 0x001F0BF4

@@ -452,7 +452,7 @@ loc_006E6FBB:
     Push(c, c.ecx);  // 006E6FBF push ecx
     Push(c, c.eax);  // 006E6FC0 push eax
     CallAt(c, R32(0x92226Cu), 0x006E6FC7);  // 006E6FC1 call [0x0092226C]
-    x87_push(c, double(F(0x83ECF4u)));  // 006E6FC7 fld [0x0083ECF4]
+    x87_push(c, LdF(0x83ECF4u));  // 006E6FC7 fld [0x0083ECF4]
     c.esp = c.esp + 0x8u;  // 006E6FCD add esp, 0x08
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 006E6FD0 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 006E6FD2 fstp st0

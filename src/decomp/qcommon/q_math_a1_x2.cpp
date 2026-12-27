@@ -166,10 +166,10 @@ void Vec3_Length(X86Context& c) {
     c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 002978B4 mulss xmm1, xmm0
     c.xmm[3].f[0] = AddSS(c.xmm[3].f[0], c.xmm[1].f[0]);  // 002978B8 addss xmm3, xmm1
     W32(c.esp, c.xmm[3].u[0]);  // 002978BC movss [esp], xmm3
-    x87_push(c, double(F(c.esp)));  // 002978C1 fld [esp]
+    x87_push(c, LdF(c.esp));  // 002978C1 fld [esp]
     CallAt(c, 0x0033ACF4, 0x002978C9);  // 002978C4 call 0x0033ACF4
     FstpF(c, c.esp);  // 002978C9 fstp [esp]
-    x87_push(c, double(F(c.esp)));  // 002978CC fld [esp]
+    x87_push(c, LdF(c.esp));  // 002978CC fld [esp]
     c.ecx = Pop(c);  // 002978CF pop ecx
     return Ret(c);  // 002978D0 ret
 }
@@ -178,13 +178,13 @@ void Vec3_Length(X86Context& c) {
 // (0x83ED00) when above pi or below -pi (0x83ED48)
 void Math_AcosClamped(X86Context& c) {
     double da = 0, db = 0;
-    x87_push(c, double(F(c.esp + 0x4u)));  // 002978E0 fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 002978E0 fld [esp+0x04]
     CallAt(c, 0x001F0FF4, 0x002978E9);  // 002978E4 call 0x001F0FF4
     FstpF(c, c.esp + 0x4u);  // 002978E9 fstp [esp+0x04]
-    x87_push(c, double(F(c.esp + 0x4u)));  // 002978ED fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 002978ED fld [esp+0x04]
     FstpF(c, c.esp + 0x4u);  // 002978F1 fstp [esp+0x04]
-    x87_push(c, double(F(0x83ED00u)));  // 002978F5 fld [0x0083ED00]
-    x87_push(c, double(F(c.esp + 0x4u)));  // 002978FB fld [esp+0x04]
+    x87_push(c, LdF(0x83ED00u));  // 002978F5 fld [0x0083ED00]
+    x87_push(c, LdF(c.esp + 0x4u));  // 002978FB fld [esp+0x04]
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 002978FF fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00297901 fstp st0
     if (!(da > db)) {  // 00297903 jnbe 0x00297918

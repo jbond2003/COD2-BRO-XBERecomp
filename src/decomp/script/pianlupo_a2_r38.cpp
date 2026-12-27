@@ -2166,7 +2166,7 @@ loc_00643160:
     c.edx = R32(c.esp + 0x64u);  // 006431D0 mov edx, [esp+0x64]
     Push(c, c.edx);  // 006431D4 push edx
     CallAt(c, R32(0x922230u), 0x006431DB);  // 006431D5 call [0x00922230]
-    x87_push(c, double(F(c.esp + 0x60u)));  // 006431DB fld [esp+0x60]
+    x87_push(c, LdF(c.esp + 0x60u));  // 006431DB fld [esp+0x60]
     { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s)); }  // 006431DF fadd st0, st1
     c.esp = c.esp + 0x10u;  // 006431E1 add esp, 0x10
     FstpF(c, c.esp);  // 006431E4 fstp [esp]

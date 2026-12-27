@@ -29,7 +29,7 @@ loc_0027CA30:
     { uint32_t ea = (uint32_t)(c.esp); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }  // 0027CA38 fild [esp]
     c.ecx = c.esp + 0x4u;  // 0027CA3B lea ecx, [esp+0x04]
     FstpF(c, c.esp);  // 0027CA3F fstp [esp]
-    x87_push(c, double(F(c.esp)));  // 0027CA42 fld [esp]
+    x87_push(c, LdF(c.esp));  // 0027CA42 fld [esp]
     { uint32_t ea = (uint32_t)(0x83EBC8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Div(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0027CA45 fdiv [0x0083EBC8]
     { double s = ST(c, 0); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s)); }  // 0027CA4B fadd st0, st0
     { uint32_t ea = (uint32_t)(0x83EB20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0027CA4D fsub [0x0083EB20]

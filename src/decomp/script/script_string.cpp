@@ -867,7 +867,7 @@ void KeyCompare_Float(X86Context& c) {
     c.eax = R32(c.esp + 0x8u);  // 0011DA90 mov eax, [esp+0x08]
     Push(c, c.eax);  // 0011DA94 push eax
     CallAt(c, 0x001EF056, 0x0011DA9A);  // 0011DA95 call 0x001EF056
-    x87_push(c, double(F(c.esp + 0x8u)));  // 0011DA9A fld [esp+0x08]
+    x87_push(c, LdF(c.esp + 0x8u));  // 0011DA9A fld [esp+0x08]
     c.esp = c.esp + 0x4u;  // 0011DA9E add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0011DAA1 fucomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 0011DAA3 fstp st0
@@ -942,7 +942,7 @@ loc_0011DEA9:
 // ScrString_FromFloatA (0011DF30): a script string of a float (the format at 0x8324D4)
 void ScrString_FromFloatA(X86Context& c) {
     uint32_t ua = 0;
-    x87_push(c, double(F(c.esp + 0x4u)));  // 0011DF30 fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 0011DF30 fld [esp+0x04]
     c.esp = c.esp - 0x80u;  // 0011DF34 sub esp, 0x80
     Push(c, c.esi);  // 0011DF3A push esi
     c.esp = c.esp - 0x8u;  // 0011DF3B sub esp, 0x08
@@ -1045,7 +1045,7 @@ void ScrString_FromBool(X86Context& c) {
 
 // ScrString_SetFloat (0011E130): sets a script string to a float's text (the format at 0x8325B4)
 void ScrString_SetFloat(X86Context& c) {
-    x87_push(c, double(F(c.esp + 0x4u)));  // 0011E130 fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 0011E130 fld [esp+0x04]
     c.esp = c.esp - 0x10u;  // 0011E134 sub esp, 0x10
     Push(c, c.esi);  // 0011E137 push esi
     c.esp = c.esp - 0x8u;  // 0011E138 sub esp, 0x08
@@ -1069,15 +1069,15 @@ void ScrString_SetFloat(X86Context& c) {
 // ScrString_SetVec3 (0011E170): sets a script string to a vector's text (the format at 0x823514)
 void ScrString_SetVec3(X86Context& c) {
     c.eax = R32(c.esp + 0x4u);  // 0011E170 mov eax, [esp+0x04]
-    x87_push(c, double(F(c.eax + 0x8u)));  // 0011E174 fld [eax+0x08]
+    x87_push(c, LdF(c.eax + 0x8u));  // 0011E174 fld [eax+0x08]
     c.esp = c.esp - 0x40u;  // 0011E177 sub esp, 0x40
     Push(c, c.esi);  // 0011E17A push esi
     c.esp = c.esp - 0x18u;  // 0011E17B sub esp, 0x18
     { uint32_t ea = (uint32_t)(c.esp + 0x10u); kernel::G<double>(ea) = ST(c, 0); x87_pop(c); }  // 0011E17E fstp [esp+0x10]
     c.esi = c.ecx;  // 0011E182 mov esi, ecx
-    x87_push(c, double(F(c.eax + 0x4u)));  // 0011E184 fld [eax+0x04]
+    x87_push(c, LdF(c.eax + 0x4u));  // 0011E184 fld [eax+0x04]
     { uint32_t ea = (uint32_t)(c.esp + 0x8u); kernel::G<double>(ea) = ST(c, 0); x87_pop(c); }  // 0011E187 fstp [esp+0x08]
-    x87_push(c, double(F(c.eax)));  // 0011E18B fld [eax]
+    x87_push(c, LdF(c.eax));  // 0011E18B fld [eax]
     c.eax = c.esp + 0x1Cu;  // 0011E18D lea eax, [esp+0x1C]
     { uint32_t ea = (uint32_t)(c.esp); kernel::G<double>(ea) = ST(c, 0); x87_pop(c); }  // 0011E191 fstp [esp]
     Push(c, 0x823514u);  // 0011E194 push 0x823514

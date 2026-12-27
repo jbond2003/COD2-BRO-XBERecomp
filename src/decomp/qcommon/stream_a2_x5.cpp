@@ -87,7 +87,7 @@ void Stream_ReadFloat(X86Context& c) {
         W8(c.esp + 0x1u, uint8_t((c.edx & 0xFF)));  // 0005586C mov byte ptr [esp+0x01], dl
         W8(c.esp + 0x2u, uint8_t((c.eax & 0xFF)));  // 00055870 mov byte ptr [esp+0x02], al
     }
-    x87_push(c, double(F(c.esp)));  // 00055874 fld [esp]
+    x87_push(c, LdF(c.esp));  // 00055874 fld [esp]
     c.ecx = Pop(c);  // 00055877 pop ecx
     return Ret(c);  // 00055878 ret
 }

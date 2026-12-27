@@ -899,7 +899,7 @@ static void UIPicture_SetAlpha(X86Context& c) {
     W32(c.esp + 0x8u, c.edi);  // 0032189B mov [esp+0x08], edi
     W32(c.esp + 0x4u, 0x0u);  // 0032189F mov dword ptr [esp+0x04], 0x00
     if (int32_t(ua) == 0) goto loc_0032192D;  // 003218A7 jbe 0x0032192D
-    x87_push(c, double(F(c.esp + 0x10u)));  // 003218AD fld [esp+0x10]
+    x87_push(c, LdF(c.esp + 0x10u));  // 003218AD fld [esp+0x10]
     Push(c, c.ebx);  // 003218B1 push ebx
     { uint32_t ea = (uint32_t)(0x83EB8Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 003218B2 fmul [0x0083EB8C]
     Push(c, c.ebp);  // 003218B8 push ebp
@@ -3295,7 +3295,6 @@ uint32_t R32_fe_small(uint32_t a) { return kernel::R32(a); }
 void W32_fe_small(uint32_t a, uint32_t v) { kernel::W32(a, v); }
 uint8_t R8_fe_small(uint32_t a) { return kernel::G<uint8_t>(a); }
 void W8_fe_small(uint32_t a, uint8_t v) { kernel::G<uint8_t>(a) = v; }
-float RF(uint32_t a) { return kernel::G<float>(a); }
 void SetLow8_fe_small(uint32_t& r, uint8_t v) { r = (r & 0xFFFFFF00u) | v; }
 
 void Push_fe_small(X86Context& c, uint32_t v) {
@@ -3329,7 +3328,7 @@ void LoadSS_fe_small(X86Context& c, int x, uint32_t a) {
 
 // a float field on the x87 stack
 void GetFloatField(X86Context& c, uint32_t off) {
-    x87_push(c, double(RF(c.ecx + off)));
+    x87_push(c, LdF(c.ecx + off));
     c.esp += 4;
 }
 
@@ -4190,7 +4189,7 @@ loc_0030F96C:
     c.esp = c.esp + 0x8u;  // 0030F998 add esp, 0x08
     return Ret(c);  // 0030F99B ret
 loc_0030F99C:
-    x87_push(c, double(F(0x83EAFCu)));  // 0030F99C fld [0x0083EAFC]
+    x87_push(c, LdF(0x83EAFCu));  // 0030F99C fld [0x0083EAFC]
 loc_0030F9A2:
     c.esp = c.esp + 0x8u;  // 0030F9A2 add esp, 0x08
     return Ret(c);  // 0030F9A5 ret
@@ -6494,20 +6493,20 @@ void UIProgress_GetFraction(X86Context& c) {
         W32(c.esp, c.xmm[0].u[0]);  // 0030F676 movss [esp], xmm0
         if (!(fa > fb)) goto loc_0030F699;  // 0030F67B jbe 0x0030F699
         W32(c.esp, c.xmm[2].u[0]);  // 0030F67D movss [esp], xmm2
-        x87_push(c, double(F(c.esp)));  // 0030F682 fld [esp]
+        x87_push(c, LdF(c.esp));  // 0030F682 fld [esp]
         c.ecx = Pop(c);  // 0030F685 pop ecx
         return Ret(c);  // 0030F686 ret
     }
     LoadSS(c, 0, R32(0x83EB20u));  // 0030F687 movss xmm0, dword ptr [0x0083EB20]
     W32(c.esp, c.xmm[0].u[0]);  // 0030F68F movss [esp], xmm0
-    x87_push(c, double(F(c.esp)));  // 0030F694 fld [esp]
+    x87_push(c, LdF(c.esp));  // 0030F694 fld [esp]
     c.ecx = Pop(c);  // 0030F697 pop ecx
     return Ret(c);  // 0030F698 ret
 loc_0030F699:
     if (!(c.xmm[1].f[0] > c.xmm[0].f[0])) goto loc_0030F6A3;  // 0030F69C jbe 0x0030F6A3
     W32(c.esp, c.xmm[1].u[0]);  // 0030F69E movss [esp], xmm1
 loc_0030F6A3:
-    x87_push(c, double(F(c.esp)));  // 0030F6A3 fld [esp]
+    x87_push(c, LdF(c.esp));  // 0030F6A3 fld [esp]
     c.ecx = Pop(c);  // 0030F6A6 pop ecx
     return Ret(c);  // 0030F6A7 ret
 }
@@ -8933,11 +8932,11 @@ void Matrix4_SetRotationZ(X86Context& c) {
     c.ebp = c.esp;  // 003212F1 mov ebp, esp
     c.esp = c.esp & 0xFFFFFFF0u;  // 003212F3 and esp, 0xFFFFFFF0
     c.esp = c.esp - 0x20u;  // 003212F6 sub esp, 0x20
-    x87_push(c, double(F(c.ebp + 0x8u)));  // 003212F9 fld [ebp+0x08]
+    x87_push(c, LdF(c.ebp + 0x8u));  // 003212F9 fld [ebp+0x08]
     c.ecx = c.eax + 0x10u;  // 003212FC lea ecx, [eax+0x10]
     { ST(c, 0) = std::sin(ST(c, 0)); c.fsw &= ~0x400; }  // 003212FF fsin
     FstpF(c, c.esp + 0xCu);  // 00321301 fstp [esp+0x0C]
-    x87_push(c, double(F(c.ebp + 0x8u)));  // 00321305 fld [ebp+0x08]
+    x87_push(c, LdF(c.ebp + 0x8u));  // 00321305 fld [ebp+0x08]
     { ST(c, 0) = std::cos(ST(c, 0)); c.fsw &= ~0x400; }  // 00321308 fcos
     FstpF(c, c.esp + 0x8u);  // 0032130A fstp [esp+0x08]
     LoadSS(c, 0, R32(c.esp + 0x8u));  // 0032130E movss xmm0, dword ptr [esp+0x08]

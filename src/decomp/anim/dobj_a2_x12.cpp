@@ -453,11 +453,11 @@ loc_0023A998:
     if (fa >= fb) goto loc_0023ACCE;  // 0023A9B7 jnb 0x0023ACCE
     c.edi = R32(c.esp + 0x20u);  // 0023A9BD mov edi, [esp+0x20]
     if (R32(c.esp + 0x1Cu) == c.edi) {  // 0023A9C5 jnz 0x0023A9E3
-        x87_push(c, double(F(c.esp + 0x58u)));  // 0023A9C7 fld [esp+0x58]
+        x87_push(c, LdF(c.esp + 0x58u));  // 0023A9C7 fld [esp+0x58]
         { uint32_t ea = (uint32_t)(c.esp + 0x50u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0023A9CB fmul [esp+0x50]
         { ST(c, 0) = x87_prec(c, std::sqrt(ST(c, 0))); }  // 0023A9CF fsqrt
         { uint32_t ea = (uint32_t)(c.esp + 0x54u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87SubR(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0023A9D1 fsubr [esp+0x54]
-        x87_push(c, double(F(c.ebx)));  // 0023A9D5 fld [ebx]
+        x87_push(c, LdF(c.ebx));  // 0023A9D5 fld [ebx]
         { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 0023A9D7 fxch st1
         da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0023A9D9 fcomip st0, st1
         { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 0023A9DB fstp st0

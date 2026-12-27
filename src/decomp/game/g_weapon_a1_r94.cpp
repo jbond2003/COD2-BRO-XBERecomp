@@ -259,20 +259,20 @@ loc_0026D8E6:
     c.esi = c.esp + 0x24u;  // 0026DA27 lea esi, [esp+0x24]
     c.edi = c.esp + 0x94u;  // 0026DA2B lea edi, [esp+0x94]
     CallAt(c, 0x002E6650, 0x0026DA37);  // 0026DA32 call 0x002E6650
-    x87_push(c, double(F(c.esp + 0x2Cu)));  // 0026DA37 fld [esp+0x2C]
+    x87_push(c, LdF(c.esp + 0x2Cu));  // 0026DA37 fld [esp+0x2C]
     { uint32_t ea = (uint32_t)(c.esp + 0x2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0026DA3B fmul [esp+0x2C]
-    x87_push(c, double(F(c.esp + 0x28u)));  // 0026DA3F fld [esp+0x28]
+    x87_push(c, LdF(c.esp + 0x28u));  // 0026DA3F fld [esp+0x28]
     { uint32_t ea = (uint32_t)(c.esp + 0x28u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0026DA43 fmul [esp+0x28]
     { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, X87Add(d, s)); x87_pop(c); }  // 0026DA47 faddp st1, st0
-    x87_push(c, double(F(c.esp + 0x24u)));  // 0026DA49 fld [esp+0x24]
+    x87_push(c, LdF(c.esp + 0x24u));  // 0026DA49 fld [esp+0x24]
     { uint32_t ea = (uint32_t)(c.esp + 0x24u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0026DA4D fmul [esp+0x24]
     { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, X87Add(d, s)); x87_pop(c); }  // 0026DA51 faddp st1, st0
     FstpF(c, c.esp + 0x38u);  // 0026DA53 fstp [esp+0x38]
-    x87_push(c, double(F(c.esp + 0x38u)));  // 0026DA57 fld [esp+0x38]
+    x87_push(c, LdF(c.esp + 0x38u));  // 0026DA57 fld [esp+0x38]
     CallAt(c, 0x0033ACF4, 0x0026DA60);  // 0026DA5B call 0x0033ACF4
     FstpF(c, c.esp + 0x38u);  // 0026DA60 fstp [esp+0x38]
     LoadSS(c, 1, R32(c.esp + 0x2Cu));  // 0026DA64 movss xmm1, dword ptr [esp+0x2C]
-    x87_push(c, double(F(c.esp + 0x38u)));  // 0026DA6A fld [esp+0x38]
+    x87_push(c, LdF(c.esp + 0x38u));  // 0026DA6A fld [esp+0x38]
     LoadSS(c, 2, R32(c.esp + 0x28u));  // 0026DA6E movss xmm2, dword ptr [esp+0x28]
     LoadSS(c, 3, R32(c.esp + 0x50u));  // 0026DA74 movss xmm3, dword ptr [esp+0x50]
     LoadSS(c, 0, R32(c.esp + 0x5Cu));  // 0026DA7A movss xmm0, dword ptr [esp+0x5C]

@@ -683,8 +683,8 @@ void CG_TracePoint(X86Context& c) {
     c.eax = 0u;  // 00286D2E xor eax, eax
     c.ecx = c.ebx;  // 00286D30 mov ecx, ebx
     CallAt(c, 0x002E5030, 0x00286D37);  // 00286D32 call 0x002E5030
-    x87_push(c, double(F(c.esp + 0x4Cu)));  // 00286D37 fld [esp+0x4C]
-    { uint32_t ea = (uint32_t)(0x83EB10u); x87_push(c, kernel::G<double>(ea)); }  // 00286D3B fld [0x0083EB10]
+    x87_push(c, LdF(c.esp + 0x4Cu));  // 00286D37 fld [esp+0x4C]
+    { uint32_t ea = (uint32_t)(0x83EB10u); x87_push(c, LdD(ea)); }  // 00286D3B fld [0x0083EB10]
     c.esp = c.esp + 0x1Cu;  // 00286D41 add esp, 0x1C
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00286D44 fucomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00286D46 fstp st0

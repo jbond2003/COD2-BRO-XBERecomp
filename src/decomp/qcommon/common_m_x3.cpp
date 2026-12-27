@@ -293,7 +293,7 @@ void Func_00293E70(X86Context& c) {
     c.ebx = R32(c.esp + 0xCu);  // 00293EDE mov ebx, [esp+0x0C]
     SetLow8(c.eax, uint32_t(R8(c.edx + 0x11u)));  // 00293EE2 mov al, byte ptr [edx+0x11]
     if ((c.eax & 0xFF) < 0x8u) {  // 00293EE7 jnb 0x002940A6
-        x87_push(c, double(F(c.edx)));  // 00293EED fld [edx]
+        x87_push(c, LdF(c.edx));  // 00293EED fld [edx]
         { double v = ST(c, 0); x87_push(c, v); }  // 00293EEF fld st0
         return Jump(c, R32(c.eax * 4 + 0x98AD78u));  // 00293EF1 jmp [eax*4+0x98AD78]
     }

@@ -3046,7 +3046,7 @@ void BroLvl_oran_VarsB_GetFloat(X86Context& c) {
     Push(c, c.ecx);  // 004B3349 push ecx
     c.ecx = c.eax;  // 004B334A mov ecx, eax
     CallAt(c, 0x0045E8A0, 0x004B3351);  // 004B334C call 0x0045E8A0
-    x87_push(c, double(F(c.eax)));  // 004B3351 fld [eax]
+    x87_push(c, LdF(c.eax));  // 004B3351 fld [eax]
     c.ecx = Pop(c);  // 004B3353 pop ecx
     return Ret(c);  // 004B3354 ret
 }
@@ -3303,7 +3303,7 @@ void BroLvl_oran_VarsB_GetFloat_4B35F0(X86Context& c) {
     Push(c, c.ecx);  // 004B3609 push ecx
     c.ecx = c.eax;  // 004B360A mov ecx, eax
     CallAt(c, 0x0045E8A0, 0x004B3611);  // 004B360C call 0x0045E8A0
-    x87_push(c, double(F(c.eax)));  // 004B3611 fld [eax]
+    x87_push(c, LdF(c.eax));  // 004B3611 fld [eax]
     c.ecx = Pop(c);  // 004B3613 pop ecx
     return Ret(c);  // 004B3614 ret
 }

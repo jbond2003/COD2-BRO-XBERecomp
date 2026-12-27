@@ -1711,7 +1711,7 @@ loc_0049E099:
     }
     Push(c, c.edi);  // 0049E260 push edi
     CallAt(c, R32(0x922B38u), 0x0049E267);  // 0049E261 call [0x00922B38]
-    x87_push(c, double(F(0x83EB94u)));  // 0049E267 fld [0x0083EB94]
+    x87_push(c, LdF(0x83EB94u));  // 0049E267 fld [0x0083EB94]
     c.esp = c.esp + 0x4u;  // 0049E26D add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0049E270 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 0049E272 fstp st0
@@ -1727,7 +1727,7 @@ loc_0049E27F:
 loc_0049E294:
     Push(c, c.edi);  // 0049E294 push edi
     CallAt(c, R32(0x922B38u), 0x0049E29B);  // 0049E295 call [0x00922B38]
-    x87_push(c, double(F(0x83EB94u)));  // 0049E29B fld [0x0083EB94]
+    x87_push(c, LdF(0x83EB94u));  // 0049E29B fld [0x0083EB94]
     c.esp = c.esp + 0x4u;  // 0049E2A1 add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0049E2A4 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 0049E2A6 fstp st0
@@ -1951,7 +1951,7 @@ loc_0049E647:
 loc_0049E673:
     Push(c, c.edi);  // 0049E673 push edi
     CallAt(c, R32(0x922B38u), 0x0049E67A);  // 0049E674 call [0x00922B38]
-    x87_push(c, double(F(0x83EB94u)));  // 0049E67A fld [0x0083EB94]
+    x87_push(c, LdF(0x83EB94u));  // 0049E67A fld [0x0083EB94]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 0049E680 fxch st1
     c.esp = c.esp + 0x4u;  // 0049E682 add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0049E685 fcomip st0, st1
@@ -2081,7 +2081,7 @@ loc_0049E85E:
     if (c.ecx != 0x7151174u) goto loc_0049EA60;  // 0049E8A1 jnz 0x0049EA60
     Push(c, c.edi);  // 0049E8A7 push edi
     CallAt(c, R32(0x922B38u), 0x0049E8AE);  // 0049E8A8 call [0x00922B38]
-    x87_push(c, double(F(0x83EB94u)));  // 0049E8AE fld [0x0083EB94]
+    x87_push(c, LdF(0x83EB94u));  // 0049E8AE fld [0x0083EB94]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 0049E8B4 fxch st1
     c.esp = c.esp + 0x4u;  // 0049E8B6 add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0049E8B9 fcomip st0, st1
@@ -2388,7 +2388,7 @@ loc_0049EDB0:
     if (c.ecx != 0x3798B4u) goto loc_0049EFCA;  // 0049EDF3 jnz 0x0049EFCA
     Push(c, c.edi);  // 0049EDF9 push edi
     CallAt(c, R32(0x922B38u), 0x0049EE00);  // 0049EDFA call [0x00922B38]
-    x87_push(c, double(F(0x83EB94u)));  // 0049EE00 fld [0x0083EB94]
+    x87_push(c, LdF(0x83EB94u));  // 0049EE00 fld [0x0083EB94]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 0049EE06 fxch st1
     c.esp = c.esp + 0x4u;  // 0049EE08 add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0049EE0B fcomip st0, st1

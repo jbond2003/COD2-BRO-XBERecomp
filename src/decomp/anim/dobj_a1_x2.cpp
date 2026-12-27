@@ -181,8 +181,8 @@ loc_002B7CA0:
     c.esp = c.esp + 0x8u;  // 002B7D0A add esp, 0x08
     c.eax = R32(c.esp + 0x14u);  // 002B7D0D mov eax, [esp+0x14]
     W32(c.esp + 0x10u, c.eax);  // 002B7D11 mov [esp+0x10], eax
-    x87_push(c, double(F(c.esp + 0x10u)));  // 002B7D15 fld [esp+0x10]
-    x87_push(c, double(F(c.esp + 0x20u)));  // 002B7D19 fld [esp+0x20]
+    x87_push(c, LdF(c.esp + 0x10u));  // 002B7D15 fld [esp+0x10]
+    x87_push(c, LdF(c.esp + 0x20u));  // 002B7D19 fld [esp+0x20]
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 002B7D1D fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 002B7D1F fstp st0
     if (!(da > db)) goto loc_002B7D2F;  // 002B7D21 jbe 0x002B7D2F

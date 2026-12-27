@@ -456,13 +456,13 @@ void Func_000C45D0(X86Context& c) {
     if (c.ecx >= 0x2Eu) goto loc_000C4613;  // 000C4601 jnb 0x000C4613
     LoadSS(c, 0, R32(c.eax + c.ecx * 4 + 0x10u));  // 000C4603 movss xmm0, dword ptr [eax+ecx*4+0x10]
     W32(c.esp, c.xmm[0].u[0]);  // 000C4609 movss [esp], xmm0
-    x87_push(c, double(F(c.esp)));  // 000C460E fld [esp]
+    x87_push(c, LdF(c.esp));  // 000C460E fld [esp]
     c.ecx = Pop(c);  // 000C4611 pop ecx
     return Ret(c);  // 000C4612 ret
 loc_000C4613:
     LoadSS(c, 0, R32(c.esp + 0x10u));  // 000C4613 movss xmm0, dword ptr [esp+0x10]
     W32(c.esp, c.xmm[0].u[0]);  // 000C4619 movss [esp], xmm0
-    x87_push(c, double(F(c.esp)));  // 000C461E fld [esp]
+    x87_push(c, LdF(c.esp));  // 000C461E fld [esp]
     c.ecx = Pop(c);  // 000C4621 pop ecx
     return Ret(c);  // 000C4622 ret
 }
@@ -484,13 +484,13 @@ void Func_000C4630(X86Context& c) {
     if (c.ecx >= 0x2Eu) goto loc_000C4673;  // 000C4661 jnb 0x000C4673
     LoadSS(c, 0, R32(c.eax + c.ecx * 4 + 0x10u));  // 000C4663 movss xmm0, dword ptr [eax+ecx*4+0x10]
     W32(c.esp, c.xmm[0].u[0]);  // 000C4669 movss [esp], xmm0
-    x87_push(c, double(F(c.esp)));  // 000C466E fld [esp]
+    x87_push(c, LdF(c.esp));  // 000C466E fld [esp]
     c.ecx = Pop(c);  // 000C4671 pop ecx
     return Ret(c);  // 000C4672 ret
 loc_000C4673:
     LoadSS(c, 0, R32(c.esp + 0x10u));  // 000C4673 movss xmm0, dword ptr [esp+0x10]
     W32(c.esp, c.xmm[0].u[0]);  // 000C4679 movss [esp], xmm0
-    x87_push(c, double(F(c.esp)));  // 000C467E fld [esp]
+    x87_push(c, LdF(c.esp));  // 000C467E fld [esp]
     c.ecx = Pop(c);  // 000C4681 pop ecx
     return Ret(c);  // 000C4682 ret
 }
@@ -1259,9 +1259,9 @@ void Func_000C61E0(X86Context& c) {
 
 // Func_000C6210 (000C6210): not in the symbol list
 void Func_000C6210(X86Context& c) {
-    x87_push(c, double(F(c.eax + 0x8u)));  // 000C6210 fld [eax+0x08]
-    x87_push(c, double(F(c.eax + 0x4u)));  // 000C6213 fld [eax+0x04]
-    x87_push(c, double(F(c.eax)));  // 000C6216 fld [eax]
+    x87_push(c, LdF(c.eax + 0x8u));  // 000C6210 fld [eax+0x08]
+    x87_push(c, LdF(c.eax + 0x4u));  // 000C6213 fld [eax+0x04]
+    x87_push(c, LdF(c.eax));  // 000C6216 fld [eax]
     { double v = ST(c, 0); x87_push(c, v); }  // 000C6218 fld st0
     { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s)); }  // 000C621A fmul st0, st1
     { double v = ST(c, 2); x87_push(c, v); }  // 000C621C fld st2
@@ -1324,10 +1324,10 @@ void Func_000C6400(X86Context& c) {
         c.ecx = R32(c.esp + 0x8u);  // 000C6411 mov ecx, [esp+0x08]
         if (c.ecx < 0x2Eu) goto loc_000C641F;  // 000C6418 jb 0x000C641F
     }
-    x87_push(c, double(F(c.esp + 0xCu)));  // 000C641A fld [esp+0x0C]
+    x87_push(c, LdF(c.esp + 0xCu));  // 000C641A fld [esp+0x0C]
     return Ret(c);  // 000C641E ret
 loc_000C641F:
-    x87_push(c, double(F(c.eax + c.ecx * 4u + 0x8u)));  // 000C641F fld [eax+ecx*4+0x08]
+    x87_push(c, LdF(c.eax + c.ecx * 4u + 0x8u));  // 000C641F fld [eax+ecx*4+0x08]
     return Ret(c);  // 000C6423 ret
 }
 
@@ -1361,7 +1361,7 @@ void Func_000C6460(X86Context& c) {
         LoadSS(c, 0, R32(c.eax + 0x8u));  // 000C6478 movss xmm0, dword ptr [eax+0x08]
     }
     W32(c.esp, c.xmm[0].u[0]);  // 000C647D movss [esp], xmm0
-    x87_push(c, double(F(c.esp)));  // 000C6482 fld [esp]
+    x87_push(c, LdF(c.esp));  // 000C6482 fld [esp]
     c.ecx = Pop(c);  // 000C6485 pop ecx
     return Ret(c);  // 000C6486 ret
 }
@@ -1471,7 +1471,7 @@ void Func_000C6750(X86Context& c) {
     }
     W32(c.esp + 0x4u, c.xmm[1].u[0]);  // 000C6770 movss [esp+0x04], xmm1
 loc_000C6776:
-    x87_push(c, double(F(c.esp + 0x4u)));  // 000C6776 fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 000C6776 fld [esp+0x04]
     { x87_push(c, 0.301029995663981195214); }  // 000C677A fldlg2
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 000C677C fxch st1
     { double v = ST(c, 1) * std::log2(ST(c, 0)); x87_pop(c); ST(c, 0) = v; }  // 000C677E fyl2x
@@ -1596,9 +1596,9 @@ void Func_000C7E40(X86Context& c) {
 
 // Func_000C7E70 (000C7E70): not in the symbol list
 void Func_000C7E70(X86Context& c) {
-    x87_push(c, double(F(c.eax + 0x8u)));  // 000C7E70 fld [eax+0x08]
-    x87_push(c, double(F(c.eax + 0x4u)));  // 000C7E73 fld [eax+0x04]
-    x87_push(c, double(F(c.eax)));  // 000C7E76 fld [eax]
+    x87_push(c, LdF(c.eax + 0x8u));  // 000C7E70 fld [eax+0x08]
+    x87_push(c, LdF(c.eax + 0x4u));  // 000C7E73 fld [eax+0x04]
+    x87_push(c, LdF(c.eax));  // 000C7E76 fld [eax]
     { double v = ST(c, 0); x87_push(c, v); }  // 000C7E78 fld st0
     { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s)); }  // 000C7E7A fmul st0, st1
     { double v = ST(c, 2); x87_push(c, v); }  // 000C7E7C fld st2

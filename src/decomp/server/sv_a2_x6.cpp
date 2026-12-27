@@ -43,21 +43,21 @@ void RadiusFromBounds(X86Context& c) {
     c.esp = c.esp - 0x10u;  // 00299F00 sub esp, 0x10
     c.edx = R32(c.ecx);  // 00299F03 mov edx, [ecx]
     W32(c.esp + 0x8u, c.edx);  // 00299F05 mov [esp+0x08], edx
-    x87_push(c, double(F(c.esp + 0x8u)));  // 00299F09 fld [esp+0x08]
+    x87_push(c, LdF(c.esp + 0x8u));  // 00299F09 fld [esp+0x08]
     c.edx = R32(c.eax);  // 00299F0D mov edx, [eax]
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 00299F0F fabs
     FstpF(c, c.esp + 0xCu);  // 00299F11 fstp [esp+0x0C]
-    x87_push(c, double(F(c.esp + 0xCu)));  // 00299F15 fld [esp+0x0C]
+    x87_push(c, LdF(c.esp + 0xCu));  // 00299F15 fld [esp+0x0C]
     W32(c.esp + 0xCu, c.edx);  // 00299F19 mov [esp+0x0C], edx
     FstpF(c, c.esp);  // 00299F1D fstp [esp]
-    x87_push(c, double(F(c.esp + 0xCu)));  // 00299F20 fld [esp+0x0C]
+    x87_push(c, LdF(c.esp + 0xCu));  // 00299F20 fld [esp+0x0C]
     LoadSS(c, 2, R32(c.esp));  // 00299F24 movss xmm2, dword ptr [esp]
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 00299F29 fabs
     FstpF(c, c.esp + 0x4u);  // 00299F2B fstp [esp+0x04]
-    x87_push(c, double(F(c.esp + 0x4u)));  // 00299F2F fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 00299F2F fld [esp+0x04]
     FstpF(c, c.esp + 0x4u);  // 00299F33 fstp [esp+0x04]
-    x87_push(c, double(F(c.esp + 0x4u)));  // 00299F37 fld [esp+0x04]
-    x87_push(c, double(F(c.esp)));  // 00299F3B fld [esp]
+    x87_push(c, LdF(c.esp + 0x4u));  // 00299F37 fld [esp+0x04]
+    x87_push(c, LdF(c.esp));  // 00299F3B fld [esp]
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00299F3E fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00299F40 fstp st0
     if (!(da > db)) {  // 00299F42 jnbe 0x00299F4A
@@ -65,21 +65,21 @@ void RadiusFromBounds(X86Context& c) {
     }
     c.edx = R32(c.ecx + 0x4u);  // 00299F4A mov edx, [ecx+0x04]
     W32(c.esp + 0x8u, c.edx);  // 00299F4D mov [esp+0x08], edx
-    x87_push(c, double(F(c.esp + 0x8u)));  // 00299F51 fld [esp+0x08]
+    x87_push(c, LdF(c.esp + 0x8u));  // 00299F51 fld [esp+0x08]
     c.edx = R32(c.eax + 0x4u);  // 00299F55 mov edx, [eax+0x04]
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 00299F58 fabs
     W32(c.esp + 0xCu, c.edx);  // 00299F5A mov [esp+0x0C], edx
     FstpF(c, c.esp + 0x4u);  // 00299F5E fstp [esp+0x04]
-    x87_push(c, double(F(c.esp + 0x4u)));  // 00299F62 fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 00299F62 fld [esp+0x04]
     FstpF(c, c.esp);  // 00299F66 fstp [esp]
-    x87_push(c, double(F(c.esp + 0xCu)));  // 00299F69 fld [esp+0x0C]
+    x87_push(c, LdF(c.esp + 0xCu));  // 00299F69 fld [esp+0x0C]
     LoadSS(c, 1, R32(c.esp));  // 00299F6D movss xmm1, dword ptr [esp]
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 00299F72 fabs
     FstpF(c, c.esp + 0x4u);  // 00299F74 fstp [esp+0x04]
-    x87_push(c, double(F(c.esp + 0x4u)));  // 00299F78 fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 00299F78 fld [esp+0x04]
     FstpF(c, c.esp + 0x4u);  // 00299F7C fstp [esp+0x04]
-    x87_push(c, double(F(c.esp + 0x4u)));  // 00299F80 fld [esp+0x04]
-    x87_push(c, double(F(c.esp)));  // 00299F84 fld [esp]
+    x87_push(c, LdF(c.esp + 0x4u));  // 00299F80 fld [esp+0x04]
+    x87_push(c, LdF(c.esp));  // 00299F84 fld [esp]
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00299F87 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00299F89 fstp st0
     if (!(da > db)) {  // 00299F8B jnbe 0x00299F93
@@ -88,20 +88,20 @@ void RadiusFromBounds(X86Context& c) {
     c.ecx = R32(c.ecx + 0x8u);  // 00299F93 mov ecx, [ecx+0x08]
     c.edx = R32(c.eax + 0x8u);  // 00299F96 mov edx, [eax+0x08]
     W32(c.esp + 0x8u, c.ecx);  // 00299F99 mov [esp+0x08], ecx
-    x87_push(c, double(F(c.esp + 0x8u)));  // 00299F9D fld [esp+0x08]
+    x87_push(c, LdF(c.esp + 0x8u));  // 00299F9D fld [esp+0x08]
     W32(c.esp + 0xCu, c.edx);  // 00299FA1 mov [esp+0x0C], edx
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 00299FA5 fabs
     FstpF(c, c.esp + 0x8u);  // 00299FA7 fstp [esp+0x08]
-    x87_push(c, double(F(c.esp + 0x8u)));  // 00299FAB fld [esp+0x08]
+    x87_push(c, LdF(c.esp + 0x8u));  // 00299FAB fld [esp+0x08]
     FstpF(c, c.esp);  // 00299FAF fstp [esp]
-    x87_push(c, double(F(c.esp + 0xCu)));  // 00299FB2 fld [esp+0x0C]
+    x87_push(c, LdF(c.esp + 0xCu));  // 00299FB2 fld [esp+0x0C]
     LoadSS(c, 0, R32(c.esp));  // 00299FB6 movss xmm0, dword ptr [esp]
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 00299FBB fabs
     FstpF(c, c.esp + 0xCu);  // 00299FBD fstp [esp+0x0C]
-    x87_push(c, double(F(c.esp + 0xCu)));  // 00299FC1 fld [esp+0x0C]
+    x87_push(c, LdF(c.esp + 0xCu));  // 00299FC1 fld [esp+0x0C]
     FstpF(c, c.esp + 0x4u);  // 00299FC5 fstp [esp+0x04]
-    x87_push(c, double(F(c.esp + 0x4u)));  // 00299FC9 fld [esp+0x04]
-    x87_push(c, double(F(c.esp)));  // 00299FCD fld [esp]
+    x87_push(c, LdF(c.esp + 0x4u));  // 00299FC9 fld [esp+0x04]
+    x87_push(c, LdF(c.esp));  // 00299FCD fld [esp]
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00299FD0 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00299FD2 fstp st0
     if (!(da > db)) {  // 00299FD4 jnbe 0x00299FDC
@@ -116,10 +116,10 @@ void RadiusFromBounds(X86Context& c) {
     c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[2].f[0]);  // 00299FF1 mulss xmm0, xmm2
     c.xmm[3].f[0] = AddSS(c.xmm[3].f[0], c.xmm[0].f[0]);  // 00299FF5 addss xmm3, xmm0
     W32(c.esp + 0xCu, c.xmm[3].u[0]);  // 00299FF9 movss [esp+0x0C], xmm3
-    x87_push(c, double(F(c.esp + 0xCu)));  // 00299FFF fld [esp+0x0C]
+    x87_push(c, LdF(c.esp + 0xCu));  // 00299FFF fld [esp+0x0C]
     CallAt(c, 0x0033ACF4, 0x0029A008);  // 0029A003 call 0x0033ACF4
     FstpF(c, c.esp + 0xCu);  // 0029A008 fstp [esp+0x0C]
-    x87_push(c, double(F(c.esp + 0xCu)));  // 0029A00C fld [esp+0x0C]
+    x87_push(c, LdF(c.esp + 0xCu));  // 0029A00C fld [esp+0x0C]
     c.esp = c.esp + 0x10u;  // 0029A010 add esp, 0x10
     return Ret(c);  // 0029A013 ret
 }

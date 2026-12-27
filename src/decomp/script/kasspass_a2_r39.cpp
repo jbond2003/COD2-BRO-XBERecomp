@@ -312,7 +312,7 @@ loc_004F2AE0:
     Push(c, c.ecx);  // 004F2B2B push ecx
     W32(c.esp + 0x58u, c.edx);  // 004F2B2C mov [esp+0x58], edx
     CallAt(c, R32(0x92226Cu), 0x004F2B36);  // 004F2B30 call [0x0092226C]
-    x87_push(c, double(F(c.esp + 0x2Cu)));  // 004F2B36 fld [esp+0x2C]
+    x87_push(c, LdF(c.esp + 0x2Cu));  // 004F2B36 fld [esp+0x2C]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 004F2B3A fxch st1
     c.esp = c.esp + 0x18u;  // 004F2B3C add esp, 0x18
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 004F2B3F fcomip st0, st1

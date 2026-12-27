@@ -1480,13 +1480,13 @@ void Bullet_RandomSpread(X86Context& c) {
     if (c.ecx != 0x5u) {  // 00253CC7 jz 0x00253CD1
         LoadSS(c, 0, R32(0x830BD8u));  // 00253CC9 movss xmm0, dword ptr [0x00830BD8]
     }
-    x87_push(c, double(F(c.esp + 0x14u)));  // 00253CD1 fld [esp+0x14]
+    x87_push(c, LdF(c.esp + 0x14u));  // 00253CD1 fld [esp+0x14]
     W32(c.esp, c.xmm[0].u[0]);  // 00253CD5 movss [esp], xmm0
     { uint32_t ea = (uint32_t)(0x83ED00u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00253CDA fmul [0x0083ED00]
     { uint32_t ea = (uint32_t)(0x83EB60u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Div(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00253CE0 fdiv [0x0083EB60]
     CallAt(c, 0x0033AF10, 0x00253CEB);  // 00253CE6 call 0x0033AF10
     FstpF(c, c.esp + 0x14u);  // 00253CEB fstp [esp+0x14]
-    x87_push(c, double(F(c.esp + 0x14u)));  // 00253CEF fld [esp+0x14]
+    x87_push(c, LdF(c.esp + 0x14u));  // 00253CEF fld [esp+0x14]
     { uint32_t ea = (uint32_t)(c.esp); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00253CF3 fmul [esp]
     FstpF(c, c.esp + 0xCu);  // 00253CF6 fstp [esp+0x0C]
     CallAt(c, 0x001EFCC0, 0x00253CFF);  // 00253CFA call 0x001EFCC0

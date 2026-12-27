@@ -734,7 +734,7 @@ loc_0059A560:
 loc_0059A57D:
     Push(c, 0x3F800000u);  // 0059A57D push 0x3F800000
     CallAt(c, R32(0x922230u), 0x0059A588);  // 0059A582 call [0x00922230]
-    x87_push(c, double(F(0x83EC18u)));  // 0059A588 fld [0x0083EC18]
+    x87_push(c, LdF(0x83EC18u));  // 0059A588 fld [0x0083EC18]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 0059A58E fxch st1
     c.esp = c.esp + 0x4u;  // 0059A590 add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0059A593 fcomip st0, st1

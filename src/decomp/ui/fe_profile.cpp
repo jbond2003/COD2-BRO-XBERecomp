@@ -1313,7 +1313,7 @@ loc_0033AA8E:
         { uint32_t ea = (uint32_t)(0x83ECC0u); double s = kernel::G<double>(ea); double d = ST_a3r9(c, 0); ST_a3r9(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint64_t>(ea)))); }  // 0033AABB fadd [0x0083ECC0]
     }
     { uint32_t ea = (uint32_t)(c.esp + 0x1Cu); kernel::G<double>(ea) = ST_a3r9(c, 0); x87_pop(c); }  // 0033AAC1 fstp [esp+0x1C]
-    { uint32_t ea = (uint32_t)(c.esp + 0x1Cu); x87_push(c, kernel::G<double>(ea)); }  // 0033AAC5 fld [esp+0x1C]
+    { uint32_t ea = (uint32_t)(c.esp + 0x1Cu); x87_push(c, LdD(ea)); }  // 0033AAC5 fld [esp+0x1C]
     { uint32_t ea = (uint32_t)(0x83ECB0u); double s = kernel::G<double>(ea); double d = ST_a3r9(c, 0); ST_a3r9(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint64_t>(ea)))); }  // 0033AAC9 fmul [0x0083ECB0]
     CallAt(c, 0x001F0BF4, 0x0033AAD4);  // 0033AACF call 0x001F0BF4
     c.ecx = c.esp + 0x28u;  // 0033AAD4 lea ecx, [esp+0x28]

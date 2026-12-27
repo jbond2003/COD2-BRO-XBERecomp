@@ -259,7 +259,7 @@ loc_0046BAD0:
     Push(c, c.edx);  // 0046BB24 push edx
     W32(c.esp + 0x3Cu, c.eax);  // 0046BB25 mov [esp+0x3C], eax
     CallAt(c, R32(0x922268u), 0x0046BB2F);  // 0046BB29 call [0x00922268]
-    x87_push(c, double(F(0x7F9148u)));  // 0046BB2F fld [0x007F9148]
+    x87_push(c, LdF(0x7F9148u));  // 0046BB2F fld [0x007F9148]
     c.esp = c.esp + 0x1Cu;  // 0046BB35 add esp, 0x1C
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0046BB38 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 0046BB3A fstp st0
@@ -343,7 +343,7 @@ void BroLvl_oran_EndOn_GetOrigin(X86Context& c) {
 loc_0046C0E8:
     Push(c, c.esi);  // 0046C0E8 push esi
     CallAt(c, R32(0x922B38u), 0x0046C0EF);  // 0046C0E9 call [0x00922B38]
-    x87_push(c, double(F(0x83EBA8u)));  // 0046C0EF fld [0x0083EBA8]
+    x87_push(c, LdF(0x83EBA8u));  // 0046C0EF fld [0x0083EBA8]
     c.esp = c.esp + 0x4u;  // 0046C0F5 add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0046C0F8 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 0046C0FA fstp st0
@@ -382,7 +382,7 @@ loc_0046C107:
     Push(c, c.edx);  // 0046C166 push edx
     W32(c.esp + 0x34u, c.eax);  // 0046C167 mov [esp+0x34], eax
     CallAt(c, R32(0x92226Cu), 0x0046C171);  // 0046C16B call [0x0092226C]
-    x87_push(c, double(F(0x7F51CCu)));  // 0046C171 fld [0x007F51CC]
+    x87_push(c, LdF(0x7F51CCu));  // 0046C171 fld [0x007F51CC]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 0046C177 fxch st1
     c.esp = c.esp + 0x18u;  // 0046C179 add esp, 0x18
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0046C17C fcomip st0, st1

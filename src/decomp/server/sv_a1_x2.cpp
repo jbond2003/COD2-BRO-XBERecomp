@@ -857,15 +857,15 @@ loc_002CC8FC:
     c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 002CCBB7 mulss xmm1, xmm0
     c.xmm[3].f[0] = AddSS(c.xmm[3].f[0], c.xmm[1].f[0]);  // 002CCBBB addss xmm3, xmm1
     W32(c.ebp - 0x4u, c.xmm[3].u[0]);  // 002CCBBF movss [ebp-0x04], xmm3
-    x87_push(c, double(F(c.ebp + 0xFFFFFFFCu)));  // 002CCBC4 fld [ebp-0x04]
+    x87_push(c, LdF(c.ebp + 0xFFFFFFFCu));  // 002CCBC4 fld [ebp-0x04]
     W32(c.ebp - 0x30u, 0x0u);  // 002CCBC7 mov dword ptr [ebp-0x30], 0x00
     W32(c.ebp - 0x10u, c.xmm[0].u[0]);  // 002CCBCE movss [ebp-0x10], xmm0
     CallAt(c, 0x0033ACF4, 0x002CCBD8);  // 002CCBD3 call 0x0033ACF4
     FstpF(c, c.ebp + 0xFFFFFFFCu);  // 002CCBD8 fstp [ebp-0x04]
-    x87_push(c, double(F(c.ebp + 0xFFFFFFFCu)));  // 002CCBDB fld [ebp-0x04]
+    x87_push(c, LdF(c.ebp + 0xFFFFFFFCu));  // 002CCBDB fld [ebp-0x04]
     FstpF(c, c.ebp + 0xFFFFFFFCu);  // 002CCBDE fstp [ebp-0x04]
-    x87_push(c, double(F(0x83EAFCu)));  // 002CCBE1 fld [0x0083EAFC]
-    x87_push(c, double(F(c.ebp + 0xFFFFFFFCu)));  // 002CCBE7 fld [ebp-0x04]
+    x87_push(c, LdF(0x83EAFCu));  // 002CCBE1 fld [0x0083EAFC]
+    x87_push(c, LdF(c.ebp + 0xFFFFFFFCu));  // 002CCBE7 fld [ebp-0x04]
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 002CCBEA fucomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 002CCBEC fstp st0
     SetHigh8(c.eax, LahfOf(da, db));  // 002CCBEE lahf

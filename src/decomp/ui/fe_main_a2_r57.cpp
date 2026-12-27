@@ -284,7 +284,7 @@ loc_00321DC8:
     if (ua == ub) {  // 00321F59 jnz 0x003222DB
         LoadSS(c, 0, R32(0x83EEA0u));  // 00321F5F movss xmm0, dword ptr [0x0083EEA0]
         if (c.xmm[0].f[0] >= F(c.esp + 0x1Cu)) {  // 00321F6C jb 0x003220BB
-            x87_push(c, double(F(c.esp + 0x1Cu)));  // 00321F72 fld [esp+0x1C]
+            x87_push(c, LdF(c.esp + 0x1Cu));  // 00321F72 fld [esp+0x1C]
             LoadSS(c, 4, R32(c.esp + 0x64u));  // 00321F76 movss xmm4, dword ptr [esp+0x64]
             { ST(c, 0) = std::tan(ST(c, 0)); x87_push(c, 1.0); c.fsw &= ~0x400; }  // 00321F7C fptan
             c.eax = c.edx + c.edx * 2;  // 00321F7E lea eax, [edx+edx*2]
@@ -342,7 +342,7 @@ loc_00321DC8:
             W32(c.esp + 0xA8u, c.edx);  // 003220AF mov [esp+0xA8], edx
             goto loc_00322495;  // 003220B6 jmp 0x00322495
         }
-        x87_push(c, double(F(0x83ED0Cu)));  // 003220BB fld [0x0083ED0C]
+        x87_push(c, LdF(0x83ED0Cu));  // 003220BB fld [0x0083ED0C]
         c.edx = c.edx + c.edx * 2;  // 003220C1 lea edx, [edx+edx*2]
         { uint32_t ea = (uint32_t)(c.esp + 0x1Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 003220C4 fsub [esp+0x1C]
         c.edx = c.edx << 2u;  // 003220C8 shl edx, 0x02

@@ -87,7 +87,7 @@ void R_SetupProjection(X86Context& c) {
     }
     LoadSS(c, 1, R32(0x83EB78u));  // 00236FDF movss xmm1, dword ptr [0x0083EB78]
 loc_00236FE7:
-    x87_push(c, double(F(0x95E5F8u)));  // 00236FE7 fld [0x0095E5F8]
+    x87_push(c, LdF(0x95E5F8u));  // 00236FE7 fld [0x0095E5F8]
     c.eax = R32(0x95E7E0u);  // 00236FED mov eax, [0x0095E7E0]
     { uint32_t ea = (uint32_t)(0x83ECF0u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00236FF2 fmul [0x0083ECF0]
     LoadSS(c, 3, R32(0x83EB20u));  // 00236FF8 movss xmm3, dword ptr [0x0083EB20]
@@ -109,7 +109,7 @@ loc_00236FE7:
     W32(0x95E510u, c.xmm[0].u[0]);  // 00237065 movss [0x0095E510], xmm0
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 0023706D fstp st0
     FstpF(c, c.esp + 0x4u);  // 0023706F fstp [esp+0x04]
-    x87_push(c, double(F(0x95E5F4u)));  // 00237073 fld [0x0095E5F4]
+    x87_push(c, LdF(0x95E5F4u));  // 00237073 fld [0x0095E5F4]
     LoadSS(c, 6, R32(c.esp + 0x4u));  // 00237079 movss xmm6, dword ptr [esp+0x04]
     { uint32_t ea = (uint32_t)(0x83ECF0u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0023707F fmul [0x0083ECF0]
     c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[6].f[0];  // 00237085 subss xmm1, xmm6
@@ -156,7 +156,7 @@ void RE_TextHeight(X86Context& c) {
     W32(c.esp, c.xmm[0].u[0]);  // 00237786 movss [esp], xmm0
     Push(c, c.eax);  // 0023778B push eax
     CallAt(c, R32(0x95E6B4u), 0x00237792);  // 0023778C call [0x0095E6B4]
-    x87_push(c, double(F(0x8DB12Cu)));  // 00237792 fld [0x008DB12C]
+    x87_push(c, LdF(0x8DB12Cu));  // 00237792 fld [0x008DB12C]
     { uint32_t ea = (uint32_t)(c.esp + 0x18u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00237798 fmul [esp+0x18]
     Push(c, 0x83C4D4u);  // 0023779C push 0x83C4D4
     c.edx = c.esp + 0x10u;  // 002377A1 lea edx, [esp+0x10]

@@ -2079,7 +2079,7 @@ void BroLvl_kassrine_VarsB_GetFloat(X86Context& c) {
     Push(c, c.ecx);  // 00566679 push ecx
     c.ecx = c.eax;  // 0056667A mov ecx, eax
     CallAt(c, 0x0045E8A0, 0x00566681);  // 0056667C call 0x0045E8A0
-    x87_push(c, double(F(c.eax)));  // 00566681 fld [eax]
+    x87_push(c, LdF(c.eax));  // 00566681 fld [eax]
     c.ecx = Pop(c);  // 00566683 pop ecx
     return Ret(c);  // 00566684 ret
 }
@@ -2336,7 +2336,7 @@ void BroLvl_kassrine_VarsB_GetFloat_566920(X86Context& c) {
     Push(c, c.ecx);  // 00566939 push ecx
     c.ecx = c.eax;  // 0056693A mov ecx, eax
     CallAt(c, 0x0045E8A0, 0x00566941);  // 0056693C call 0x0045E8A0
-    x87_push(c, double(F(c.eax)));  // 00566941 fld [eax]
+    x87_push(c, LdF(c.eax));  // 00566941 fld [eax]
     c.ecx = Pop(c);  // 00566943 pop ecx
     return Ret(c);  // 00566944 ret
 }

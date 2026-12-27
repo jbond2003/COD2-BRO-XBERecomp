@@ -414,7 +414,7 @@ loc_0001D731:
     c.xmm[2] = c.xmm[1];  // 0001D749 movaps xmm2, xmm1
     c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], c.xmm[1].f[0]);  // 0001D74C mulss xmm2, xmm1
     if (!(c.xmm[2].f[0] >= c.xmm[0].f[0])) goto loc_0001D821;  // 0001D753 jb 0x0001D821
-    x87_push(c, double(F(c.esp + 0x8u)));  // 0001D759 fld [esp+0x08]
+    x87_push(c, LdF(c.esp + 0x8u));  // 0001D759 fld [esp+0x08]
     c.edx = c.eax;  // 0001D75D mov edx, eax
     { ST(c, 0) = x87_prec(c, std::sqrt(ST(c, 0))); }  // 0001D75F fsqrt
     c.edi = R32(c.edx);  // 0001D761 mov edi, [edx]

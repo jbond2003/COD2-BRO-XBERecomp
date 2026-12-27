@@ -175,7 +175,7 @@ loc_00665A6A:
     W32(c.esp + 0x3Cu, c.esp);  // 00665CBA mov [esp+0x3C], esp
     W32(c.eax, c.esi);  // 00665CBE mov [eax], esi
     CallAt(c, 0x0016FA40, 0x00665CC5);  // 00665CC0 call 0x0016FA40
-    x87_push(c, double(F(c.esp + 0x9Cu)));  // 00665CC5 fld [esp+0x9C]
+    x87_push(c, LdF(c.esp + 0x9Cu));  // 00665CC5 fld [esp+0x9C]
     { uint32_t ea = (uint32_t)(0x83EB24u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00665CCC fmul [0x0083EB24]
     FstpF(c, c.esp + 0x3Cu);  // 00665CD2 fstp [esp+0x3C]
     c.esi = R32(c.esp + 0x3Cu);  // 00665CD6 mov esi, [esp+0x3C]

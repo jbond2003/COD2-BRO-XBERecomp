@@ -2944,7 +2944,7 @@ void BroLvl_kasserine_pass_WaitLoop_523C20(X86Context& c) {
     Push(c, c.ecx);  // 00523CC6 push ecx
     W32(c.esp + 0x34u, c.edx);  // 00523CC7 mov [esp+0x34], edx
     CallAt(c, R32(0x92226Cu), 0x00523CD1);  // 00523CCB call [0x0092226C]
-    x87_push(c, double(F(0x83ED4Cu)));  // 00523CD1 fld [0x0083ED4C]
+    x87_push(c, LdF(0x83ED4Cu));  // 00523CD1 fld [0x0083ED4C]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 00523CD7 fxch st1
     c.esp = c.esp + 0x18u;  // 00523CD9 add esp, 0x18
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00523CDC fcomip st0, st1
@@ -2979,7 +2979,7 @@ loc_00523CE2:
     Push(c, c.ecx);  // 00523D37 push ecx
     W32(c.esp + 0x38u, c.edx);  // 00523D38 mov [esp+0x38], edx
     CallAt(c, R32(0x92226Cu), 0x00523D42);  // 00523D3C call [0x0092226C]
-    x87_push(c, double(F(0x83ED4Cu)));  // 00523D42 fld [0x0083ED4C]
+    x87_push(c, LdF(0x83ED4Cu));  // 00523D42 fld [0x0083ED4C]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 00523D48 fxch st1
     c.esp = c.esp + 0x1Cu;  // 00523D4A add esp, 0x1C
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00523D4D fcomip st0, st1

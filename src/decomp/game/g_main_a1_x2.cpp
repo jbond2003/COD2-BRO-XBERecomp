@@ -832,7 +832,7 @@ loc_0025A8B1:
     c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0025A8FE mulss xmm1, xmm0
     LoadSS(c, 0, R32(c.esp + 0x10u));  // 0025A902 movss xmm0, dword ptr [esp+0x10]
     if (!(c.xmm[0].f[0] > c.xmm[1].f[0])) goto loc_0025A94B;  // 0025A90B jbe 0x0025A94B
-    x87_push(c, double(F(c.esp + 0x10u)));  // 0025A90D fld [esp+0x10]
+    x87_push(c, LdF(c.esp + 0x10u));  // 0025A90D fld [esp+0x10]
     { ST(c, 0) = x87_prec(c, std::sqrt(ST(c, 0))); }  // 0025A911 fsqrt
     FstpF(c, c.esp + 0xCu);  // 0025A913 fstp [esp+0x0C]
     LoadSS(c, 0, R32(c.esp + 0xCu));  // 0025A917 movss xmm0, dword ptr [esp+0x0C]

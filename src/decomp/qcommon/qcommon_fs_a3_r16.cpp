@@ -66,7 +66,7 @@ void FS_MatrixIsIdentity(X86Context& c) {
     if (c.xmm[2].f[0] > c.xmm[0].f[0]) {  // 0023CA63 jbe 0x0023CA6A
         W32(c.esp, c.xmm[2].u[0]);  // 0023CA65 movss [esp], xmm2
     }
-    x87_push(c, double(F(c.esp)));  // 0023CA6A fld [esp]
+    x87_push(c, LdF(c.esp));  // 0023CA6A fld [esp]
     c.ecx = R32(c.eax + 0x54u);  // 0023CA6D mov ecx, [eax+0x54]
     ua = c.ecx;
     { ST_a3_r16(c, 0) = x87_prec(c, std::sqrt(ST_a3_r16(c, 0))); }  // 0023CA72 fsqrt

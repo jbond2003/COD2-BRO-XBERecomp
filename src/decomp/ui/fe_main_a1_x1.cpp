@@ -356,7 +356,7 @@ void UIQuad_GetMaxUV(X86Context& c) {
 // truncated by _ftol, over the vertex's own color; eax the set's
 void UIQuad_SetVertexAlpha(X86Context& c) {
     Push(c, c.ecx);  // 003172F0 push ecx
-    x87_push(c, double(F(c.esp + 0x8u)));  // 003172F1 fld [esp+0x08]
+    x87_push(c, LdF(c.esp + 0x8u));  // 003172F1 fld [esp+0x08]
     Push(c, c.ebx);  // 003172F5 push ebx
     { uint32_t ea = (uint32_t)(0x83EB8Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 003172F6 fmul [0x0083EB8C]
     Push(c, c.edi);  // 003172FC push edi

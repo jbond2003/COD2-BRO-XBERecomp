@@ -119,7 +119,7 @@ void BroLvl_oran_WaitLoop_4673A0(X86Context& c) {
 loc_004673C0:
     Push(c, c.esi);  // 004673C0 push esi
     CallAt(c, R32(0x922B38u), 0x004673C7);  // 004673C1 call [0x00922B38]
-    x87_push(c, double(F(0x83EB24u)));  // 004673C7 fld [0x0083EB24]
+    x87_push(c, LdF(0x83EB24u));  // 004673C7 fld [0x0083EB24]
     c.esp = c.esp + 0x4u;  // 004673CD add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 004673D0 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 004673D2 fstp st0

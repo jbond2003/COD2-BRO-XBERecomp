@@ -2295,7 +2295,7 @@ void BroLvl_kasserine_pass_Event4EscortObjective(X86Context& c) {
     Push(c, c.edx);  // 0050955F push edx
     W32(c.esp + 0x3Cu, c.eax);  // 00509560 mov [esp+0x3C], eax
     CallAt(c, R32(0x92226Cu), 0x0050956A);  // 00509564 call [0x0092226C]
-    x87_push(c, double(F(0x801430u)));  // 0050956A fld [0x00801430]
+    x87_push(c, LdF(0x801430u));  // 0050956A fld [0x00801430]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 00509570 fxch st1
     c.esp = c.esp + 0x18u;  // 00509572 add esp, 0x18
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00509575 fcomip st0, st1
@@ -2332,7 +2332,7 @@ loc_00509580:
     Push(c, c.edx);  // 005095DF push edx
     W32(c.esp + 0x40u, c.eax);  // 005095E0 mov [esp+0x40], eax
     CallAt(c, R32(0x92226Cu), 0x005095EA);  // 005095E4 call [0x0092226C]
-    x87_push(c, double(F(0x801430u)));  // 005095EA fld [0x00801430]
+    x87_push(c, LdF(0x801430u));  // 005095EA fld [0x00801430]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 005095F0 fxch st1
     c.esp = c.esp + 0x1Cu;  // 005095F2 add esp, 0x1C
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 005095F5 fcomip st0, st1
@@ -3702,7 +3702,7 @@ loc_005177F0:
     Push(c, c.ecx);  // 0051783B push ecx
     W32(c.esp + 0x64u, c.edx);  // 0051783C mov [esp+0x64], edx
     CallAt(c, R32(0x92226Cu), 0x00517846);  // 00517840 call [0x0092226C]
-    x87_push(c, double(F(0x83ED4Cu)));  // 00517846 fld [0x0083ED4C]
+    x87_push(c, LdF(0x83ED4Cu));  // 00517846 fld [0x0083ED4C]
     c.esp = c.esp + 0x18u;  // 0051784C add esp, 0x18
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0051784F fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00517851 fstp st0

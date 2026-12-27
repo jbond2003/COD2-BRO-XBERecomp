@@ -118,7 +118,7 @@ loc_0029902E:
     }
     FstpF(c, c.esp);  // 00299056 fstp [esp]
     c.ecx = R32(c.edx);  // 00299059 mov ecx, [edx]
-    x87_push(c, double(F(c.esp + 0x4u)));  // 0029905B fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 0029905B fld [esp+0x04]
     c.eax = 0u;  // 0029905F xor eax, eax
     c.ecx = c.ecx - 1u;  // 00299061 dec ecx
     ua = c.ecx;

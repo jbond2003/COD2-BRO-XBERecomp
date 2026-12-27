@@ -457,7 +457,7 @@ void BroLvl_gela_WaitLoop_5C0560(X86Context& c) {
     Push(c, c.eax);  // 005C0629 push eax
     W32(c.esp + 0x40u, c.ecx);  // 005C062A mov [esp+0x40], ecx
     CallAt(c, R32(0x922268u), 0x005C0634);  // 005C062E call [0x00922268]
-    x87_push(c, double(F(0x83EFCCu)));  // 005C0634 fld [0x0083EFCC]
+    x87_push(c, LdF(0x83EFCCu));  // 005C0634 fld [0x0083EFCC]
     c.esp = c.esp + 0x18u;  // 005C063A add esp, 0x18
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 005C063D fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 005C063F fstp st0
@@ -497,7 +497,7 @@ loc_005C0650:
     Push(c, c.eax);  // 005C06C8 push eax
     W32(c.esp + 0x44u, c.ecx);  // 005C06C9 mov [esp+0x44], ecx
     CallAt(c, R32(0x922268u), 0x005C06D3);  // 005C06CD call [0x00922268]
-    x87_push(c, double(F(0x83EFCCu)));  // 005C06D3 fld [0x0083EFCC]
+    x87_push(c, LdF(0x83EFCCu));  // 005C06D3 fld [0x0083EFCC]
     c.esp = c.esp + 0x1Cu;  // 005C06D9 add esp, 0x1C
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 005C06DC fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 005C06DE fstp st0
@@ -2845,7 +2845,7 @@ void BroLvl_gela_WaitLoop_5C10C0(X86Context& c) {
     Push(c, c.eax);  // 005C1189 push eax
     W32(c.esp + 0x40u, c.ecx);  // 005C118A mov [esp+0x40], ecx
     CallAt(c, R32(0x922268u), 0x005C1194);  // 005C118E call [0x00922268]
-    x87_push(c, double(F(0x83EFCCu)));  // 005C1194 fld [0x0083EFCC]
+    x87_push(c, LdF(0x83EFCCu));  // 005C1194 fld [0x0083EFCC]
     c.esp = c.esp + 0x18u;  // 005C119A add esp, 0x18
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 005C119D fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 005C119F fstp st0
@@ -2885,7 +2885,7 @@ loc_005C11B0:
     Push(c, c.eax);  // 005C1228 push eax
     W32(c.esp + 0x44u, c.ecx);  // 005C1229 mov [esp+0x44], ecx
     CallAt(c, R32(0x922268u), 0x005C1233);  // 005C122D call [0x00922268]
-    x87_push(c, double(F(0x83EFCCu)));  // 005C1233 fld [0x0083EFCC]
+    x87_push(c, LdF(0x83EFCCu));  // 005C1233 fld [0x0083EFCC]
     c.esp = c.esp + 0x1Cu;  // 005C1239 add esp, 0x1C
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 005C123C fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 005C123E fstp st0

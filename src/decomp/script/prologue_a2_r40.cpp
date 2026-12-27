@@ -158,7 +158,7 @@ loc_00420084:
     SetLow8(c.eax, uint32_t(R8(c.esp + 0x60u)));  // 00420084 mov al, byte ptr [esp+0x60]
     if ((c.eax & 0xFF) == 0) {  // 0042008A jnz 0x004200C7
         W32(c.esp + 0x18u, c.esi);  // 0042008C mov [esp+0x18], esi
-        x87_push(c, double(F(c.esp + 0x18u)));  // 00420090 fld [esp+0x18]
+        x87_push(c, LdF(c.esp + 0x18u));  // 00420090 fld [esp+0x18]
         { uint32_t ea = (uint32_t)(0x83EB58u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00420094 fmul [0x0083EB58]
         c.ecx = c.esp + 0x28u;  // 0042009A lea ecx, [esp+0x28]
         Push(c, c.ecx);  // 0042009E push ecx

@@ -3154,7 +3154,7 @@ loc_00713470:
 loc_00713524:
     Push(c, c.edi);  // 00713524 push edi
     CallAt(c, R32(0x9228A4u), 0x0071352B);  // 00713525 call [0x009228A4]
-    x87_push(c, double(F(0x83EF10u)));  // 0071352B fld [0x0083EF10]
+    x87_push(c, LdF(0x83EF10u));  // 0071352B fld [0x0083EF10]
     c.esp = c.esp + 0x4u;  // 00713531 add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00713534 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00713536 fstp st0
@@ -3256,7 +3256,7 @@ loc_00713524:
     }
     Push(c, c.edi);  // 0071370D push edi
     CallAt(c, R32(0x9228A4u), 0x00713714);  // 0071370E call [0x009228A4]
-    x87_push(c, double(F(0x83EE38u)));  // 00713714 fld [0x0083EE38]
+    x87_push(c, LdF(0x83EE38u));  // 00713714 fld [0x0083EE38]
     c.esp = c.esp + 0x4u;  // 0071371A add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0071371D fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 0071371F fstp st0

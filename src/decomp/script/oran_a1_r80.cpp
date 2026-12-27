@@ -957,7 +957,7 @@ loc_00481970:
     CallAt(c, R32(0x92226Cu), 0x00481A03);  // 004819FD call [0x0092226C]
     c.eax = R32(c.esp + 0x30u);  // 00481A03 mov eax, [esp+0x30]
     W32(c.esp + 0x2Cu, c.eax);  // 00481A07 mov [esp+0x2C], eax
-    x87_push(c, double(F(c.esp + 0x2Cu)));  // 00481A0B fld [esp+0x2C]
+    x87_push(c, LdF(c.esp + 0x2Cu));  // 00481A0B fld [esp+0x2C]
     c.esp = c.esp + 0x18u;  // 00481A0F add esp, 0x18
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00481A12 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00481A14 fstp st0

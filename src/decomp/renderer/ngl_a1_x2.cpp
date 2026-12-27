@@ -36,7 +36,7 @@ inline X86Xmm& M128(uint32_t a) { return kernel::G<X86Xmm>(a); }
 // the shaders' clock (0x00901e90) moved on by `dt` (x87), the frame's four shader constants (0x00901ea0) set, and the
 // clock made the scene's time. Returns the clock's bits
 void nglAdvanceShaderTime(X86Context& c) {
-    x87_push(c, double(F(0x901E90u)));  // 00045640 fld [0x00901E90]
+    x87_push(c, LdF(0x901E90u));  // 00045640 fld [0x00901E90]
     c.eax = R32(c.esp + 0x4u);  // 00045646 mov eax, [esp+0x04]
     { uint32_t ea = (uint32_t)(c.esp + 0x8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0004564A fadd [esp+0x08]
     FstpF(c, 0x901E90u);  // 0004564E fstp [0x00901E90]
@@ -269,7 +269,7 @@ void nglNode_ViewDepth(X86Context& c) {
     MulPs(c.xmm[0], c.xmm[2]);  // 00046F6C mulps xmm0, xmm2
     AddPs(c.xmm[1], c.xmm[0]);  // 00046F6F addps xmm1, xmm0
     M128(c.esp + 0x40u) = c.xmm[1];  // 00046F72 movaps [esp+0x40], xmm1
-    x87_push(c, double(F(c.esp + 0x48u)));  // 00046F77 fld [esp+0x48]
+    x87_push(c, LdF(c.esp + 0x48u));  // 00046F77 fld [esp+0x48]
     { uint32_t ea = (uint32_t)(c.ecx + 0x20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00046F7B fadd [ecx+0x20]
     c.esi = Pop(c);  // 00046F7E pop esi
     c.esp = c.ebp;  // 00046F7F mov esp, ebp
@@ -390,8 +390,8 @@ loc_00065F90:
     CallAt(c, 0x001F0EFD, 0x00065FA0);  // 00065F9B call 0x001F0EFD
     FstpF(c, c.esp + 0x3Cu);  // 00065FA0 fstp [esp+0x3C]
     c.ecx = R32(c.esp + 0x30u);  // 00065FA4 mov ecx, [esp+0x30]
-    x87_push(c, double(F(c.esp + 0x18u)));  // 00065FA8 fld [esp+0x18]
-    x87_push(c, double(F(c.esp + 0x3Cu)));  // 00065FAC fld [esp+0x3C]
+    x87_push(c, LdF(c.esp + 0x18u));  // 00065FA8 fld [esp+0x18]
+    x87_push(c, LdF(c.esp + 0x3Cu));  // 00065FAC fld [esp+0x3C]
     c.eax = R32(c.esp + 0x3Cu);  // 00065FB0 mov eax, [esp+0x3C]
     c.esp = c.esp + 0x8u;  // 00065FB4 add esp, 0x08
     c.ecx = c.ecx + 1u;  // 00065FB7 inc ecx
@@ -420,8 +420,8 @@ loc_00065FDB:
     CallAt(c, 0x001F0EFD, 0x00066003);  // 00065FFE call 0x001F0EFD
     FstpF(c, c.esp + 0x48u);  // 00066003 fstp [esp+0x48]
     c.ecx = R32(c.esp + 0x38u);  // 00066007 mov ecx, [esp+0x38]
-    x87_push(c, double(F(c.esp + 0x20u)));  // 0006600B fld [esp+0x20]
-    x87_push(c, double(F(c.esp + 0x48u)));  // 0006600F fld [esp+0x48]
+    x87_push(c, LdF(c.esp + 0x20u));  // 0006600B fld [esp+0x20]
+    x87_push(c, LdF(c.esp + 0x48u));  // 0006600F fld [esp+0x48]
     c.esp = c.esp + 0x10u;  // 00066013 add esp, 0x10
     c.ecx = c.ecx + 1u;  // 00066016 inc ecx
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00066017 fcomip st0, st1
@@ -521,7 +521,7 @@ loc_0006614C:
         if (!(fa > fb)) {  // 00066163 jnbe 0x0006616B
             W32(c.esp + 0x38u, c.xmm[1].u[0]);  // 00066165 movss [esp+0x38], xmm1
         }
-        x87_push(c, double(F(c.esp + 0x38u)));  // 0006616B fld [esp+0x38]
+        x87_push(c, LdF(c.esp + 0x38u));  // 0006616B fld [esp+0x38]
         CallAt(c, 0x001F0BF4, 0x00066174);  // 0006616F call 0x001F0BF4
         W32(c.edi, c.eax);  // 00066174 mov [edi], eax
     }

@@ -553,7 +553,7 @@ struct Search {
             (f.consts[i] < 0x00011000u || f.consts[i] >= 0x009A1000u ? dict : globals).push_back(f.consts[i]);
         for (uint32_t v : {0u, 1u, 2u, 3u, 4u, 0xFFFFFFFFu, 0x80000000u, 0x7FFFFFFFu, 0xFFu, 0x100u, 0xFFFFu, 0x10000u}) dict.push_back(v);
         for (float x : {0.0f, -0.0f, 1.0f, -1.0f, 0.5f, -0.5f, 2.0f, 1e-6f, 1e6f, 1e30f, -1e30f, 1e-40f}) dict.push_back(FB(x));
-        for (uint32_t v : {0x7FC00000u, 0xFFC00000u, 0x7F800000u, 0xFF800000u}) dict.push_back(v);
+        for (uint32_t v : {0x7FC00000u, 0xFFC00000u, 0x7FA12345u, 0x7F800000u, 0xFF800000u}) dict.push_back(v);
     }
     static double Now() {
         timespec t;

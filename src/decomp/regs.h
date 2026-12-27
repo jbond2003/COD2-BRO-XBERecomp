@@ -5,6 +5,7 @@
 // anonymous namespace.
 #pragma once
 #include "decomp/decomp.h"
+#include "decomp/fpu.h"
 
 namespace decomp::regs {
 

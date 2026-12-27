@@ -430,20 +430,20 @@ void CG_DrawFrontBufferBlend(X86Context& c) {
         W32(0x95F648u, c.xmm[0].u[0]);  // 00277CDF movss [0x0095F648], xmm0
     }
     if (c.xmm[2].f[0] >= c.xmm[0].f[0]) goto loc_00277E63;  // 00277CEA jnb 0x00277E63
-    x87_push(c, double(F(0x8FEFD8u)));  // 00277CF0 fld [0x008FEFD8]
+    x87_push(c, LdF(0x8FEFD8u));  // 00277CF0 fld [0x008FEFD8]
     Push(c, c.ebx);  // 00277CF6 push ebx
     { uint32_t ea = (uint32_t)(0x83EB8Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00277CF7 fmul [0x0083EB8C]
     Push(c, c.esi);  // 00277CFD push esi
     CallAt(c, 0x001F0BF4, 0x00277D03);  // 00277CFE call 0x001F0BF4
-    x87_push(c, double(F(0x8FEFD4u)));  // 00277D03 fld [0x008FEFD4]
+    x87_push(c, LdF(0x8FEFD4u));  // 00277D03 fld [0x008FEFD4]
     { uint32_t ea = (uint32_t)(0x83EB8Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00277D09 fmul [0x0083EB8C]
     SetLow8(c.ebx, (c.eax & 0xFF));  // 00277D0F mov bl, al
     CallAt(c, 0x001F0BF4, 0x00277D16);  // 00277D11 call 0x001F0BF4
-    x87_push(c, double(F(0x8FEFD0u)));  // 00277D16 fld [0x008FEFD0]
+    x87_push(c, LdF(0x8FEFD0u));  // 00277D16 fld [0x008FEFD0]
     { uint32_t ea = (uint32_t)(0x83EB8Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00277D1C fmul [0x0083EB8C]
     W8(c.esp + 0x9u, uint8_t((c.eax & 0xFF)));  // 00277D22 mov byte ptr [esp+0x09], al
     CallAt(c, 0x001F0BF4, 0x00277D2B);  // 00277D26 call 0x001F0BF4
-    x87_push(c, double(F(0x8FEFDCu)));  // 00277D2B fld [0x008FEFDC]
+    x87_push(c, LdF(0x8FEFDCu));  // 00277D2B fld [0x008FEFDC]
     { uint32_t ea = (uint32_t)(0x83EB8Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00277D31 fmul [0x0083EB8C]
     W8(c.esp + 0xAu, uint8_t((c.eax & 0xFF)));  // 00277D37 mov byte ptr [esp+0x0A], al
     CallAt(c, 0x001F0BF4, 0x00277D40);  // 00277D3B call 0x001F0BF4
@@ -655,8 +655,8 @@ void CG_DrawDamageBlend(X86Context& c) {
     { uint32_t ea = (uint32_t)(0x972F80u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002780D9 fmul [0x00972F80]
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 002780DF fabs
     FstpF(c, c.esp);  // 002780E1 fstp [esp]
-    x87_push(c, double(F(0x83ECE8u)));  // 002780E4 fld [0x0083ECE8]
-    x87_push(c, double(F(c.esp)));  // 002780EA fld [esp]
+    x87_push(c, LdF(0x83ECE8u));  // 002780E4 fld [0x0083ECE8]
+    x87_push(c, LdF(c.esp));  // 002780EA fld [esp]
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 002780ED fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 002780EF fstp st0
     if (!(da > db)) {  // 002780F1 jnbe 0x002780F8
@@ -736,9 +736,9 @@ loc_002781D9:
 loc_002781E6:
     W32(0x9730BCu, c.xmm[0].u[0]);  // 002781E6 movss [0x009730BC], xmm0
 loc_002781EE:
-    { uint32_t ea = (uint32_t)(0x83ED20u); x87_push(c, kernel::G<double>(ea)); }  // 002781EE fld [0x0083ED20]
+    { uint32_t ea = (uint32_t)(0x83ED20u); x87_push(c, LdD(ea)); }  // 002781EE fld [0x0083ED20]
     c.esi = Pop(c);  // 002781F4 pop esi
-    x87_push(c, double(F(0x9730BCu)));  // 002781F5 fld [0x009730BC]
+    x87_push(c, LdF(0x9730BCu));  // 002781F5 fld [0x009730BC]
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 002781FB fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 002781FD fstp st0
     if (da > db) {  // 002781FF jbe 0x0027829B
@@ -801,14 +801,14 @@ void CG_CalcWeaponBob(X86Context& c) {
     float fa = 0, fb = 0;
     double da = 0, db = 0;
     c.esp = c.esp - 0x8u;  // 00278AE0 sub esp, 0x08
-    x87_push(c, double(F(0x94BC98u)));  // 00278AE3 fld [0x0094BC98]
+    x87_push(c, LdF(0x94BC98u));  // 00278AE3 fld [0x0094BC98]
     LoadSS(c, 6, R32(0x94BA58u));  // 00278AE9 movss xmm6, dword ptr [0x0094BA58]
     { uint32_t ea = (uint32_t)(0x83ED00u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00278AF1 fmul [0x0083ED00]
     c.xmm[1] = c.xmm[6];  // 00278AF7 movaps xmm1, xmm6
     { uint32_t ea = (uint32_t)(0x973A80u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00278AFA fadd [0x00973A80]
     { uint32_t ea = (uint32_t)(0x83EDACu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00278B00 fadd [0x0083EDAC]
     FstpF(c, c.esp);  // 00278B06 fstp [esp]
-    x87_push(c, double(F(0x94B308u)));  // 00278B09 fld [0x0094B308]
+    x87_push(c, LdF(0x94B308u));  // 00278B09 fld [0x0094B308]
     c.ecx = R32(c.esp);  // 00278B0F mov ecx, [esp]
     { uint32_t ea = (uint32_t)(0x973A84u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00278B12 fmul [0x00973A84]
     FstpF(c, c.esp + 0x4u);  // 00278B18 fstp [esp+0x04]
@@ -842,7 +842,7 @@ loc_00278B72:
         W32(c.esp + 0x4u, c.xmm[6].u[0]);  // 00278B87 movss [esp+0x04], xmm6
     }
     ua = c.eax; ub = c.ecx;
-    x87_push(c, double(F(c.esp)));  // 00278B8F fld [esp]
+    x87_push(c, LdF(c.esp));  // 00278B8F fld [esp]
     { ST(c, 0) = std::sin(ST(c, 0)); c.fsw &= ~0x400; }  // 00278B92 fsin
     LoadSS(c, 0, R32(c.esp));  // 00278B94 movss xmm0, dword ptr [esp]
     c.xmm[0].f[0] = c.xmm[0].f[0] - F(0x83EE4Cu);  // 00278B99 subss xmm0, [0x0083EE4C]
@@ -867,12 +867,12 @@ loc_00278BD3:
     if (fa > fb) {  // 00278BE0 jbe 0x00278BE8
         W32(c.esp + 0x4u, c.xmm[6].u[0]);  // 00278BE2 movss [esp+0x04], xmm6
     }
-    x87_push(c, double(F(c.esp)));  // 00278BE8 fld [esp]
+    x87_push(c, LdF(c.esp));  // 00278BE8 fld [esp]
     c.xmm[7] = X86Xmm{};  // 00278BEB xorps xmm7, xmm7
     { ST(c, 0) = std::sin(ST(c, 0)); c.fsw &= ~0x400; }  // 00278BEE fsin
     { uint32_t ea = (uint32_t)(c.esp); kernel::G<float>(ea) = (float)ST(c, 0); }  // 00278BF0 fst [esp]
     { uint32_t ea = (uint32_t)(c.esp + 0x4u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00278BF3 fmul [esp+0x04]
-    x87_push(c, double(F(0x83EAFCu)));  // 00278BF7 fld [0x0083EAFC]
+    x87_push(c, LdF(0x83EAFCu));  // 00278BF7 fld [0x0083EAFC]
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00278BFD fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00278BFF fstp st0
     if (!(da > db)) goto loc_00278C37;  // 00278C01 jbe 0x00278C37

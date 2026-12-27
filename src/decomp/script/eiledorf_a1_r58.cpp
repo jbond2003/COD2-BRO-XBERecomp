@@ -1124,7 +1124,7 @@ void BroLvl_eiledorf_VarsB_GetFloat(X86Context& c) {
     Push(c, c.ecx);  // 0075F589 push ecx
     c.ecx = c.eax;  // 0075F58A mov ecx, eax
     CallAt(c, 0x0045E8A0, 0x0075F591);  // 0075F58C call 0x0045E8A0
-    x87_push(c, double(F(c.eax)));  // 0075F591 fld [eax]
+    x87_push(c, LdF(c.eax));  // 0075F591 fld [eax]
     c.ecx = Pop(c);  // 0075F593 pop ecx
     return Ret(c);  // 0075F594 ret
 }
@@ -1381,7 +1381,7 @@ void BroLvl_eiledorf_VarsB_GetFloat_75F830(X86Context& c) {
     Push(c, c.ecx);  // 0075F849 push ecx
     c.ecx = c.eax;  // 0075F84A mov ecx, eax
     CallAt(c, 0x0045E8A0, 0x0075F851);  // 0075F84C call 0x0045E8A0
-    x87_push(c, double(F(c.eax)));  // 0075F851 fld [eax]
+    x87_push(c, LdF(c.eax));  // 0075F851 fld [eax]
     c.ecx = Pop(c);  // 0075F853 pop ecx
     return Ret(c);  // 0075F854 ret
 }

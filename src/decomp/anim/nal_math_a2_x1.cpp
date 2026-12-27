@@ -63,10 +63,10 @@ void NAL_IK_TwoBoneAngles(X86Context& c) {
     W32(c.esp + 0x18u, c.xmm[0].u[0]);  // 0009311D movss [esp+0x18], xmm0
     c.edx = R32(c.esp + 0x18u);  // 00093123 mov edx, [esp+0x18]
     W32(c.ecx + 0x8u, c.edx);  // 00093127 mov [ecx+0x08], edx
-    x87_push(c, double(F(c.eax + 0x8u)));  // 0009312A fld [eax+0x08]
-    x87_push(c, double(F(c.eax + 0x4u)));  // 0009312D fld [eax+0x04]
+    x87_push(c, LdF(c.eax + 0x8u));  // 0009312A fld [eax+0x08]
+    x87_push(c, LdF(c.eax + 0x4u));  // 0009312D fld [eax+0x04]
     LoadSS(c, 3, R32(c.eax));  // 00093130 movss xmm3, dword ptr [eax]
-    x87_push(c, double(F(c.eax)));  // 00093134 fld [eax]
+    x87_push(c, LdF(c.eax));  // 00093134 fld [eax]
     LoadSS(c, 2, R32(0x83EB20u));  // 00093136 movss xmm2, dword ptr [0x0083EB20]
     { double v = ST(c, 0); x87_push(c, v); }  // 0009313E fld st0
     c.xmm[0] = c.xmm[2];  // 00093140 movaps xmm0, xmm2
@@ -132,7 +132,7 @@ loc_000931FB:
     c.xmm[1] = c.xmm[2];  // 00093210 movaps xmm1, xmm2
 loc_00093213:
     W32(c.ecx, c.xmm[1].u[0]);  // 00093213 movss [ecx], xmm1
-    x87_push(c, double(F(c.eax)));  // 00093217 fld [eax]
+    x87_push(c, LdF(c.eax));  // 00093217 fld [eax]
     { double v = ST(c, 0); x87_push(c, v); }  // 00093219 fld st0
     c.edx = R32(c.esp + 0x34u);  // 0009321B mov edx, [esp+0x34]
     { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, X87Mul(d, s)); x87_pop(c); }  // 0009321F fmulp st1, st0
@@ -140,7 +140,7 @@ loc_00093213:
     { uint32_t ea = (uint32_t)(0x83EB20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87SubR(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00093225 fsubr [0x0083EB20]
     { ST(c, 0) = x87_prec(c, std::sqrt(ST(c, 0))); }  // 0009322B fsqrt
     FstpF(c, c.edx);  // 0009322D fstp [edx]
-    x87_push(c, double(F(c.ecx)));  // 0009322F fld [ecx]
+    x87_push(c, LdF(c.ecx));  // 0009322F fld [ecx]
     { double v = ST(c, 0); x87_push(c, v); }  // 00093231 fld st0
     { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, X87Mul(d, s)); x87_pop(c); }  // 00093233 fmulp st1, st0
     { uint32_t ea = (uint32_t)(0x83EB20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87SubR(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00093235 fsubr [0x0083EB20]

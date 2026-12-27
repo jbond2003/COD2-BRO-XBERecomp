@@ -93,7 +93,7 @@ loc_0009C88A:
     c.ecx = 0x909910u;  // 0009C8AA mov ecx, 0x909910
     CallAt(c, 0x0009C6E0, 0x0009C8B4);  // 0009C8AF call 0x0009C6E0
     { uint32_t ea = (uint32_t)(c.esp + 0xCu); kernel::G<float>(ea) = (float)ST_a2r21(c, 0); }  // 0009C8B4 fst [esp+0x0C]
-    x87_push(c, double(F(0x7C6490u)));  // 0009C8B8 fld [0x007C6490]
+    x87_push(c, LdF(0x7C6490u));  // 0009C8B8 fld [0x007C6490]
     LoadSS(c, 0, R32(c.esp + 0xCu));  // 0009C8BE movss xmm0, dword ptr [esp+0x0C]
     da = ST_a2r21(c, 0); db = ST_a2r21(c, 1); x87_pop(c);  // 0009C8C4 fcomip st0, st1
     { ST_a2r21(c, 0) = ST_a2r21(c, 0); x87_pop(c); }  // 0009C8C6 fstp st0

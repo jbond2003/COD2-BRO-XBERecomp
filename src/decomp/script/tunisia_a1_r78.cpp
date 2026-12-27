@@ -886,7 +886,7 @@ loc_004CB891:
     }
     Push(c, c.esi);  // 004CB8BC push esi
     CallAt(c, R32(0x922B38u), 0x004CB8C3);  // 004CB8BD call [0x00922B38]
-    x87_push(c, double(F(0x83EAFCu)));  // 004CB8C3 fld [0x0083EAFC]
+    x87_push(c, LdF(0x83EAFCu));  // 004CB8C3 fld [0x0083EAFC]
     c.esp = c.esp + 0x4u;  // 004CB8C9 add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 004CB8CC fucomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 004CB8CE fstp st0
@@ -917,7 +917,7 @@ loc_004CB891:
 loc_004CB925:
     Push(c, c.esi);  // 004CB925 push esi
     CallAt(c, R32(0x922B38u), 0x004CB92C);  // 004CB926 call [0x00922B38]
-    x87_push(c, double(F(0x83EAFCu)));  // 004CB92C fld [0x0083EAFC]
+    x87_push(c, LdF(0x83EAFCu));  // 004CB92C fld [0x0083EAFC]
     c.esp = c.esp + 0x4u;  // 004CB932 add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 004CB935 fucomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 004CB937 fstp st0

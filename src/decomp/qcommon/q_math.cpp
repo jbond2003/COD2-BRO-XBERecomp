@@ -562,11 +562,11 @@ inline void FstpF_eng_small6(X86Context& c, uint32_t a) {
 // Vec3_NormalizeX87 (002AE1E0): the vector at eax divided by its length (x87 sqrt, 1.0 over it in SSE) (in: EAX)
 void Vec3_NormalizeX87(X86Context& c) {
     Push(c, c.ecx);
-    x87_push(c, double(F(c.eax + 0x8u)));
+    x87_push(c, LdF(c.eax + 0x8u));
     LoadSS(c, 0, R32(0x83EB20u));
-    x87_push(c, double(F(c.eax + 0x4u)));
+    x87_push(c, LdF(c.eax + 0x4u));
     LoadSS(c, 1, R32(c.eax));
-    x87_push(c, double(F(c.eax)));
+    x87_push(c, LdF(c.eax));
     { double v = ST_eng_small6(c, 0); x87_push(c, v); }
     { double s = ST_eng_small6(c, 1); double d = ST_eng_small6(c, 0); ST_eng_small6(c, 0) = x87_prec(c, X87Mul(d, s)); }
     { double v = ST_eng_small6(c, 2); x87_push(c, v); }
@@ -595,9 +595,9 @@ void Vec3_NormalizeX87(X86Context& c) {
 // Vec2_NormalizeX87 (002AE240): the 2D vector at eax divided by its length (x87 sqrt, 1.0 over it in SSE) (in: EAX)
 void Vec2_NormalizeX87(X86Context& c) {
     Push(c, c.ecx);
-    x87_push(c, double(F(c.eax + 0x4u)));
+    x87_push(c, LdF(c.eax + 0x4u));
     LoadSS(c, 0, R32(0x83EB20u));
-    x87_push(c, double(F(c.eax)));
+    x87_push(c, LdF(c.eax));
     LoadSS(c, 1, R32(c.eax));
     { double v = ST_eng_small6(c, 0); x87_push(c, v); }
     { double s = ST_eng_small6(c, 1); double d = ST_eng_small6(c, 0); ST_eng_small6(c, 0) = x87_prec(c, X87Mul(d, s)); }
@@ -619,10 +619,10 @@ void Vec2_NormalizeX87(X86Context& c) {
 
 // Vec4_LengthX87 (002AE320): the length of the 4D vector at eax on the x87 stack (in: EAX)
 void Vec4_LengthX87(X86Context& c) {
-    x87_push(c, double(F(c.eax + 0xCu)));
-    x87_push(c, double(F(c.eax + 0x8u)));
-    x87_push(c, double(F(c.eax + 0x4u)));
-    x87_push(c, double(F(c.eax)));
+    x87_push(c, LdF(c.eax + 0xCu));
+    x87_push(c, LdF(c.eax + 0x8u));
+    x87_push(c, LdF(c.eax + 0x4u));
+    x87_push(c, LdF(c.eax));
     { double v = ST_eng_small6(c, 0); x87_push(c, v); }
     { double s = ST_eng_small6(c, 1); double d = ST_eng_small6(c, 0); ST_eng_small6(c, 0) = x87_prec(c, X87Mul(d, s)); }
     { double v = ST_eng_small6(c, 2); x87_push(c, v); }
@@ -645,11 +645,11 @@ void Vec4_LengthX87(X86Context& c) {
 // Vec4_NormalizeX87 (002AE5A0): the 4D vector at eax divided by its length (x87 sqrt, 1.0 over it in SSE) (in: EAX)
 void Vec4_NormalizeX87(X86Context& c) {
     Push(c, c.ecx);
-    x87_push(c, double(F(c.eax + 0xCu)));
+    x87_push(c, LdF(c.eax + 0xCu));
     LoadSS(c, 0, R32(0x83EB20u));
-    x87_push(c, double(F(c.eax + 0x8u)));
-    x87_push(c, double(F(c.eax + 0x4u)));
-    x87_push(c, double(F(c.eax)));
+    x87_push(c, LdF(c.eax + 0x8u));
+    x87_push(c, LdF(c.eax + 0x4u));
+    x87_push(c, LdF(c.eax));
     { double v = ST_eng_small6(c, 0); x87_push(c, v); }
     { double s = ST_eng_small6(c, 1); double d = ST_eng_small6(c, 0); ST_eng_small6(c, 0) = x87_prec(c, X87Mul(d, s)); }
     { double v = ST_eng_small6(c, 2); x87_push(c, v); }
@@ -765,7 +765,7 @@ namespace decomp::exact {
 [[maybe_unused]] static inline double& ST(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
 // Math_OneMinusSqrtOneMinus (002AFD60): 1 - sqrt(1 - x) of the argument on the x87 stack
 static void Math_OneMinusSqrtOneMinus(X86Context& c) {
-    x87_push(c, double(F(0x83EB20u)));  // 002AFD60 fld [0x0083EB20]
+    x87_push(c, LdF(0x83EB20u));  // 002AFD60 fld [0x0083EB20]
     { uint32_t ea = (uint32_t)(c.esp + 0x4u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002AFD66 fsub [esp+0x04]
     { ST(c, 0) = x87_prec(c, std::sqrt(ST(c, 0))); }  // 002AFD6A fsqrt
     { uint32_t ea = (uint32_t)(0x83EB20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87SubR(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002AFD6C fsubr [0x0083EB20]

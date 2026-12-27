@@ -154,10 +154,10 @@ loc_002ED279:
     W32(c.edx + 0xACu, c.xmm[0].u[0]);  // 002ED285 movss [edx+0xAC], xmm0
 loc_002ED28D:
     c.edi = R32(c.ebp);  // 002ED28D mov edi, [ebp]
-    x87_push(c, double(F(c.edi + 0xBCu)));  // 002ED290 fld [edi+0xBC]
+    x87_push(c, LdF(c.edi + 0xBCu));  // 002ED290 fld [edi+0xBC]
     { uint32_t ea = (uint32_t)(c.esp + 0x10u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002ED296 fsub [esp+0x10]
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 002ED29A fabs
-    x87_push(c, double(F(0x83EDC8u)));  // 002ED29C fld [0x0083EDC8]
+    x87_push(c, LdF(0x83EDC8u));  // 002ED29C fld [0x0083EDC8]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 002ED2A2 fxch st1
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 002ED2A4 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 002ED2A6 fstp st0

@@ -96,7 +96,7 @@ loc_002CDE8E:
 // +0x38) of width and height (+0x30, +0x34): it runs for seconds (its time +0x5c, cg.time 0x98540c plus them) and
 // fades over fade seconds (+0x60); its other fields cleared. eax, ecx, edx and xmm0 as the game leaves them
 void HudElem_SetShaderTimer(X86Context& c) {
-    x87_push(c, double(F(c.esp + 0xCu)));  // 00301D30 fld [esp+0x0C]
+    x87_push(c, LdF(c.esp + 0xCu));  // 00301D30 fld [esp+0x0C]
     Push(c, c.ebx);  // 00301D34 push ebx
     { uint32_t ea = (uint32_t)(0x83EB9Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00301D35 fmul [0x0083EB9C]
     Push(c, c.esi);  // 00301D3B push esi
@@ -108,7 +108,7 @@ void HudElem_SetShaderTimer(X86Context& c) {
     { uint32_t ea = (uint32_t)(c.esp); kernel::G<double>(ea) = ST(c, 0); x87_pop(c); }  // 00301D4B fstp [esp]
     CallAt(c, 0x001EF3FD, 0x00301D53);  // 00301D4E call 0x001EF3FD
     CallAt(c, 0x001F0BF4, 0x00301D58);  // 00301D53 call 0x001F0BF4
-    x87_push(c, double(F(c.esp + 0x24u)));  // 00301D58 fld [esp+0x24]
+    x87_push(c, LdF(c.esp + 0x24u));  // 00301D58 fld [esp+0x24]
     { uint32_t ea = (uint32_t)(0x83EB9Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00301D5C fmul [0x0083EB9C]
     c.edi = c.eax;  // 00301D62 mov edi, eax
     { uint32_t ea = (uint32_t)(c.esp); kernel::G<double>(ea) = ST(c, 0); x87_pop(c); }  // 00301D64 fstp [esp]

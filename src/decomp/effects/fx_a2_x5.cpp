@@ -1754,28 +1754,28 @@ void Quat_FromAxisAngle(X86Context& c) {
     c.xmm[1] = M128(c.eax);  // 0009FEE7 movaps xmm1, [eax]
     MulPs(c.xmm[0], c.xmm[1]);  // 0009FEEA mulps xmm0, xmm1
     M128(c.esp + 0x3Cu) = c.xmm[0];  // 0009FEED movaps [esp+0x3C], xmm0
-    x87_push(c, double(F(c.esp + 0x44u)));  // 0009FEF2 fld [esp+0x44]
+    x87_push(c, LdF(c.esp + 0x44u));  // 0009FEF2 fld [esp+0x44]
     { uint32_t ea = (uint32_t)(c.esp + 0x44u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0009FEF6 fmul [esp+0x44]
     c.esp = c.esp + 0xCu;  // 0009FEFA add esp, 0x0C
-    x87_push(c, double(F(c.esp + 0x24u)));  // 0009FEFD fld [esp+0x24]
+    x87_push(c, LdF(c.esp + 0x24u));  // 0009FEFD fld [esp+0x24]
     c.eax = c.esi;  // 0009FF01 mov eax, esi
     { uint32_t ea = (uint32_t)(c.esp + 0x24u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0009FF03 fmul [esp+0x24]
     { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, X87Add(d, s)); x87_pop(c); }  // 0009FF07 faddp st1, st0
-    x87_push(c, double(F(c.esp + 0x10u)));  // 0009FF09 fld [esp+0x10]
+    x87_push(c, LdF(c.esp + 0x10u));  // 0009FF09 fld [esp+0x10]
     { uint32_t ea = (uint32_t)(c.esp + 0x10u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0009FF0D fmul [esp+0x10]
     { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, X87Add(d, s)); x87_pop(c); }  // 0009FF11 faddp st1, st0
-    x87_push(c, double(F(c.esp + 0x8u)));  // 0009FF13 fld [esp+0x08]
+    x87_push(c, LdF(c.esp + 0x8u));  // 0009FF13 fld [esp+0x08]
     { uint32_t ea = (uint32_t)(c.esp + 0x8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0009FF17 fmul [esp+0x08]
     { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, X87Add(d, s)); x87_pop(c); }  // 0009FF1B faddp st1, st0
     { ST(c, 0) = x87_prec(c, std::sqrt(ST(c, 0))); }  // 0009FF1D fsqrt
     { uint32_t ea = (uint32_t)(0x83EB20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87DivR(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0009FF1F fdivr [0x0083EB20]
-    x87_push(c, double(F(c.esp + 0x10u)));  // 0009FF25 fld [esp+0x10]
+    x87_push(c, LdF(c.esp + 0x10u));  // 0009FF25 fld [esp+0x10]
     { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s)); }  // 0009FF29 fmul st0, st1
     FstpF(c, c.esi);  // 0009FF2B fstp [esi]
-    x87_push(c, double(F(c.esp + 0x24u)));  // 0009FF2D fld [esp+0x24]
+    x87_push(c, LdF(c.esp + 0x24u));  // 0009FF2D fld [esp+0x24]
     { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s)); }  // 0009FF31 fmul st0, st1
     FstpF(c, c.esi + 0x4u);  // 0009FF33 fstp [esi+0x04]
-    x87_push(c, double(F(c.esp + 0x38u)));  // 0009FF36 fld [esp+0x38]
+    x87_push(c, LdF(c.esp + 0x38u));  // 0009FF36 fld [esp+0x38]
     { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s)); }  // 0009FF3A fmul st0, st1
     FstpF(c, c.esi + 0x8u);  // 0009FF3C fstp [esi+0x08]
     { uint32_t ea = (uint32_t)(c.esp + 0x8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0009FF3F fmul [esp+0x08]
@@ -2077,7 +2077,7 @@ loc_000A11D3:
 void ExpScale(X86Context& c) {
     uint32_t ua = 0, ub = 0;
     c.ecx = R32(c.ecx + 0x4u);  // 000A11E0 mov ecx, [ecx+0x04]
-    x87_push(c, double(F(c.ecx + 0x8u)));  // 000A11E3 fld [ecx+0x08]
+    x87_push(c, LdF(c.ecx + 0x8u));  // 000A11E3 fld [ecx+0x08]
     c.eax = R32(c.esp + 0xCu);  // 000A11E6 mov eax, [esp+0x0C]
     { x87_push(c, 0.693147180559945309417); }  // 000A11EA fldln2
     c.ecx = uint32_t(R8(c.eax + 0x8Du));  // 000A11EC movzx ecx, byte ptr [eax+0x8D]
@@ -2092,7 +2092,7 @@ void ExpScale(X86Context& c) {
     ua = c.eax; ub = c.ecx;
     c.esi = Pop(c);  // 000A120C pop esi
     { uint32_t ea = (uint32_t)(c.esp + 0x18u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 000A120D fmul [esp+0x18]
-    x87_push(c, double(F(0x83EB24u)));  // 000A1211 fld [0x0083EB24]
+    x87_push(c, LdF(0x83EB24u));  // 000A1211 fld [0x0083EB24]
     { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s)); }  // 000A1217 fmul st0, st1
     { uint32_t ea = (uint32_t)(0x83EB20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 000A1219 fadd [0x0083EB20]
     { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s)); }  // 000A121F fmul st0, st1

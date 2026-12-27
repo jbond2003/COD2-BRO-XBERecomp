@@ -3919,7 +3919,7 @@ loc_0030CA1A:
     c.ecx = c.eax;  // 0030CA6F mov ecx, eax
     CallAt(c, R32(c.edx + 0x9Cu), 0x0030CA77);  // 0030CA71 call [edx+0x9C]
     { uint32_t ea = (uint32_t)(c.edi + 0x198u); kernel::G<float>(ea) = (float)ST(c, 0); }  // 0030CA77 fst [edi+0x198]
-    x87_push(c, double(F(0x83EC64u)));  // 0030CA7D fld [0x0083EC64]
+    x87_push(c, LdF(0x83EC64u));  // 0030CA7D fld [0x0083EC64]
     W32(c.esp + 0x10u, 0xEu);  // 0030CA83 mov dword ptr [esp+0x10], 0x0E
     { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s)); }  // 0030CA8B fsub st0, st1
     FstpF(c, c.esp + 0xCu);  // 0030CA8D fstp [esp+0x0C]
@@ -4086,9 +4086,9 @@ void UIList_UpdateScrollLayout(X86Context& c) {
     CallAt(c, R32(c.edx + 0x9Cu), 0x0030C75E);  // 0030C758 call [edx+0x9C]
     { uint32_t ea = (uint32_t)(c.esp + 0x10u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0030C75E fadd [esp+0x10]
     FstpF(c, c.esp + 0x4u);  // 0030C762 fstp [esp+0x04]
-    x87_push(c, double(F(0x83EC64u)));  // 0030C766 fld [0x0083EC64]
+    x87_push(c, LdF(0x83EC64u));  // 0030C766 fld [0x0083EC64]
     LoadSS(c, 0, R32(c.esp + 0x4u));  // 0030C76C movss xmm0, dword ptr [esp+0x04]
-    x87_push(c, double(F(c.esp + 0x4u)));  // 0030C772 fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 0030C772 fld [esp+0x04]
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0030C776 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 0030C778 fstp st0
     if (da > db) {  // 0030C77A jbe 0x0030C785
@@ -4192,7 +4192,7 @@ loc_0030C7E0:
     c.edx = R32(c.ecx);  // 0030C8BC mov edx, [ecx]
     Push(c, c.eax);  // 0030C8BE push eax
     CallAt(c, R32(c.edx + 0x7Cu), 0x0030C8C2);  // 0030C8BF call [edx+0x7C]
-    x87_push(c, double(F(c.edi + 0x1A4u)));  // 0030C8C2 fld [edi+0x1A4]
+    x87_push(c, LdF(c.edi + 0x1A4u));  // 0030C8C2 fld [edi+0x1A4]
     { uint32_t ea = (uint32_t)(0x83EB10u); double s = kernel::G<double>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint64_t>(ea)))); }  // 0030C8C8 fsub [0x0083EB10]
     c.ecx = R32(c.edi + 0x190u);  // 0030C8CE mov ecx, [edi+0x190]
     { uint32_t ea = (uint32_t)(c.esp + 0xCu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0030C8D4 fmul [esp+0x0C]
@@ -4202,7 +4202,7 @@ loc_0030C7E0:
     { uint32_t ea = (uint32_t)(0x83EB10u); double s = kernel::G<double>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint64_t>(ea)))); }  // 0030C8E2 fadd [0x0083EB10]
     FstpF(c, c.esp);  // 0030C8E8 fstp [esp]
     CallAt(c, R32(c.edx + 0x64u), 0x0030C8EE);  // 0030C8EB call [edx+0x64]
-    x87_push(c, double(F(c.edi + 0x1A4u)));  // 0030C8EE fld [edi+0x1A4]
+    x87_push(c, LdF(c.edi + 0x1A4u));  // 0030C8EE fld [edi+0x1A4]
     c.eax = R32(c.edi + 0x190u);  // 0030C8F4 mov eax, [edi+0x190]
     { uint32_t ea = (uint32_t)(0x83EB10u); double s = kernel::G<double>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint64_t>(ea)))); }  // 0030C8FA fsub [0x0083EB10]
     c.ecx = R32(c.edi + c.eax * 4 + 0x74u);  // 0030C900 mov ecx, [edi+eax*4+0x74]
@@ -4213,7 +4213,7 @@ loc_0030C7E0:
     FstpF(c, c.esp);  // 0030C911 fstp [esp]
     CallAt(c, R32(c.edx + 0x64u), 0x0030C917);  // 0030C914 call [edx+0x64]
     c.eax = R32(c.edi + 0x194u);  // 0030C917 mov eax, [edi+0x194]
-    x87_push(c, double(F(c.esp + 0xCu)));  // 0030C91D fld [esp+0x0C]
+    x87_push(c, LdF(c.esp + 0xCu));  // 0030C91D fld [esp+0x0C]
     c.ecx = R32(c.edi + c.eax * 4 + 0xACu);  // 0030C921 mov ecx, [edi+eax*4+0xAC]
     { uint32_t ea = (uint32_t)(0x83EB10u); double s = kernel::G<double>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87SubR(d, s, IsSNaN(kernel::G<uint64_t>(ea)))); }  // 0030C928 fsubr [0x0083EB10]
     c.edx = R32(c.ecx);  // 0030C92E mov edx, [ecx]
@@ -4221,7 +4221,7 @@ loc_0030C7E0:
     { uint32_t ea = (uint32_t)(c.esp + 0x14u); kernel::G<double>(ea) = ST(c, 0); }  // 0030C931 fst [esp+0x14]
     FstpF(c, c.esp);  // 0030C935 fstp [esp]
     CallAt(c, R32(c.edx + 0x7Cu), 0x0030C93B);  // 0030C938 call [edx+0x7C]
-    x87_push(c, double(F(c.edi + 0x1A4u)));  // 0030C93B fld [edi+0x1A4]
+    x87_push(c, LdF(c.edi + 0x1A4u));  // 0030C93B fld [edi+0x1A4]
     c.eax = R32(c.edi + 0x194u);  // 0030C941 mov eax, [edi+0x194]
     { uint32_t ea = (uint32_t)(0x83EB10u); double s = kernel::G<double>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint64_t>(ea)))); }  // 0030C947 fsub [0x0083EB10]
     c.ecx = R32(c.edi + c.eax * 4 + 0xACu);  // 0030C94D mov ecx, [edi+eax*4+0xAC]
@@ -4231,7 +4231,7 @@ loc_0030C7E0:
     { uint32_t ea = (uint32_t)(0x83EB10u); double s = kernel::G<double>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint64_t>(ea)))); }  // 0030C95B fadd [0x0083EB10]
     FstpF(c, c.esp);  // 0030C961 fstp [esp]
     CallAt(c, R32(c.edx + 0x64u), 0x0030C967);  // 0030C964 call [edx+0x64]
-    x87_push(c, double(F(c.edi + 0x1A4u)));  // 0030C967 fld [edi+0x1A4]
+    x87_push(c, LdF(c.edi + 0x1A4u));  // 0030C967 fld [edi+0x1A4]
     c.eax = R32(c.edi + 0x194u);  // 0030C96D mov eax, [edi+0x194]
     { uint32_t ea = (uint32_t)(0x83EB10u); double s = kernel::G<double>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint64_t>(ea)))); }  // 0030C973 fsub [0x0083EB10]
     c.ecx = R32(c.edi + c.eax * 4 + 0x74u);  // 0030C979 mov ecx, [edi+eax*4+0x74]
@@ -4480,9 +4480,9 @@ loc_0030EB02:
 // LoadSicilyMenu_SetProgress (00313240): the Sicily loading screen (eax, missions 6 .. 8) told the load progress in the argument (ret 4): at 2.0 (done) the mission's picture (+0x98, +0x9c, +0xa0) set to white (0x98b814, once) and the missions shown in full (LoadSicilyMenu_ShowMissions); else the bar grown to the progress (+0x44) and on the loading screen (0x95f8fc state 4) the screen updated twice
 void LoadSicilyMenu_SetProgress(X86Context& c) {
     double da = 0, db = 0;
-    x87_push(c, double(F(c.esp + 0x4u)));  // 00313240 fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 00313240 fld [esp+0x04]
     Push(c, c.ebx);  // 00313244 push ebx
-    { uint32_t ea = (uint32_t)(0x83ED38u); x87_push(c, kernel::G<double>(ea)); }  // 00313245 fld [0x0083ED38]
+    { uint32_t ea = (uint32_t)(0x83ED38u); x87_push(c, LdD(ea)); }  // 00313245 fld [0x0083ED38]
     Push(c, c.edi);  // 0031324B push edi
     da = ST_a3r8(c, 0); db = ST_a3r8(c, 1); x87_pop(c);  // 0031324C fucomip st0, st1
     { ST_a3r8(c, 0) = ST_a3r8(c, 0); x87_pop(c); }  // 0031324E fstp st0
@@ -4550,9 +4550,9 @@ loc_00313314:
 // LoadAfricaMenu_SetProgress (003134E0): the Africa loading screen (eax, missions 1 .. 5) told the load progress in the argument (ret 4): at 2.0 (done) the mission's picture (+0x10c .. +0x11c) set to white (0x98b824, once) and the missions shown in full (LoadAfricaMenu_ShowMissions); else the bar grown to the progress (+0x44) and on the loading screen (0x95f8fc state 3) the screen updated twice
 void LoadAfricaMenu_SetProgress(X86Context& c) {
     double da = 0, db = 0;
-    x87_push(c, double(F(c.esp + 0x4u)));  // 003134E0 fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 003134E0 fld [esp+0x04]
     Push(c, c.ebx);  // 003134E4 push ebx
-    { uint32_t ea = (uint32_t)(0x83ED38u); x87_push(c, kernel::G<double>(ea)); }  // 003134E5 fld [0x0083ED38]
+    { uint32_t ea = (uint32_t)(0x83ED38u); x87_push(c, LdD(ea)); }  // 003134E5 fld [0x0083ED38]
     Push(c, c.edi);  // 003134EB push edi
     da = ST_a3r8(c, 0); db = ST_a3r8(c, 1); x87_pop(c);  // 003134EC fucomip st0, st1
     { ST_a3r8(c, 0) = ST_a3r8(c, 0); x87_pop(c); }  // 003134EE fstp st0

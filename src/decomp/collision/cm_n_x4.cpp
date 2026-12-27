@@ -35,16 +35,16 @@ void Func_000B0060(X86Context& c) {
     float fa = 0, fb = 0;
     double da = 0, db = 0;
     c.eax = R32(c.esp + 0xCu);  // 000B0060 mov eax, [esp+0x0C]
-    x87_push(c, double(F(c.eax)));  // 000B0064 fld [eax]
+    x87_push(c, LdF(c.eax));  // 000B0064 fld [eax]
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 000B0066 fabs
-    x87_push(c, double(F(c.eax + 0x4u)));  // 000B0068 fld [eax+0x04]
+    x87_push(c, LdF(c.eax + 0x4u));  // 000B0068 fld [eax+0x04]
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 000B006B fabs
     { uint32_t ea = (uint32_t)(c.esp + 0xCu); kernel::G<float>(ea) = (float)ST(c, 0); }  // 000B006D fst [esp+0x0C]
     { double v = ST(c, 1); x87_push(c, v); }  // 000B0071 fld st1
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 000B0073 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 000B0075 fstp st0
     if (da > db) {  // 000B0077 jbe 0x000B0096
-        x87_push(c, double(F(c.eax + 0x8u)));  // 000B0079 fld [eax+0x08]
+        x87_push(c, LdF(c.eax + 0x8u));  // 000B0079 fld [eax+0x08]
         c.edx = 0x1u;  // 000B007C mov edx, 0x01
         { ST(c, 0) = std::fabs(ST(c, 0)); }  // 000B0081 fabs
         { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 000B0083 fxch st1
@@ -59,10 +59,10 @@ void Func_000B0060(X86Context& c) {
     }
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 000B0096 fstp st0
     c.edx = 0u;  // 000B0098 xor edx, edx
-    x87_push(c, double(F(c.eax + 0x8u)));  // 000B009A fld [eax+0x08]
+    x87_push(c, LdF(c.eax + 0x8u));  // 000B009A fld [eax+0x08]
     c.ecx = 0x2u;  // 000B009D mov ecx, 0x02
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 000B00A2 fabs
-    x87_push(c, double(F(c.esp + 0xCu)));  // 000B00A4 fld [esp+0x0C]
+    x87_push(c, LdF(c.esp + 0xCu));  // 000B00A4 fld [esp+0x0C]
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 000B00A8 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 000B00AA fstp st0
     if (da > db) goto loc_000B00B3;  // 000B00AC jnbe 0x000B00B3

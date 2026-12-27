@@ -17,7 +17,7 @@ inline double& ST(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
 // PushX87 (00011020)
 // the answer pushed on the x87 stack, as the game's builtins return it
 void PushX87(X86Context& c) {
-    x87_push(c, double(F(c.esp + 0x4u)));  // 00011020 fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 00011020 fld [esp+0x04]
     { ST(c, 0) = std::sin(ST(c, 0)); c.fsw &= ~0x400; }  // 00011024 fsin
     return Ret(c);  // 00011026 ret
 }
@@ -25,7 +25,7 @@ void PushX87(X86Context& c) {
 // PushX87_00011030 (00011030)
 // the answer pushed on the x87 stack, as the game's builtins return it
 void PushX87_00011030(X86Context& c) {
-    x87_push(c, double(F(c.esp + 0x4u)));  // 00011030 fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 00011030 fld [esp+0x04]
     { ST(c, 0) = std::tan(ST(c, 0)); x87_push(c, 1.0); c.fsw &= ~0x400; }  // 00011034 fptan
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00011036 fstp st0
     return Ret(c);  // 00011038 ret

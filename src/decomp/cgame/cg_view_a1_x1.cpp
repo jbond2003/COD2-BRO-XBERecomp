@@ -47,51 +47,51 @@ void PerpendicularVector(X86Context& c) {
     c.edx = R32(c.eax);  // 0029A233 mov edx, [eax]
     LoadSS(c, 1, R32(0x83EB20u));  // 0029A235 movss xmm1, dword ptr [0x0083EB20]
     W32(c.esp, c.edx);  // 0029A23D mov [esp], edx
-    x87_push(c, double(F(c.esp)));  // 0029A240 fld [esp]
+    x87_push(c, LdF(c.esp));  // 0029A240 fld [esp]
     c.ecx = 0u;  // 0029A243 xor ecx, ecx
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 0029A245 fabs
     W32(c.esp + 0x4u, c.xmm[1].u[0]);  // 0029A247 movss [esp+0x04], xmm1
     FstpF(c, c.esp + 0x8u);  // 0029A24D fstp [esp+0x08]
-    x87_push(c, double(F(c.esp + 0x8u)));  // 0029A251 fld [esp+0x08]
-    x87_push(c, double(F(0x83EB20u)));  // 0029A255 fld [0x0083EB20]
+    x87_push(c, LdF(c.esp + 0x8u));  // 0029A251 fld [esp+0x08]
+    x87_push(c, LdF(0x83EB20u));  // 0029A255 fld [0x0083EB20]
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0029A25B fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 0029A25D fstp st0
     if (da > db) {  // 0029A25F jbe 0x0029A27B
         c.ecx = c.edx;  // 0029A261 mov ecx, edx
         W32(c.esp + 0x8u, c.ecx);  // 0029A263 mov [esp+0x08], ecx
-        x87_push(c, double(F(c.esp + 0x8u)));  // 0029A267 fld [esp+0x08]
+        x87_push(c, LdF(c.esp + 0x8u));  // 0029A267 fld [esp+0x08]
         c.ecx = 0u;  // 0029A26B xor ecx, ecx
         { ST(c, 0) = std::fabs(ST(c, 0)); }  // 0029A26D fabs
         FstpF(c, c.esp + 0x4u);  // 0029A26F fstp [esp+0x04]
-        x87_push(c, double(F(c.esp + 0x4u)));  // 0029A273 fld [esp+0x04]
+        x87_push(c, LdF(c.esp + 0x4u));  // 0029A273 fld [esp+0x04]
         FstpF(c, c.esp + 0x4u);  // 0029A277 fstp [esp+0x04]
     }
     c.edx = R32(c.eax + 0x4u);  // 0029A27B mov edx, [eax+0x04]
     W32(c.esp, c.edx);  // 0029A27E mov [esp], edx
-    x87_push(c, double(F(c.esp)));  // 0029A281 fld [esp]
+    x87_push(c, LdF(c.esp));  // 0029A281 fld [esp]
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 0029A284 fabs
     FstpF(c, c.esp + 0xCu);  // 0029A286 fstp [esp+0x0C]
-    x87_push(c, double(F(c.esp + 0xCu)));  // 0029A28A fld [esp+0x0C]
-    x87_push(c, double(F(c.esp + 0x4u)));  // 0029A28E fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0xCu));  // 0029A28A fld [esp+0x0C]
+    x87_push(c, LdF(c.esp + 0x4u));  // 0029A28E fld [esp+0x04]
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0029A292 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 0029A294 fstp st0
     if (da > db) {  // 0029A296 jbe 0x0029A2B5
         c.ecx = c.edx;  // 0029A298 mov ecx, edx
         W32(c.esp + 0x8u, c.ecx);  // 0029A29A mov [esp+0x08], ecx
-        x87_push(c, double(F(c.esp + 0x8u)));  // 0029A29E fld [esp+0x08]
+        x87_push(c, LdF(c.esp + 0x8u));  // 0029A29E fld [esp+0x08]
         c.ecx = 0x1u;  // 0029A2A2 mov ecx, 0x01
         { ST(c, 0) = std::fabs(ST(c, 0)); }  // 0029A2A7 fabs
         FstpF(c, c.esp + 0xCu);  // 0029A2A9 fstp [esp+0x0C]
-        x87_push(c, double(F(c.esp + 0xCu)));  // 0029A2AD fld [esp+0x0C]
+        x87_push(c, LdF(c.esp + 0xCu));  // 0029A2AD fld [esp+0x0C]
         FstpF(c, c.esp + 0x4u);  // 0029A2B1 fstp [esp+0x04]
     }
     c.edx = R32(c.eax + 0x8u);  // 0029A2B5 mov edx, [eax+0x08]
     W32(c.esp, c.edx);  // 0029A2B8 mov [esp], edx
-    x87_push(c, double(F(c.esp)));  // 0029A2BB fld [esp]
+    x87_push(c, LdF(c.esp));  // 0029A2BB fld [esp]
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 0029A2BE fabs
     FstpF(c, c.esp + 0xCu);  // 0029A2C0 fstp [esp+0x0C]
-    x87_push(c, double(F(c.esp + 0xCu)));  // 0029A2C4 fld [esp+0x0C]
-    x87_push(c, double(F(c.esp + 0x4u)));  // 0029A2C8 fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0xCu));  // 0029A2C4 fld [esp+0x0C]
+    x87_push(c, LdF(c.esp + 0x4u));  // 0029A2C8 fld [esp+0x04]
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0029A2CC fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 0029A2CE fstp st0
     if (da > db) {  // 0029A2D0 jbe 0x0029A2D7
@@ -145,7 +145,7 @@ void PerpendicularVector(X86Context& c) {
     c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[5].f[0]);  // 0029A398 mulss xmm1, xmm5
     c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 0029A39C addss xmm0, xmm1
     W32(c.esp + 0x4u, c.xmm[0].u[0]);  // 0029A3A0 movss [esp+0x04], xmm0
-    x87_push(c, double(F(c.esp + 0x4u)));  // 0029A3A6 fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 0029A3A6 fld [esp+0x04]
     W32(c.esp + 0x8u, c.xmm[7].u[0]);  // 0029A3AA movss [esp+0x08], xmm7
     W32(c.esi, c.xmm[7].u[0]);  // 0029A3B0 movss [esi], xmm7
     W32(c.esp, c.xmm[5].u[0]);  // 0029A3B4 movss [esp], xmm5
@@ -154,10 +154,10 @@ void PerpendicularVector(X86Context& c) {
     W32(c.esi + 0x8u, c.xmm[6].u[0]);  // 0029A3C4 movss [esi+0x08], xmm6
     CallAt(c, 0x0033ACF4, 0x0029A3CE);  // 0029A3C9 call 0x0033ACF4
     FstpF(c, c.esp + 0xCu);  // 0029A3CE fstp [esp+0x0C]
-    x87_push(c, double(F(c.esp + 0xCu)));  // 0029A3D2 fld [esp+0x0C]
+    x87_push(c, LdF(c.esp + 0xCu));  // 0029A3D2 fld [esp+0x0C]
     FstpF(c, c.esp + 0x4u);  // 0029A3D6 fstp [esp+0x04]
-    x87_push(c, double(F(0x83EAFCu)));  // 0029A3DA fld [0x0083EAFC]
-    x87_push(c, double(F(c.esp + 0x4u)));  // 0029A3E0 fld [esp+0x04]
+    x87_push(c, LdF(0x83EAFCu));  // 0029A3DA fld [0x0083EAFC]
+    x87_push(c, LdF(c.esp + 0x4u));  // 0029A3E0 fld [esp+0x04]
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0029A3E4 fucomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 0029A3E6 fstp st0
     SetHigh8(c.eax, LahfOf(da, db));  // 0029A3E8 lahf

@@ -6379,7 +6379,7 @@ void MatrixToAngles(X86Context& c) {
     c.edi = c.eax;  // 002A26A5 mov edi, eax
     c.esi = c.ecx;  // 002A26A7 mov esi, ecx
     CallAt(c, 0x002A0850, 0x002A26AE);  // 002A26A9 call 0x002A0850
-    x87_push(c, double(F(c.edi + 0x4u)));  // 002A26AE fld [edi+0x04]
+    x87_push(c, LdF(c.edi + 0x4u));  // 002A26AE fld [edi+0x04]
     { ST(c, 0) = -ST(c, 0); }  // 002A26B1 fchs
     LoadSS(c, 0, R32(c.esi + 0x10u));  // 002A26B3 movss xmm0, dword ptr [esi+0x10]
     { uint32_t ea = (uint32_t)(0x83ED00u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002A26B8 fmul [0x0083ED00]
@@ -6395,7 +6395,7 @@ void MatrixToAngles(X86Context& c) {
     Push(c, c.eax);  // 002A26EC push eax
     c.eax = c.esp + 0x14u;  // 002A26ED lea eax, [esp+0x14]
     CallAt(c, 0x000110F0, 0x002A26F6);  // 002A26F1 call 0x000110F0
-    x87_push(c, double(F(c.edi)));  // 002A26F6 fld [edi]
+    x87_push(c, LdF(c.edi));  // 002A26F6 fld [edi]
     { ST(c, 0) = -ST(c, 0); }  // 002A26F8 fchs
     LoadSS(c, 0, R32(c.esp + 0x10u));  // 002A26FA movss xmm0, dword ptr [esp+0x10]
     { uint32_t ea = (uint32_t)(0x83ED00u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002A2700 fmul [0x0083ED00]
@@ -6472,7 +6472,7 @@ void MatrixToAngles_002A27F0(X86Context& c) {
     c.edi = c.eax;  // 002A27F5 mov edi, eax
     c.esi = c.ecx;  // 002A27F7 mov esi, ecx
     CallAt(c, 0x002A0850, 0x002A27FE);  // 002A27F9 call 0x002A0850
-    x87_push(c, double(F(c.edi + 0x4u)));  // 002A27FE fld [edi+0x04]
+    x87_push(c, LdF(c.edi + 0x4u));  // 002A27FE fld [edi+0x04]
     { ST(c, 0) = -ST(c, 0); }  // 002A2801 fchs
     LoadSS(c, 0, R32(c.esi + 0xCu));  // 002A2803 movss xmm0, dword ptr [esi+0x0C]
     { uint32_t ea = (uint32_t)(0x83ED00u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002A2808 fmul [0x0083ED00]
@@ -6488,7 +6488,7 @@ void MatrixToAngles_002A27F0(X86Context& c) {
     Push(c, c.eax);  // 002A283C push eax
     c.eax = c.esp + 0x14u;  // 002A283D lea eax, [esp+0x14]
     CallAt(c, 0x000110F0, 0x002A2846);  // 002A2841 call 0x000110F0
-    x87_push(c, double(F(c.edi)));  // 002A2846 fld [edi]
+    x87_push(c, LdF(c.edi));  // 002A2846 fld [edi]
     { ST(c, 0) = -ST(c, 0); }  // 002A2848 fchs
     LoadSS(c, 0, R32(c.esp + 0x10u));  // 002A284A movss xmm0, dword ptr [esp+0x10]
     { uint32_t ea = (uint32_t)(0x83ED00u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002A2850 fmul [0x0083ED00]

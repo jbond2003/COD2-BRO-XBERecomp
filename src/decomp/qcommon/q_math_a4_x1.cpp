@@ -537,7 +537,7 @@ void ClampChar(X86Context& c) {
 // forward (esi) and right (edi) vectors in the plane when each is set (in: ESI, EDI)
 void AngleVectors2D(X86Context& c) {
     Push(c, c.ecx);  // 002A2940 push ecx
-    x87_push(c, double(F(c.esp + 0x8u)));  // 002A2941 fld [esp+0x08]
+    x87_push(c, LdF(c.esp + 0x8u));  // 002A2941 fld [esp+0x08]
     c.ecx = c.esp + 0x8u;  // 002A2945 lea ecx, [esp+0x08]
     { uint32_t ea = (uint32_t)(0x83EDD8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002A2949 fmul [0x0083EDD8]
     FstpF(c, c.esp + 0x8u);  // 002A294F fstp [esp+0x08]
@@ -571,7 +571,7 @@ void AngleVectors(X86Context& c) {
     c.esp = c.esp - 0x14u;  // 002A29A0 sub esp, 0x14
     Push(c, c.ebp);  // 002A29A3 push ebp
     c.ebp = R32(c.esp + 0x1Cu);  // 002A29A4 mov ebp, [esp+0x1C]
-    x87_push(c, double(F(c.ebp + 0x4u)));  // 002A29A8 fld [ebp+0x04]
+    x87_push(c, LdF(c.ebp + 0x4u));  // 002A29A8 fld [ebp+0x04]
     c.ecx = c.esp + 0xCu;  // 002A29AB lea ecx, [esp+0x0C]
     { uint32_t ea = (uint32_t)(0x83EDD8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002A29AF fmul [0x0083EDD8]
     FstpF(c, c.esp + 0x1Cu);  // 002A29B5 fstp [esp+0x1C]
@@ -579,7 +579,7 @@ void AngleVectors(X86Context& c) {
     Push(c, c.eax);  // 002A29BD push eax
     c.eax = c.esp + 0xCu;  // 002A29BE lea eax, [esp+0x0C]
     CallAt(c, 0x000110F0, 0x002A29C7);  // 002A29C2 call 0x000110F0
-    x87_push(c, double(F(c.ebp)));  // 002A29C7 fld [ebp]
+    x87_push(c, LdF(c.ebp));  // 002A29C7 fld [ebp]
     { uint32_t ea = (uint32_t)(0x83EDD8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002A29CA fmul [0x0083EDD8]
     c.eax = c.esp + 0x8u;  // 002A29D0 lea eax, [esp+0x08]
     FstpF(c, c.esp + 0x20u);  // 002A29D4 fstp [esp+0x20]
@@ -596,7 +596,7 @@ void AngleVectors(X86Context& c) {
     c.xmm[0] = X86Xmm{};  // 002A2A04 xorps xmm0, xmm0
     c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esp + 0xCu);  // 002A2A07 subss xmm0, [esp+0x0C]
     W32(c.ebx + 0x8u, c.xmm[0].u[0]);  // 002A2A0D movss [ebx+0x08], xmm0
-    x87_push(c, double(F(c.ebp + 0x8u)));  // 002A2A12 fld [ebp+0x08]
+    x87_push(c, LdF(c.ebp + 0x8u));  // 002A2A12 fld [ebp+0x08]
     { uint32_t ea = (uint32_t)(0x83EDD8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002A2A15 fmul [0x0083EDD8]
     c.ecx = c.esp + 0x1Cu;  // 002A2A1B lea ecx, [esp+0x1C]
     c.eax = c.esp + 0x24u;  // 002A2A1F lea eax, [esp+0x24]

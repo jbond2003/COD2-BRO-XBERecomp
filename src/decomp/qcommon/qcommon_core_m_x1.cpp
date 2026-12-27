@@ -408,14 +408,14 @@ void EntGetFloat_170E0(X86Context& c) {
         Push(c, 0x2FCu);  // 0001711A push 0x2FC
         Push(c, c.eax);  // 0001711F push eax
         CallAt(c, c.ecx, 0x00017122);  // 00017120 call ecx
-        x87_push(c, double(F(c.esp + 0x10u)));  // 00017122 fld [esp+0x10]
+        x87_push(c, LdF(c.esp + 0x10u));  // 00017122 fld [esp+0x10]
         c.esp = c.esp + 0xCu;  // 00017126 add esp, 0x0C
         return Ret(c);  // 00017129 ret
     }
-    x87_push(c, double(F(c.eax + 0x2FCu)));  // 0001712A fld [eax+0x2FC]
+    x87_push(c, LdF(c.eax + 0x2FCu));  // 0001712A fld [eax+0x2FC]
     return Ret(c);  // 00017130 ret
 loc_00017131:
-    x87_push(c, double(F(0x83EAFCu)));  // 00017131 fld [0x0083EAFC]
+    x87_push(c, LdF(0x83EAFCu));  // 00017131 fld [0x0083EAFC]
     return Ret(c);  // 00017137 ret
 }
 
@@ -470,14 +470,14 @@ void EntGetFloat_171A0(X86Context& c) {
         Push(c, 0x300u);  // 000171DA push 0x300
         Push(c, c.eax);  // 000171DF push eax
         CallAt(c, c.ecx, 0x000171E2);  // 000171E0 call ecx
-        x87_push(c, double(F(c.esp + 0x10u)));  // 000171E2 fld [esp+0x10]
+        x87_push(c, LdF(c.esp + 0x10u));  // 000171E2 fld [esp+0x10]
         c.esp = c.esp + 0xCu;  // 000171E6 add esp, 0x0C
         return Ret(c);  // 000171E9 ret
     }
-    x87_push(c, double(F(c.eax + 0x300u)));  // 000171EA fld [eax+0x300]
+    x87_push(c, LdF(c.eax + 0x300u));  // 000171EA fld [eax+0x300]
     return Ret(c);  // 000171F0 ret
 loc_000171F1:
-    x87_push(c, double(F(0x83EAFCu)));  // 000171F1 fld [0x0083EAFC]
+    x87_push(c, LdF(0x83EAFCu));  // 000171F1 fld [0x0083EAFC]
     return Ret(c);  // 000171F7 ret
 }
 
@@ -814,14 +814,14 @@ void EntGetFloat_17590(X86Context& c) {
         Push(c, 0x384u);  // 000175CA push 0x384
         Push(c, c.eax);  // 000175CF push eax
         CallAt(c, c.ecx, 0x000175D2);  // 000175D0 call ecx
-        x87_push(c, double(F(c.esp + 0x10u)));  // 000175D2 fld [esp+0x10]
+        x87_push(c, LdF(c.esp + 0x10u));  // 000175D2 fld [esp+0x10]
         c.esp = c.esp + 0xCu;  // 000175D6 add esp, 0x0C
         return Ret(c);  // 000175D9 ret
     }
-    x87_push(c, double(F(c.eax + 0x384u)));  // 000175DA fld [eax+0x384]
+    x87_push(c, LdF(c.eax + 0x384u));  // 000175DA fld [eax+0x384]
     return Ret(c);  // 000175E0 ret
 loc_000175E1:
-    x87_push(c, double(F(0x83EAFCu)));  // 000175E1 fld [0x0083EAFC]
+    x87_push(c, LdF(0x83EAFCu));  // 000175E1 fld [0x0083EAFC]
     return Ret(c);  // 000175E7 ret
 }
 
@@ -876,14 +876,14 @@ void EntGetFloat_17650(X86Context& c) {
         Push(c, 0x388u);  // 0001768A push 0x388
         Push(c, c.eax);  // 0001768F push eax
         CallAt(c, c.ecx, 0x00017692);  // 00017690 call ecx
-        x87_push(c, double(F(c.esp + 0x10u)));  // 00017692 fld [esp+0x10]
+        x87_push(c, LdF(c.esp + 0x10u));  // 00017692 fld [esp+0x10]
         c.esp = c.esp + 0xCu;  // 00017696 add esp, 0x0C
         return Ret(c);  // 00017699 ret
     }
-    x87_push(c, double(F(c.eax + 0x388u)));  // 0001769A fld [eax+0x388]
+    x87_push(c, LdF(c.eax + 0x388u));  // 0001769A fld [eax+0x388]
     return Ret(c);  // 000176A0 ret
 loc_000176A1:
-    x87_push(c, double(F(0x83EAFCu)));  // 000176A1 fld [0x0083EAFC]
+    x87_push(c, LdF(0x83EAFCu));  // 000176A1 fld [0x0083EAFC]
     return Ret(c);  // 000176A7 ret
 }
 
@@ -1316,14 +1316,14 @@ void EntGetFloat_17BD0(X86Context& c) {
         Push(c, 0x2F4u);  // 00017C0A push 0x2F4
         Push(c, c.eax);  // 00017C0F push eax
         CallAt(c, c.ecx, 0x00017C12);  // 00017C10 call ecx
-        x87_push(c, double(F(c.esp + 0x10u)));  // 00017C12 fld [esp+0x10]
+        x87_push(c, LdF(c.esp + 0x10u));  // 00017C12 fld [esp+0x10]
         c.esp = c.esp + 0xCu;  // 00017C16 add esp, 0x0C
         return Ret(c);  // 00017C19 ret
     }
-    x87_push(c, double(F(c.eax + 0x2F4u)));  // 00017C1A fld [eax+0x2F4]
+    x87_push(c, LdF(c.eax + 0x2F4u));  // 00017C1A fld [eax+0x2F4]
     return Ret(c);  // 00017C20 ret
 loc_00017C21:
-    x87_push(c, double(F(0x83EAFCu)));  // 00017C21 fld [0x0083EAFC]
+    x87_push(c, LdF(0x83EAFCu));  // 00017C21 fld [0x0083EAFC]
     return Ret(c);  // 00017C27 ret
 }
 
@@ -1440,14 +1440,14 @@ void EntGetFloat_17D50(X86Context& c) {
         Push(c, 0x38Cu);  // 00017D8A push 0x38C
         Push(c, c.eax);  // 00017D8F push eax
         CallAt(c, c.ecx, 0x00017D92);  // 00017D90 call ecx
-        x87_push(c, double(F(c.esp + 0x10u)));  // 00017D92 fld [esp+0x10]
+        x87_push(c, LdF(c.esp + 0x10u));  // 00017D92 fld [esp+0x10]
         c.esp = c.esp + 0xCu;  // 00017D96 add esp, 0x0C
         return Ret(c);  // 00017D99 ret
     }
-    x87_push(c, double(F(c.eax + 0x38Cu)));  // 00017D9A fld [eax+0x38C]
+    x87_push(c, LdF(c.eax + 0x38Cu));  // 00017D9A fld [eax+0x38C]
     return Ret(c);  // 00017DA0 ret
 loc_00017DA1:
-    x87_push(c, double(F(0x83EAFCu)));  // 00017DA1 fld [0x0083EAFC]
+    x87_push(c, LdF(0x83EAFCu));  // 00017DA1 fld [0x0083EAFC]
     return Ret(c);  // 00017DA7 ret
 }
 
@@ -2062,14 +2062,14 @@ void EntGetFloat_18490(X86Context& c) {
         Push(c, 0xD4u);  // 000184D4 push 0xD4
         Push(c, c.eax);  // 000184D9 push eax
         CallAt(c, c.ecx, 0x000184DC);  // 000184DA call ecx
-        x87_push(c, double(F(c.esp + 0x10u)));  // 000184DC fld [esp+0x10]
+        x87_push(c, LdF(c.esp + 0x10u));  // 000184DC fld [esp+0x10]
         c.esp = c.esp + 0xCu;  // 000184E0 add esp, 0x0C
         return Ret(c);  // 000184E3 ret
     }
-    x87_push(c, double(F(c.eax + 0xD4u)));  // 000184E4 fld [eax+0xD4]
+    x87_push(c, LdF(c.eax + 0xD4u));  // 000184E4 fld [eax+0xD4]
     return Ret(c);  // 000184EA ret
 loc_000184EB:
-    x87_push(c, double(F(0x83EAFCu)));  // 000184EB fld [0x0083EAFC]
+    x87_push(c, LdF(0x83EAFCu));  // 000184EB fld [0x0083EAFC]
     return Ret(c);  // 000184F1 ret
 }
 
@@ -2122,14 +2122,14 @@ void EntGetFloat_18560(X86Context& c) {
         Push(c, 0xD8u);  // 000185A4 push 0xD8
         Push(c, c.eax);  // 000185A9 push eax
         CallAt(c, c.ecx, 0x000185AC);  // 000185AA call ecx
-        x87_push(c, double(F(c.esp + 0x10u)));  // 000185AC fld [esp+0x10]
+        x87_push(c, LdF(c.esp + 0x10u));  // 000185AC fld [esp+0x10]
         c.esp = c.esp + 0xCu;  // 000185B0 add esp, 0x0C
         return Ret(c);  // 000185B3 ret
     }
-    x87_push(c, double(F(c.eax + 0xD8u)));  // 000185B4 fld [eax+0xD8]
+    x87_push(c, LdF(c.eax + 0xD8u));  // 000185B4 fld [eax+0xD8]
     return Ret(c);  // 000185BA ret
 loc_000185BB:
-    x87_push(c, double(F(0x83EAFCu)));  // 000185BB fld [0x0083EAFC]
+    x87_push(c, LdF(0x83EAFCu));  // 000185BB fld [0x0083EAFC]
     return Ret(c);  // 000185C1 ret
 }
 
@@ -2464,14 +2464,14 @@ void EntGetFloat_18A20(X86Context& c) {
         Push(c, 0x828u);  // 00018A64 push 0x828
         Push(c, c.eax);  // 00018A69 push eax
         CallAt(c, c.ecx, 0x00018A6C);  // 00018A6A call ecx
-        x87_push(c, double(F(c.esp + 0x10u)));  // 00018A6C fld [esp+0x10]
+        x87_push(c, LdF(c.esp + 0x10u));  // 00018A6C fld [esp+0x10]
         c.esp = c.esp + 0xCu;  // 00018A70 add esp, 0x0C
         return Ret(c);  // 00018A73 ret
     }
-    x87_push(c, double(F(c.eax + 0x828u)));  // 00018A74 fld [eax+0x828]
+    x87_push(c, LdF(c.eax + 0x828u));  // 00018A74 fld [eax+0x828]
     return Ret(c);  // 00018A7A ret
 loc_00018A7B:
-    x87_push(c, double(F(0x83EAFCu)));  // 00018A7B fld [0x0083EAFC]
+    x87_push(c, LdF(0x83EAFCu));  // 00018A7B fld [0x0083EAFC]
     return Ret(c);  // 00018A81 ret
 }
 
@@ -2524,14 +2524,14 @@ void EntGetFloat_18AF0(X86Context& c) {
         Push(c, 0x82Cu);  // 00018B34 push 0x82C
         Push(c, c.eax);  // 00018B39 push eax
         CallAt(c, c.ecx, 0x00018B3C);  // 00018B3A call ecx
-        x87_push(c, double(F(c.esp + 0x10u)));  // 00018B3C fld [esp+0x10]
+        x87_push(c, LdF(c.esp + 0x10u));  // 00018B3C fld [esp+0x10]
         c.esp = c.esp + 0xCu;  // 00018B40 add esp, 0x0C
         return Ret(c);  // 00018B43 ret
     }
-    x87_push(c, double(F(c.eax + 0x82Cu)));  // 00018B44 fld [eax+0x82C]
+    x87_push(c, LdF(c.eax + 0x82Cu));  // 00018B44 fld [eax+0x82C]
     return Ret(c);  // 00018B4A ret
 loc_00018B4B:
-    x87_push(c, double(F(0x83EAFCu)));  // 00018B4B fld [0x0083EAFC]
+    x87_push(c, LdF(0x83EAFCu));  // 00018B4B fld [0x0083EAFC]
     return Ret(c);  // 00018B51 ret
 }
 
@@ -2584,14 +2584,14 @@ void EntGetFloat_18BC0(X86Context& c) {
         Push(c, 0x824u);  // 00018C04 push 0x824
         Push(c, c.eax);  // 00018C09 push eax
         CallAt(c, c.ecx, 0x00018C0C);  // 00018C0A call ecx
-        x87_push(c, double(F(c.esp + 0x10u)));  // 00018C0C fld [esp+0x10]
+        x87_push(c, LdF(c.esp + 0x10u));  // 00018C0C fld [esp+0x10]
         c.esp = c.esp + 0xCu;  // 00018C10 add esp, 0x0C
         return Ret(c);  // 00018C13 ret
     }
-    x87_push(c, double(F(c.eax + 0x824u)));  // 00018C14 fld [eax+0x824]
+    x87_push(c, LdF(c.eax + 0x824u));  // 00018C14 fld [eax+0x824]
     return Ret(c);  // 00018C1A ret
 loc_00018C1B:
-    x87_push(c, double(F(0x83EAFCu)));  // 00018C1B fld [0x0083EAFC]
+    x87_push(c, LdF(0x83EAFCu));  // 00018C1B fld [0x0083EAFC]
     return Ret(c);  // 00018C21 ret
 }
 
@@ -2884,14 +2884,14 @@ void EntGetFloat_18FA0(X86Context& c) {
         Push(c, 0x7B8u);  // 00018FE4 push 0x7B8
         Push(c, c.eax);  // 00018FE9 push eax
         CallAt(c, c.ecx, 0x00018FEC);  // 00018FEA call ecx
-        x87_push(c, double(F(c.esp + 0x10u)));  // 00018FEC fld [esp+0x10]
+        x87_push(c, LdF(c.esp + 0x10u));  // 00018FEC fld [esp+0x10]
         c.esp = c.esp + 0xCu;  // 00018FF0 add esp, 0x0C
         return Ret(c);  // 00018FF3 ret
     }
-    x87_push(c, double(F(c.eax + 0x7B8u)));  // 00018FF4 fld [eax+0x7B8]
+    x87_push(c, LdF(c.eax + 0x7B8u));  // 00018FF4 fld [eax+0x7B8]
     return Ret(c);  // 00018FFA ret
 loc_00018FFB:
-    x87_push(c, double(F(0x83EAFCu)));  // 00018FFB fld [0x0083EAFC]
+    x87_push(c, LdF(0x83EAFCu));  // 00018FFB fld [0x0083EAFC]
     return Ret(c);  // 00019001 ret
 }
 
@@ -2944,14 +2944,14 @@ void EntGetFloat_19070(X86Context& c) {
         Push(c, 0x7BCu);  // 000190B4 push 0x7BC
         Push(c, c.eax);  // 000190B9 push eax
         CallAt(c, c.ecx, 0x000190BC);  // 000190BA call ecx
-        x87_push(c, double(F(c.esp + 0x10u)));  // 000190BC fld [esp+0x10]
+        x87_push(c, LdF(c.esp + 0x10u));  // 000190BC fld [esp+0x10]
         c.esp = c.esp + 0xCu;  // 000190C0 add esp, 0x0C
         return Ret(c);  // 000190C3 ret
     }
-    x87_push(c, double(F(c.eax + 0x7BCu)));  // 000190C4 fld [eax+0x7BC]
+    x87_push(c, LdF(c.eax + 0x7BCu));  // 000190C4 fld [eax+0x7BC]
     return Ret(c);  // 000190CA ret
 loc_000190CB:
-    x87_push(c, double(F(0x83EAFCu)));  // 000190CB fld [0x0083EAFC]
+    x87_push(c, LdF(0x83EAFCu));  // 000190CB fld [0x0083EAFC]
     return Ret(c);  // 000190D1 ret
 }
 
@@ -3398,14 +3398,14 @@ void EntGetFloat_19650(X86Context& c) {
         Push(c, 0x7A4u);  // 00019694 push 0x7A4
         Push(c, c.eax);  // 00019699 push eax
         CallAt(c, c.ecx, 0x0001969C);  // 0001969A call ecx
-        x87_push(c, double(F(c.esp + 0x10u)));  // 0001969C fld [esp+0x10]
+        x87_push(c, LdF(c.esp + 0x10u));  // 0001969C fld [esp+0x10]
         c.esp = c.esp + 0xCu;  // 000196A0 add esp, 0x0C
         return Ret(c);  // 000196A3 ret
     }
-    x87_push(c, double(F(c.eax + 0x7A4u)));  // 000196A4 fld [eax+0x7A4]
+    x87_push(c, LdF(c.eax + 0x7A4u));  // 000196A4 fld [eax+0x7A4]
     return Ret(c);  // 000196AA ret
 loc_000196AB:
-    x87_push(c, double(F(0x83EAFCu)));  // 000196AB fld [0x0083EAFC]
+    x87_push(c, LdF(0x83EAFCu));  // 000196AB fld [0x0083EAFC]
     return Ret(c);  // 000196B1 ret
 }
 
@@ -3458,14 +3458,14 @@ void EntGetFloat_19720(X86Context& c) {
         Push(c, 0x154u);  // 00019764 push 0x154
         Push(c, c.eax);  // 00019769 push eax
         CallAt(c, c.ecx, 0x0001976C);  // 0001976A call ecx
-        x87_push(c, double(F(c.esp + 0x10u)));  // 0001976C fld [esp+0x10]
+        x87_push(c, LdF(c.esp + 0x10u));  // 0001976C fld [esp+0x10]
         c.esp = c.esp + 0xCu;  // 00019770 add esp, 0x0C
         return Ret(c);  // 00019773 ret
     }
-    x87_push(c, double(F(c.eax + 0x154u)));  // 00019774 fld [eax+0x154]
+    x87_push(c, LdF(c.eax + 0x154u));  // 00019774 fld [eax+0x154]
     return Ret(c);  // 0001977A ret
 loc_0001977B:
-    x87_push(c, double(F(0x83EAFCu)));  // 0001977B fld [0x0083EAFC]
+    x87_push(c, LdF(0x83EAFCu));  // 0001977B fld [0x0083EAFC]
     return Ret(c);  // 00019781 ret
 }
 
@@ -3518,14 +3518,14 @@ void EntGetFloat_197F0(X86Context& c) {
         Push(c, 0x7E4u);  // 00019834 push 0x7E4
         Push(c, c.eax);  // 00019839 push eax
         CallAt(c, c.ecx, 0x0001983C);  // 0001983A call ecx
-        x87_push(c, double(F(c.esp + 0x10u)));  // 0001983C fld [esp+0x10]
+        x87_push(c, LdF(c.esp + 0x10u));  // 0001983C fld [esp+0x10]
         c.esp = c.esp + 0xCu;  // 00019840 add esp, 0x0C
         return Ret(c);  // 00019843 ret
     }
-    x87_push(c, double(F(c.eax + 0x7E4u)));  // 00019844 fld [eax+0x7E4]
+    x87_push(c, LdF(c.eax + 0x7E4u));  // 00019844 fld [eax+0x7E4]
     return Ret(c);  // 0001984A ret
 loc_0001984B:
-    x87_push(c, double(F(0x83EAFCu)));  // 0001984B fld [0x0083EAFC]
+    x87_push(c, LdF(0x83EAFCu));  // 0001984B fld [0x0083EAFC]
     return Ret(c);  // 00019851 ret
 }
 
@@ -4122,14 +4122,14 @@ void EntGetFloat_19FA0(X86Context& c) {
         Push(c, 0x130Cu);  // 00019FE4 push 0x130C
         Push(c, c.eax);  // 00019FE9 push eax
         CallAt(c, c.ecx, 0x00019FEC);  // 00019FEA call ecx
-        x87_push(c, double(F(c.esp + 0x10u)));  // 00019FEC fld [esp+0x10]
+        x87_push(c, LdF(c.esp + 0x10u));  // 00019FEC fld [esp+0x10]
         c.esp = c.esp + 0xCu;  // 00019FF0 add esp, 0x0C
         return Ret(c);  // 00019FF3 ret
     }
-    x87_push(c, double(F(c.eax + 0x130Cu)));  // 00019FF4 fld [eax+0x130C]
+    x87_push(c, LdF(c.eax + 0x130Cu));  // 00019FF4 fld [eax+0x130C]
     return Ret(c);  // 00019FFA ret
 loc_00019FFB:
-    x87_push(c, double(F(0x83EAFCu)));  // 00019FFB fld [0x0083EAFC]
+    x87_push(c, LdF(0x83EAFCu));  // 00019FFB fld [0x0083EAFC]
     return Ret(c);  // 0001A001 ret
 }
 
@@ -5314,14 +5314,14 @@ void EntGetFloat_1AEC0(X86Context& c) {
         Push(c, 0x2Cu);  // 0001AF04 push 0x2C
         Push(c, c.eax);  // 0001AF06 push eax
         CallAt(c, c.ecx, 0x0001AF09);  // 0001AF07 call ecx
-        x87_push(c, double(F(c.esp + 0x10u)));  // 0001AF09 fld [esp+0x10]
+        x87_push(c, LdF(c.esp + 0x10u));  // 0001AF09 fld [esp+0x10]
         c.esp = c.esp + 0xCu;  // 0001AF0D add esp, 0x0C
         return Ret(c);  // 0001AF10 ret
     }
-    x87_push(c, double(F(c.eax + 0x2Cu)));  // 0001AF11 fld [eax+0x2C]
+    x87_push(c, LdF(c.eax + 0x2Cu));  // 0001AF11 fld [eax+0x2C]
     return Ret(c);  // 0001AF14 ret
 loc_0001AF15:
-    x87_push(c, double(F(0x83EAFCu)));  // 0001AF15 fld [0x0083EAFC]
+    x87_push(c, LdF(0x83EAFCu));  // 0001AF15 fld [0x0083EAFC]
     return Ret(c);  // 0001AF1B ret
 }
 
@@ -5506,14 +5506,14 @@ void EntGetFloat_1B140(X86Context& c) {
         Push(c, 0x18u);  // 0001B184 push 0x18
         Push(c, c.eax);  // 0001B186 push eax
         CallAt(c, c.ecx, 0x0001B189);  // 0001B187 call ecx
-        x87_push(c, double(F(c.esp + 0x10u)));  // 0001B189 fld [esp+0x10]
+        x87_push(c, LdF(c.esp + 0x10u));  // 0001B189 fld [esp+0x10]
         c.esp = c.esp + 0xCu;  // 0001B18D add esp, 0x0C
         return Ret(c);  // 0001B190 ret
     }
-    x87_push(c, double(F(c.eax + 0x18u)));  // 0001B191 fld [eax+0x18]
+    x87_push(c, LdF(c.eax + 0x18u));  // 0001B191 fld [eax+0x18]
     return Ret(c);  // 0001B194 ret
 loc_0001B195:
-    x87_push(c, double(F(0x83EAFCu)));  // 0001B195 fld [0x0083EAFC]
+    x87_push(c, LdF(0x83EAFCu));  // 0001B195 fld [0x0083EAFC]
     return Ret(c);  // 0001B19B ret
 }
 
@@ -5566,14 +5566,14 @@ void EntGetFloat_1B200(X86Context& c) {
         Push(c, 0x24u);  // 0001B244 push 0x24
         Push(c, c.eax);  // 0001B246 push eax
         CallAt(c, c.ecx, 0x0001B249);  // 0001B247 call ecx
-        x87_push(c, double(F(c.esp + 0x10u)));  // 0001B249 fld [esp+0x10]
+        x87_push(c, LdF(c.esp + 0x10u));  // 0001B249 fld [esp+0x10]
         c.esp = c.esp + 0xCu;  // 0001B24D add esp, 0x0C
         return Ret(c);  // 0001B250 ret
     }
-    x87_push(c, double(F(c.eax + 0x24u)));  // 0001B251 fld [eax+0x24]
+    x87_push(c, LdF(c.eax + 0x24u));  // 0001B251 fld [eax+0x24]
     return Ret(c);  // 0001B254 ret
 loc_0001B255:
-    x87_push(c, double(F(0x83EAFCu)));  // 0001B255 fld [0x0083EAFC]
+    x87_push(c, LdF(0x83EAFCu));  // 0001B255 fld [0x0083EAFC]
     return Ret(c);  // 0001B25B ret
 }
 

@@ -633,7 +633,7 @@ loc_00583420:
     W32(c.esp + 0x38u, c.eax);  // 005834A2 mov [esp+0x38], eax
     CallAt(c, R32(0x922268u), 0x005834AC);  // 005834A6 call [0x00922268]
     W32(c.esp + 0x58u, c.ebx);  // 005834AC mov [esp+0x58], ebx
-    x87_push(c, double(F(c.esp + 0x58u)));  // 005834B0 fld [esp+0x58]
+    x87_push(c, LdF(c.esp + 0x58u));  // 005834B0 fld [esp+0x58]
     c.esp = c.esp + 0x18u;  // 005834B4 add esp, 0x18
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 005834B7 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 005834B9 fstp st0

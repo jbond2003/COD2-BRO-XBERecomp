@@ -1020,7 +1020,7 @@ loc_006A125D:
     Push(c, c.edx);  // 006A1284 push edx
     W32(c.esp + 0x4Cu, c.eax);  // 006A1285 mov [esp+0x4C], eax
     CallAt(c, R32(0x92226Cu), 0x006A128F);  // 006A1289 call [0x0092226C]
-    x87_push(c, double(F(c.esp + 0x24u)));  // 006A128F fld [esp+0x24]
+    x87_push(c, LdF(c.esp + 0x24u));  // 006A128F fld [esp+0x24]
     c.esp = c.esp + 0x10u;  // 006A1293 add esp, 0x10
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 006A1296 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 006A1298 fstp st0

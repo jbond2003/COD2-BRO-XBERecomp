@@ -165,7 +165,7 @@ loc_002C0281:
 // slot (kind_slot). eax the time, ecx and edx as the calls leave them
 void HudElem_SetTimerKind(X86Context& c) {
     uint32_t ua = 0, ub = 0;
-    x87_push(c, double(F(c.esp + 0x8u)));  // 002FB500 fld [esp+0x08]
+    x87_push(c, LdF(c.esp + 0x8u));  // 002FB500 fld [esp+0x08]
     Push(c, c.ebx);  // 002FB504 push ebx
     { uint32_t ea = (uint32_t)(0x83EB9Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002FB505 fmul [0x0083EB9C]
     Push(c, c.ebp);  // 002FB50B push ebp

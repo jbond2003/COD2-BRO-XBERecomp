@@ -2387,7 +2387,7 @@ void BroLvl_pianlupo_VarsB_GetFloat(X86Context& c) {
     Push(c, c.ecx);  // 00661759 push ecx
     c.ecx = c.eax;  // 0066175A mov ecx, eax
     CallAt(c, 0x0045E8A0, 0x00661761);  // 0066175C call 0x0045E8A0
-    x87_push(c, double(F(c.eax)));  // 00661761 fld [eax]
+    x87_push(c, LdF(c.eax));  // 00661761 fld [eax]
     c.ecx = Pop(c);  // 00661763 pop ecx
     return Ret(c);  // 00661764 ret
 }
@@ -2644,7 +2644,7 @@ void BroLvl_pianlupo_VarsB_GetFloat_661A00(X86Context& c) {
     Push(c, c.ecx);  // 00661A19 push ecx
     c.ecx = c.eax;  // 00661A1A mov ecx, eax
     CallAt(c, 0x0045E8A0, 0x00661A21);  // 00661A1C call 0x0045E8A0
-    x87_push(c, double(F(c.eax)));  // 00661A21 fld [eax]
+    x87_push(c, LdF(c.eax));  // 00661A21 fld [eax]
     c.ecx = Pop(c);  // 00661A23 pop ecx
     return Ret(c);  // 00661A24 ret
 }

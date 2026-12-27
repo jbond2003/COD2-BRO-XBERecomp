@@ -432,7 +432,7 @@ loc_001E3260:
     CallAt(c, R32(0x922548u), 0x001E3353);  // 001E334D call [0x00922548]
     Push(c, c.esi);  // 001E3353 push esi
     CallAt(c, R32(0x922C58u), 0x001E335A);  // 001E3354 call [0x00922C58]
-    x87_push(c, double(F(0x922EACu)));  // 001E335A fld [0x00922EAC]
+    x87_push(c, LdF(0x922EACu));  // 001E335A fld [0x00922EAC]
     c.esp = c.esp + 0x28u;  // 001E3360 add esp, 0x28
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 001E3363 fxch st1
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 001E3365 fucomip st0, st1

@@ -249,9 +249,9 @@ loc_0032F833:
     Push(c, c.esi);  // 0032F850 push esi
     CallAt(c, 0x001EF056, 0x0032F856);  // 0032F851 call 0x001EF056
     FstpF(c, 0x926E74u);  // 0032F856 fstp [0x00926E74]
-    x87_push(c, double(F(0x83EAFCu)));  // 0032F85C fld [0x0083EAFC]
+    x87_push(c, LdF(0x83EAFCu));  // 0032F85C fld [0x0083EAFC]
     c.esp = c.esp + 0x4u;  // 0032F862 add esp, 0x04
-    x87_push(c, double(F(0x926E74u)));  // 0032F865 fld [0x00926E74]
+    x87_push(c, LdF(0x926E74u));  // 0032F865 fld [0x00926E74]
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0032F86B fucomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 0032F86D fstp st0
     SetHigh8(c.eax, LahfOf(da, db));  // 0032F86F lahf

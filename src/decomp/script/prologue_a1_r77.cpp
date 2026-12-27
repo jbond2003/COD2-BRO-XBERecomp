@@ -640,7 +640,7 @@ loc_00425020:
     FstpF(c, c.esp + 0x10u);  // 0042505E fstp [esp+0x10]
     c.edi = R32(c.esp + 0x10u);  // 00425062 mov edi, [esp+0x10]
     W32(c.esp + 0x14u, c.edi);  // 00425066 mov [esp+0x14], edi
-    x87_push(c, double(F(c.esp + 0x14u)));  // 0042506A fld [esp+0x14]
+    x87_push(c, LdF(c.esp + 0x14u));  // 0042506A fld [esp+0x14]
     { uint32_t ea = (uint32_t)(0x83EB24u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0042506E fmul [0x0083EB24]
     Push(c, c.edi);  // 00425074 push edi
     Push(c, c.ecx);  // 00425075 push ecx
@@ -878,7 +878,7 @@ loc_00431F28:
     Push(c, c.edx);  // 00431F4F push edx
     W32(c.esp + 0x34u, c.eax);  // 00431F50 mov [esp+0x34], eax
     CallAt(c, R32(0x92226Cu), 0x00431F5A);  // 00431F54 call [0x0092226C]
-    x87_push(c, double(F(c.esp + 0x1Cu)));  // 00431F5A fld [esp+0x1C]
+    x87_push(c, LdF(c.esp + 0x1Cu));  // 00431F5A fld [esp+0x1C]
     c.esp = c.esp + 0x10u;  // 00431F5E add esp, 0x10
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00431F61 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00431F63 fstp st0
@@ -1115,7 +1115,7 @@ loc_00447D21:
     c.edx = R32(c.esp + 0x6Cu);  // 00447D6B mov edx, [esp+0x6C]
     Push(c, c.edx);  // 00447D6F push edx
     CallAt(c, R32(0x922230u), 0x00447D76);  // 00447D70 call [0x00922230]
-    x87_push(c, double(F(c.esp + 0x68u)));  // 00447D76 fld [esp+0x68]
+    x87_push(c, LdF(c.esp + 0x68u));  // 00447D76 fld [esp+0x68]
     { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s)); }  // 00447D7A fadd st0, st1
     c.esp = c.esp + 0x10u;  // 00447D7C add esp, 0x10
     FstpF(c, c.esp);  // 00447D7F fstp [esp]
@@ -1217,7 +1217,7 @@ loc_00447E8F:
     c.ecx = R32(c.esp + 0x54u);  // 00447EB0 mov ecx, [esp+0x54]
     Push(c, c.ecx);  // 00447EB4 push ecx
     CallAt(c, R32(0x922230u), 0x00447EBB);  // 00447EB5 call [0x00922230]
-    x87_push(c, double(F(c.esp + 0x50u)));  // 00447EBB fld [esp+0x50]
+    x87_push(c, LdF(c.esp + 0x50u));  // 00447EBB fld [esp+0x50]
     { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s)); }  // 00447EBF fadd st0, st1
     c.esp = c.esp + 0x10u;  // 00447EC1 add esp, 0x10
     FstpF(c, c.esp);  // 00447EC4 fstp [esp]

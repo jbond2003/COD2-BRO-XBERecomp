@@ -102,7 +102,7 @@ void FxSystem_GetParamValue(X86Context& c) {
     c.eax = R32(c.esp + 0x4u);  // 00094940 mov eax, [esp+0x04]
     c.ecx = R32(c.ecx + 0x5Cu);  // 00094944 mov ecx, [ecx+0x5C]
     c.eax = c.eax + c.eax * 2;  // 00094947 lea eax, [eax+eax*2]
-    x87_push(c, double(F(c.ecx + c.eax * 4u + 0x8u)));  // 0009494A fld [ecx+eax*4+0x08]
+    x87_push(c, LdF(c.ecx + c.eax * 4u + 0x8u));  // 0009494A fld [ecx+eax*4+0x08]
     return Ret(c, 0x4);  // 0009494E ret 0x04
 }
 

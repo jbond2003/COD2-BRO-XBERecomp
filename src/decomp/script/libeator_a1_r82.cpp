@@ -141,7 +141,7 @@ void BroLvl_liberator_WaitTill_572540(X86Context& c) {
     FstpF(c, c.esp + 0x44u);  // 005726E3 fstp [esp+0x44]
     CallAt(c, R32(0x922230u), 0x005726ED);  // 005726E7 call [0x00922230]
     c.esp = c.esp + 0x2Cu;  // 005726ED add esp, 0x2C
-    x87_push(c, double(F(0x83EB24u)));  // 005726F0 fld [0x0083EB24]
+    x87_push(c, LdF(0x83EB24u));  // 005726F0 fld [0x0083EB24]
     LoadSS(c, 1, R32(c.esp + 0x30u));  // 005726F6 movss xmm1, dword ptr [esp+0x30]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 005726FC fxch st1
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 005726FE fcomip st0, st1
@@ -220,7 +220,7 @@ loc_0057284C:
     c.esp = c.esp + 0x8u;  // 0057284C add esp, 0x08
     Push(c, 0x3F800000u);  // 0057284F push 0x3F800000
     CallAt(c, R32(0x922230u), 0x0057285A);  // 00572854 call [0x00922230]
-    x87_push(c, double(F(0x83EB24u)));  // 0057285A fld [0x0083EB24]
+    x87_push(c, LdF(0x83EB24u));  // 0057285A fld [0x0083EB24]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 00572860 fxch st1
     c.esp = c.esp + 0x4u;  // 00572862 add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00572865 fcomip st0, st1
@@ -253,7 +253,7 @@ loc_0057284C:
     }
     Push(c, 0x3F800000u);  // 005728C4 push 0x3F800000
     CallAt(c, R32(0x922230u), 0x005728CF);  // 005728C9 call [0x00922230]
-    x87_push(c, double(F(0x83EB24u)));  // 005728CF fld [0x0083EB24]
+    x87_push(c, LdF(0x83EB24u));  // 005728CF fld [0x0083EB24]
     c.esp = c.esp + 0x4u;  // 005728D5 add esp, 0x04
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 005728D8 fxch st1
     Push(c, c.ecx);  // 005728DA push ecx
@@ -293,7 +293,7 @@ loc_00572915:
     CallAt(c, R32(0x9228DCu), 0x00572937);  // 00572931 call [0x009228DC]
     Push(c, 0x3F800000u);  // 00572937 push 0x3F800000
     CallAt(c, R32(0x922230u), 0x00572942);  // 0057293C call [0x00922230]
-    x87_push(c, double(F(0x83EB24u)));  // 00572942 fld [0x0083EB24]
+    x87_push(c, LdF(0x83EB24u));  // 00572942 fld [0x0083EB24]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 00572948 fxch st1
     c.esp = c.esp + 0x18u;  // 0057294A add esp, 0x18
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0057294D fcomip st0, st1
@@ -316,7 +316,7 @@ loc_00572915:
     CallAt(c, 0x0011E4F0, 0x00572988);  // 00572983 call 0x0011E4F0
     Push(c, 0x3F800000u);  // 00572988 push 0x3F800000
     CallAt(c, R32(0x922230u), 0x00572993);  // 0057298D call [0x00922230]
-    x87_push(c, double(F(0x83EB24u)));  // 00572993 fld [0x0083EB24]
+    x87_push(c, LdF(0x83EB24u));  // 00572993 fld [0x0083EB24]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 00572999 fxch st1
     c.esp = c.esp + 0x8u;  // 0057299B add esp, 0x08
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0057299E fcomip st0, st1

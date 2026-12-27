@@ -134,7 +134,7 @@ loc_00568B90:
     Push(c, c.edx);  // 00568BDB push edx
     W32(c.esp + 0x38u, c.eax);  // 00568BDC mov [esp+0x38], eax
     CallAt(c, R32(0x922268u), 0x00568BE6);  // 00568BE0 call [0x00922268]
-    x87_push(c, double(F(0x83EBE8u)));  // 00568BE6 fld [0x0083EBE8]
+    x87_push(c, LdF(0x83EBE8u));  // 00568BE6 fld [0x0083EBE8]
     c.esp = c.esp + 0x18u;  // 00568BEC add esp, 0x18
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00568BEF fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00568BF1 fstp st0
@@ -275,7 +275,7 @@ void BroLvl_libeator_RandomFloat_PlaySound_ship_flakfire_dual(X86Context& c) {
     Push(c, c.edi);  // 0056E687 push edi
     Push(c, 0x3F800000u);  // 0056E688 push 0x3F800000
     CallAt(c, R32(0x922230u), 0x0056E693);  // 0056E68D call [0x00922230]
-    x87_push(c, double(F(0x83EB24u)));  // 0056E693 fld [0x0083EB24]
+    x87_push(c, LdF(0x83EB24u));  // 0056E693 fld [0x0083EB24]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 0056E699 fxch st1
     c.esp = c.esp + 0x4u;  // 0056E69B add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0056E69E fcomip st0, st1
@@ -633,7 +633,7 @@ void BroLvl_libeator_ScrIface_Jump9E8_ScriptKeyTable_Find_lib_plane_explode_sec_
     c.esi = R32(c.eax);  // 00592657 mov esi, [eax]
     Push(c, 0x3F800000u);  // 00592659 push 0x3F800000
     CallAt(c, R32(0x922230u), 0x00592664);  // 0059265E call [0x00922230]
-    x87_push(c, double(F(0x83EB24u)));  // 00592664 fld [0x0083EB24]
+    x87_push(c, LdF(0x83EB24u));  // 00592664 fld [0x0083EB24]
     c.esp = c.esp + 0x4u;  // 0059266A add esp, 0x04
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 0059266D fxch st1
     Push(c, c.ecx);  // 0059266F push ecx

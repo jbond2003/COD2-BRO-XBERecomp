@@ -1183,8 +1183,8 @@ void FxComponent_Destruct(X86Context& c) {
 // intermediate values; the result in xmm0
 void FX_RandomInOctaves(X86Context& c) {
     uint32_t ua = 0;
-    { uint32_t ea = (uint32_t)(0x83ED38u); x87_push(c, kernel::G<double>(ea)); }  // 002969A0 fld [0x0083ED38]
-    x87_push(c, double(F(c.esp + 0x8u)));  // 002969A6 fld [esp+0x08]
+    { uint32_t ea = (uint32_t)(0x83ED38u); x87_push(c, LdD(ea)); }  // 002969A0 fld [0x0083ED38]
+    x87_push(c, LdF(c.esp + 0x8u));  // 002969A6 fld [esp+0x08]
     CallAt(c, 0x001F1A6C, 0x002969AF);  // 002969AA call 0x001F1A6C
     FstpF(c, c.esp + 0x8u);  // 002969AF fstp [esp+0x08]
     c.eax = R32(0x8D5A70u);  // 002969B3 mov eax, [0x008D5A70]

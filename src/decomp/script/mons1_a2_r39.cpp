@@ -301,7 +301,7 @@ loc_006DBB70:
     c.edx = R32(c.eax + 0x4u);  // 006DBBAC mov edx, [eax+0x04]
     c.eax = R32(c.eax + 0x8u);  // 006DBBAF mov eax, [eax+0x08]
     W32(c.esp + 0x30u, c.ecx);  // 006DBBB2 mov [esp+0x30], ecx
-    x87_push(c, double(F(c.esp + 0x30u)));  // 006DBBB6 fld [esp+0x30]
+    x87_push(c, LdF(c.esp + 0x30u));  // 006DBBB6 fld [esp+0x30]
     { uint32_t ea = (uint32_t)(c.esp + 0x20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 006DBBBA fadd [esp+0x20]
     W32(c.esp + 0x34u, c.edx);  // 006DBBBE mov [esp+0x34], edx
     LoadSS(c, 0, R32(c.esp + 0x34u));  // 006DBBC2 movss xmm0, dword ptr [esp+0x34]

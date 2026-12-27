@@ -768,7 +768,7 @@ void Func_000C9EF0(X86Context& c) {
 loc_000C9F3B:
     LoadSS(c, 0, R32(0x83EB34u));  // 000C9F3B movss xmm0, dword ptr [0x0083EB34]
     W32(c.esp, c.xmm[0].u[0]);  // 000C9F43 movss [esp], xmm0
-    x87_push(c, double(F(c.esp)));  // 000C9F48 fld [esp]
+    x87_push(c, LdF(c.esp));  // 000C9F48 fld [esp]
     c.ecx = Pop(c);  // 000C9F4B pop ecx
     return Ret(c);  // 000C9F4C ret
 }

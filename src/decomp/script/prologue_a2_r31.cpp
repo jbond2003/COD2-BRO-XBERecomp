@@ -578,7 +578,7 @@ loc_0042BA14:
     Push(c, c.ecx);  // 0042BA41 push ecx
     W32(c.esp + 0x58u, c.edx);  // 0042BA42 mov [esp+0x58], edx
     CallAt(c, R32(0x92226Cu), 0x0042BA4C);  // 0042BA46 call [0x0092226C]
-    x87_push(c, double(F(c.esp + 0x2Cu)));  // 0042BA4C fld [esp+0x2C]
+    x87_push(c, LdF(c.esp + 0x2Cu));  // 0042BA4C fld [esp+0x2C]
     c.esp = c.esp + 0x10u;  // 0042BA50 add esp, 0x10
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0042BA53 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 0042BA55 fstp st0

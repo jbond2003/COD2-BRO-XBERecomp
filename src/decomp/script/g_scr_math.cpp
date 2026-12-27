@@ -106,7 +106,7 @@ namespace decomp::exact {
 using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
     regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
 static void Scr_Asin(X86Context& c) {
-    x87_push(c, double(F(c.esp + 0x4u)));  // 000139F0 fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 000139F0 fld [esp+0x04]
     CallAt(c, 0x001F1D6C, 0x000139F9);  // 000139F4 call 0x001F1D6C
     return Ret(c);  // 000139F9 ret
 }

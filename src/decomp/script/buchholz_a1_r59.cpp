@@ -4604,7 +4604,7 @@ void BroLvl_buchholz_VarsB_GetFloat(X86Context& c) {
     Push(c, c.ecx);  // 0078EFD9 push ecx
     c.ecx = c.eax;  // 0078EFDA mov ecx, eax
     CallAt(c, 0x0045E8A0, 0x0078EFE1);  // 0078EFDC call 0x0045E8A0
-    x87_push(c, double(F(c.eax)));  // 0078EFE1 fld [eax]
+    x87_push(c, LdF(c.eax));  // 0078EFE1 fld [eax]
     c.ecx = Pop(c);  // 0078EFE3 pop ecx
     return Ret(c);  // 0078EFE4 ret
 }
@@ -4861,7 +4861,7 @@ void BroLvl_buchholz_VarsB_GetFloat_78F280(X86Context& c) {
     Push(c, c.ecx);  // 0078F299 push ecx
     c.ecx = c.eax;  // 0078F29A mov ecx, eax
     CallAt(c, 0x0045E8A0, 0x0078F2A1);  // 0078F29C call 0x0045E8A0
-    x87_push(c, double(F(c.eax)));  // 0078F2A1 fld [eax]
+    x87_push(c, LdF(c.eax));  // 0078F2A1 fld [eax]
     c.ecx = Pop(c);  // 0078F2A3 pop ecx
     return Ret(c);  // 0078F2A4 ret
 }

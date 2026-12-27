@@ -209,10 +209,10 @@ loc_000A2CBB:
     ShufPs(c.xmm[2], c.xmm[0], 0x00u);  // 000A2CDE shufps xmm2, xmm0, 0x00
     MulPs(c.xmm[1], c.xmm[2]);  // 000A2CE2 mulps xmm1, xmm2
     M128(c.esp + 0x40u) = c.xmm[1];  // 000A2CE5 movaps [esp+0x40], xmm1
-    x87_push(c, double(F(c.esp + 0x40u)));  // 000A2CEA fld [esp+0x40]
+    x87_push(c, LdF(c.esp + 0x40u));  // 000A2CEA fld [esp+0x40]
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 000A2CEE fabs
     { uint32_t ea = (uint32_t)(c.esp + 0xCu); kernel::G<float>(ea) = (float)ST(c, 0); }  // 000A2CF0 fst [esp+0x0C]
-    x87_push(c, double(F(0x83EB24u)));  // 000A2CF4 fld [0x0083EB24]
+    x87_push(c, LdF(0x83EB24u));  // 000A2CF4 fld [0x0083EB24]
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 000A2CFA fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 000A2CFC fstp st0
     if (da > db) {  // 000A2CFE jbe 0x000A2D48
@@ -233,7 +233,7 @@ loc_000A2CBB:
         c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[4].f[0];  // 000A2D42 addss xmm0, xmm4
         goto loc_000A2DB6;  // 000A2D46 jmp 0x000A2DB6
     }
-    x87_push(c, double(F(0x83EB20u)));  // 000A2D48 fld [0x0083EB20]
+    x87_push(c, LdF(0x83EB20u));  // 000A2D48 fld [0x0083EB20]
     { uint32_t ea = (uint32_t)(c.esp + 0xCu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d - s)); }  // 000A2D4E fsub [esp+0x0C]
     { uint32_t ea = (uint32_t)(0x83EB24u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 000A2D52 fmul [0x0083EB24]
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 000A2D58 fabs

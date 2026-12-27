@@ -777,12 +777,12 @@ void Actor_ClearWord(X86Context& c) {
 // that is larger
 void Actor_SetSpeedScale(X86Context& c) {
     double da = 0, db = 0;
-    x87_push(c, double(F(c.esp + 0x4u)));  // 001FC280 fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 001FC280 fld [esp+0x04]
     LoadSS(c, 0, R32(0x83EB60u));  // 001FC284 movss xmm0, dword ptr [0x0083EB60]
     { ST_a3_r16(c, 0) = std::fabs(ST_a3_r16(c, 0)); }  // 001FC28C fabs
     FstpF_a3_r16(c, c.esp + 0x4u);  // 001FC28E fstp [esp+0x04]
-    x87_push(c, double(F(0x83EB60u)));  // 001FC292 fld [0x0083EB60]
-    x87_push(c, double(F(c.esp + 0x4u)));  // 001FC298 fld [esp+0x04]
+    x87_push(c, LdF(0x83EB60u));  // 001FC292 fld [0x0083EB60]
+    x87_push(c, LdF(c.esp + 0x4u));  // 001FC298 fld [esp+0x04]
     da = ST_a3_r16(c, 0); db = ST_a3_r16(c, 1); x87_pop(c);  // 001FC29C fcomip st0, st1
     { ST_a3_r16(c, 0) = ST_a3_r16(c, 0); x87_pop(c); }  // 001FC29E fstp st0
     if (!(da > db)) {  // 001FC2A0 jnbe 0x001FC2A8

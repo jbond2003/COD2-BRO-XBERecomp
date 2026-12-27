@@ -646,7 +646,7 @@ loc_0076F068:
     W32(c.eax, c.edi);  // 0076F0C3 mov [eax], edi
     CallAt(c, 0x0012AAC0, 0x0076F0CA);  // 0076F0C5 call 0x0012AAC0
     { uint32_t ea = (uint32_t)(c.eax); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }  // 0076F0CA fild [eax]
-    x87_push(c, double(F(c.esp + 0x50u)));  // 0076F0CC fld [esp+0x50]
+    x87_push(c, LdF(c.esp + 0x50u));  // 0076F0CC fld [esp+0x50]
     c.esp = c.esp + 0x4u;  // 0076F0D0 add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0076F0D3 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 0076F0D5 fstp st0
@@ -3489,7 +3489,7 @@ loc_0076163D:
     Push(c, c.ecx);  // 007616DF push ecx
     W32(c.esp + 0xB8u, c.edx);  // 007616E0 mov [esp+0xB8], edx
     CallAt(c, R32(0x922268u), 0x007616ED);  // 007616E7 call [0x00922268]
-    x87_push(c, double(F(0x83ED04u)));  // 007616ED fld [0x0083ED04]
+    x87_push(c, LdF(0x83ED04u));  // 007616ED fld [0x0083ED04]
     c.esi = R32(c.esp + 0xA0u);  // 007616F3 mov esi, [esp+0xA0]
     c.esp = c.esp + 0x24u;  // 007616FA add esp, 0x24
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 007616FD fcomip st0, st1

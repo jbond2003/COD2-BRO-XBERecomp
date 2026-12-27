@@ -1652,7 +1652,7 @@ loc_00436D81:
     c.eax = R32(c.esp + 0x18u);  // 004370C8 mov eax, [esp+0x18]
     c.eax = c.eax + 0x4u;  // 004370CC add eax, 0x04
 loc_004370CF:
-    x87_push(c, double(F(c.edi)));  // 004370CF fld [edi]
+    x87_push(c, LdF(c.edi));  // 004370CF fld [edi]
     Push(c, 0x831F70u);  // 004370D1 push 0x831F70
     { uint32_t ea = (uint32_t)(c.eax); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 004370D6 fadd [eax]
     c.ecx = c.esp + 0x14u;  // 004370D8 lea ecx, [esp+0x14]

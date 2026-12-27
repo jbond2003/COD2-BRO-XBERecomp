@@ -1803,7 +1803,7 @@ loc_0032CAF0:
     c.edi = 0x50u;  // 0032CAFA mov edi, 0x50
 loc_0032CB00:
     c.eax = R32(c.esp + 0x1Cu);  // 0032CB00 mov eax, [esp+0x1C]
-    x87_push(c, double(F(c.esp + 0x24u)));  // 0032CB04 fld [esp+0x24]
+    x87_push(c, LdF(c.esp + 0x24u));  // 0032CB04 fld [esp+0x24]
     c.ecx = R32(c.eax + 0x20u);  // 0032CB08 mov ecx, [eax+0x20]
     c.edx = R32(c.esp + 0x18u);  // 0032CB0B mov edx, [esp+0x18]
     c.esi = R32(c.ecx + c.edx * 4);  // 0032CB0F mov esi, [ecx+edx*4]

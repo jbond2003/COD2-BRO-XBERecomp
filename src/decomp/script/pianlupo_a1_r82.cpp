@@ -1071,7 +1071,7 @@ void BroLvl_piano_lupo__event6_tunnel_crash_Wait_614700(X86Context& c) {
     Push(c, c.edx);  // 00614AA4 push edx
     W32(c.esp + 0x60u, c.eax);  // 00614AA5 mov [esp+0x60], eax
     CallAt(c, R32(0x922268u), 0x00614AAF);  // 00614AA9 call [0x00922268]
-    x87_push(c, double(F(0x8061C4u)));  // 00614AAF fld [0x008061C4]
+    x87_push(c, LdF(0x8061C4u));  // 00614AAF fld [0x008061C4]
     c.esp = c.esp + 0x34u;  // 00614AB5 add esp, 0x34
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00614AB8 fcomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00614ABA fstp st0

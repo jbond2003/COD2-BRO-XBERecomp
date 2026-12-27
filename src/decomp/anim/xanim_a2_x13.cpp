@@ -167,11 +167,11 @@ loc_002AF130:
     if (!EvenParity(ua & ub)) goto loc_002AF1CB;  // 002AF16B jnp 0x002AF1CB
     Push(c, c.ecx);  // 002AF16D push ecx
     CallAt(c, 0x002AF0A0, 0x002AF173);  // 002AF16E call 0x002AF0A0
-    x87_push(c, double(F(0x83EAFCu)));  // 002AF173 fld [0x0083EAFC]
+    x87_push(c, LdF(0x83EAFCu));  // 002AF173 fld [0x0083EAFC]
     W32(c.esp + 0x1Cu, c.xmm[0].u[0]);  // 002AF179 movss [esp+0x1C], xmm0
     c.ecx = R32(c.esp + 0x1Cu);  // 002AF17F mov ecx, [esp+0x1C]
     W32(c.esp + 0x18u, c.ecx);  // 002AF183 mov [esp+0x18], ecx
-    x87_push(c, double(F(c.esp + 0x18u)));  // 002AF187 fld [esp+0x18]
+    x87_push(c, LdF(c.esp + 0x18u));  // 002AF187 fld [esp+0x18]
     c.esp = c.esp + 0x4u;  // 002AF18B add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 002AF18E fucomip st0, st1
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 002AF190 fstp st0

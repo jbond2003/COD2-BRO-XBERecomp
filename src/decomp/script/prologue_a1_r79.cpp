@@ -1314,7 +1314,7 @@ loc_00444190:
     LoadSS(c, 0, R32(c.esp + 0x30u));  // 004441BD movss xmm0, dword ptr [esp+0x30]
     c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x1Cu));  // 004441C3 addss xmm0, [esp+0x1C]
     W32(c.esp + 0x38u, c.eax);  // 004441C9 mov [esp+0x38], eax
-    x87_push(c, double(F(c.esp + 0x38u)));  // 004441CD fld [esp+0x38]
+    x87_push(c, LdF(c.esp + 0x38u));  // 004441CD fld [esp+0x38]
     { uint32_t ea = (uint32_t)(c.esp + 0x50u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 004441D1 fadd [esp+0x50]
     Push(c, 0x0u);  // 004441D5 push 0x00
     W32(c.esp + 0x40u, c.xmm[0].u[0]);  // 004441D7 movss [esp+0x40], xmm0

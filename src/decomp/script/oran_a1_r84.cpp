@@ -1096,7 +1096,7 @@ loc_0047E1F0:
     c.edi = R32(c.esp + 0x88u);  // 0047E1F0 mov edi, [esp+0x88]
     Push(c, c.edi);  // 0047E1F7 push edi
     CallAt(c, R32(0x922B38u), 0x0047E1FE);  // 0047E1F8 call [0x00922B38]
-    x87_push(c, double(F(0x83EAFCu)));  // 0047E1FE fld [0x0083EAFC]
+    x87_push(c, LdF(0x83EAFCu));  // 0047E1FE fld [0x0083EAFC]
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 0047E204 fxch st1
     c.esp = c.esp + 0x4u;  // 0047E206 add esp, 0x04
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0047E209 fcomip st0, st1

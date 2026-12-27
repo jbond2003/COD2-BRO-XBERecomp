@@ -2229,7 +2229,7 @@ void BroLvl_omaheach_VarsB_GetFloat(X86Context& c) {
     Push(c, c.ecx);  // 006D22D9 push ecx
     c.ecx = c.eax;  // 006D22DA mov ecx, eax
     CallAt(c, 0x0045E8A0, 0x006D22E1);  // 006D22DC call 0x0045E8A0
-    x87_push(c, double(F(c.eax)));  // 006D22E1 fld [eax]
+    x87_push(c, LdF(c.eax));  // 006D22E1 fld [eax]
     c.ecx = Pop(c);  // 006D22E3 pop ecx
     return Ret(c);  // 006D22E4 ret
 }
@@ -2486,7 +2486,7 @@ void BroLvl_omaheach_VarsB_GetFloat_6D2580(X86Context& c) {
     Push(c, c.ecx);  // 006D2599 push ecx
     c.ecx = c.eax;  // 006D259A mov ecx, eax
     CallAt(c, 0x0045E8A0, 0x006D25A1);  // 006D259C call 0x0045E8A0
-    x87_push(c, double(F(c.eax)));  // 006D25A1 fld [eax]
+    x87_push(c, LdF(c.eax));  // 006D25A1 fld [eax]
     c.ecx = Pop(c);  // 006D25A3 pop ecx
     return Ret(c);  // 006D25A4 ret
 }

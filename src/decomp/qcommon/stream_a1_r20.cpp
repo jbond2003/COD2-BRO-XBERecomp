@@ -289,7 +289,7 @@ void StreamReader_ReadWordTo(X86Context& c) {
 inline double& ST(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
 // Stream_ScaleToU16 (00055BB0): (a float) the float times 65535 (0x83EEEC) truncated (_ftol, jumped to)
 void Stream_ScaleToU16(X86Context& c) {
-    x87_push(c, double(F(c.esp + 0x4u)));  // 00055BB0 fld [esp+0x04]
+    x87_push(c, LdF(c.esp + 0x4u));  // 00055BB0 fld [esp+0x04]
     { uint32_t ea = (uint32_t)(0x83EEECu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00055BB4 fmul [0x0083EEEC]
     return Jump(c, 0x001F0BF4);  // 00055BBA jmp 0x001F0BF4
 }
