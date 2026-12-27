@@ -470,6 +470,21 @@ DECOMP_FUNC(00013970) {
     decomp::ReturnCdecl(ctx);
 }
 
+TREE_ROTATE(00021330, TreeLrotate, 0x29)
+TREE_ROTATE(00021940, TreeLrotate, 0x65)
+TREE_ROTATE(00021E20, TreeLrotate, 0x2D)
+TREE_ROTATE(00021390, TreeRrotate, 0x29)
+TREE_ROTATE(000219A0, TreeRrotate, 0x65)
+TREE_ROTATE(00021E80, TreeRrotate, 0x2D)
+#define TREE_STEP(addr, fn, nil)          \
+
+TREE_STEP(00022500, TreeDec, 0x29)
+TREE_STEP(00022660, TreeDec, 0x2D)
+TREE_STEP(00022720, TreeDec, 0x65)
+TREE_STEP(000226C0, TreeInc, 0x2D)
+TREE_STEP(00022780, TreeInc, 0x65)
+#define TREE_END(addr, link, nil)                    \
+
 TREE_END(000225E0, 8, 0x65)
 TREE_END(00022620, 8, 0x2D)
 TREE_END(00022600, 0, 0x65)
@@ -1530,6 +1545,64 @@ DECOMP_FUNC(000D1630) {
                                                  kernel::R32(ctx.esp)));
     decomp::ReturnCdecl(ctx);
 }
+
+void W32_scr_entfields(uint32_t a, uint32_t v) { kernel::W32(a, v); }
+
+    DECOMP_FUNC(addr) {                      \
+        decomp::Ent_GetInt(ctx, sub, cb, off, ret); \
+        decomp::ReturnCdecl(ctx);            \
+    }
+
+    DECOMP_FUNC(addr) {                        \
+        decomp::Ent_GetFloat(ctx, sub, cb, off, ret); \
+        decomp::ReturnCdecl(ctx);              \
+    }
+
+    DECOMP_FUNC(addr) {                            \
+        decomp::Ent_SetInt(ctx, keep, sub, cb, off, ret); \
+        decomp::ReturnCdecl(ctx);                  \
+    }
+
+    DECOMP_FUNC(addr) {                              \
+        decomp::Ent_SetFloat(ctx, keep, sub, cb, off, ret); \
+        decomp::ReturnCdecl(ctx);              \
+    }
+
+    DECOMP_FUNC(addr) {                            \
+        decomp::Ent_SetVec(ctx, keep, sub, cb, off, ret); \
+        decomp::ReturnCdecl(ctx);       \
+    }
+
+    DECOMP_FUNC(addr) {                      \
+        decomp::Ent_GetVec(ctx, sub, cb, off, ret); \
+        decomp::ReturnCdecl(ctx);       \
+    }
+
+    DECOMP_FUNC(addr) {                                           \
+        decomp::Ent_SetString(ctx, keep, sub, cb, off, ret_cb, ret_set); \
+        decomp::ReturnCdecl(ctx);                                 \
+    }
+
+    DECOMP_FUNC(addr) {                                                  \
+        static const uint32_t rets[6] = {r0, r1, r2, r3, r4, r5};        \
+        decomp::Ent_GetString(ctx, sub, cb, off, rets);                  \
+        decomp::ReturnCdecl(ctx);                                        \
+    }
+
+    DECOMP_FUNC(addr) {                       \
+        decomp::Ent_GetWord(ctx, sub, cb, off, ret); \
+        decomp::ReturnCdecl(ctx);             \
+    }
+
+    DECOMP_FUNC(addr) {                               \
+        decomp::Ent_SetNarrow(ctx, size, sub, cb, off, ret); \
+        decomp::ReturnCdecl(ctx);                     \
+    }
+
+    DECOMP_FUNC(addr) {                               \
+        decomp::Ent_GetNarrow(ctx, size, sub, cb, off, ret); \
+        decomp::ReturnCdecl(ctx);                     \
+    }
 
 // the accessors by kind (the getters first), by address
 // words

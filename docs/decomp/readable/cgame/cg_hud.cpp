@@ -362,6 +362,12 @@ void DeleteChildren(uint32_t self, std::initializer_list<uint32_t> offsets) {
     }
 }
 
+// the object freed when bit 0 of the flags is set; the object back in eax
+uint32_t DeleteIfFlagged(uint32_t self, uint32_t flags) {
+    if (flags & 1) Call(kZFree, {self});
+    return self;
+}
+
 // a component deleted: its vtable, its children, the base vtable, the object freed by the flags
 uint32_t HudComp_DeletingDtor(uint32_t self, uint32_t flags, uint32_t vtable, std::initializer_list<uint32_t> children) {
     at<uint32_t>(self, 0) = vtable;
@@ -395,6 +401,11 @@ void HudManager_Dtor(uint32_t self) {
     Call(kZFree, {at<uint32_t>(self, 0x4C)});
     Call(kZFree, {at<uint32_t>(self, 0x50)});
 }
+
+    DECOMP_FUNC(addr) {                                                                                     \
+        ctx.eax = decomp::HudComp_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), vtable, {__VA_ARGS__});       \
+        ctx.esp += 4 + 4;                                                                                   \
+    }
 
 HUD_DELETING_DTOR(00011FD0, 0x008290A8, 0x14)              // HudCompHealth
 HUD_DELETING_DTOR(00012010, 0x00828DDC, 0x0C, 0x10)        // HudCompAmmo

@@ -61,6 +61,20 @@ E_ABORT 0x80004004, for example at 0x0090AA50) can change between the two runs a
 that happens to share its page; a repeat run is clean. CG_vmMain and CG_RegisterGraphics read the clock through the
 loading screen and are left out of the play compare by `check_run.sh`.
 
+## Exact
+
+Exact here means that a function does what the original does, not that a compiler gives the same machine code. Since
+27 December 2026 every function leaves behind exactly what the original leaves: every register (the ones no caller
+reads too), the x87 stack and control word, MMX, the compare flags a caller reads, and every byte of memory, the
+stack included. It makes the same calls in the same order with the same words. To hold to that, most functions are
+written register for register (`src/decomp/regs.h`), each line with the instruction it stands for. The readable
+versions they replaced are kept in `readable/`, by file; they are not compiled.
+
+- `tools/decomp/large/autotest.py ADDR... --strict` compares all of that on made-up cases.
+- `src/decomp/fpu.h` and `mmx.h` hold the sums where the host compiler would not do as the CPU does: which of two NaNs
+  comes out, a signaling NaN made quiet by a load.
+- `tools/decomp/large/pieces.json` names the functions that the recompiler had cut into pieces, which are tested whole.
+
 ## Made-up test cases without the game
 
 The play only reaches the paths the first minutes of the mission take. Made-up cases run each function from inputs

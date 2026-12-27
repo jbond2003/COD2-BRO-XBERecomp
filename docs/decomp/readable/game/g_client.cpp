@@ -1,6 +1,8 @@
 // Reference only, not compiled: the readable versions of functions of src/decomp/game/g_client.cpp. What runs is the exact version,
 // written to the original's registers, under the same address (DECOMP_FUNC) in src/decomp.
 
+void Fld(X86Context& c, uint32_t a) { x87_push(c, double(F(a))); }
+
 // the player and the list on the stack
 DECOMP_FUNC(00264060) {
     decomp::Player_GetUseList(ctx);

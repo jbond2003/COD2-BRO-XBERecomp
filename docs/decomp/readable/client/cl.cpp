@@ -30,6 +30,161 @@ DECOMP_FUNC(0001D1B0) {
     decomp::ReturnCdecl(ctx);
 }
 
+// the stance cvar's integer value (cl_stance, its cvar at 0x00927b20)
+int32_t StanceValue() { return at<int32_t>(title_global<uint32_t>(0x00927B20), 0x20); }
+
+// the stance commands do nothing while the prone or move down button is held (their active words)
+bool StanceFree() { return title_global<uint32_t>(0x00934180) == 0 && title_global<uint32_t>(0x00934000) == 0; }
+
+void SetCvar(uint32_t name, uint32_t value) { Call(kCvarSet, {name, value, 1}); }
+
+// the time argument of a key command (the second argument, "" without one) as a number
+int32_t KeyTime() { return int32_t(Call(kAtoi, {title_global<uint32_t>(kCmdArgc) > 2 ? title_global<uint32_t>(kCmdArgv2) : kEmpty})); }
+
+// the mouse look's pitch drift stopped: unless the look cvars (0x0093f808, 0x00929c28) are set, the pitch delta
+// 0x00961798 = -(m_pitch angle 0x009601d4 times [0x0083ebd4])
+void CenterView() {
+    const float m = float(title_global<int32_t>(0x009601D4)) * g(0x0083EBD4);
+    title_global<float>(0x00961798) = 0.0f - m;
+}
+
+// IN_KeyDown: a key (the first argument; -1 when typed without one) holds the button (esi) down: it takes the
+// first free key slot unless it is there already or both are taken; a button not yet active becomes active and
+// pressed, its down time the second argument
+void IN_KeyDown(uint32_t b) {
+    int32_t k = -1;
+    if (title_global<uint32_t>(kCmdArgc) > 1) {
+        const uint32_t argv1 = title_global<uint32_t>(kCmdArgv1);
+        if (at<uint8_t>(argv1, 0) != 0) k = int32_t(Call(kAtoi, {argv1}));
+    }
+    const int32_t d0 = at<int32_t>(b, 0), d1 = at<int32_t>(b, 4);
+    if (k == d0 || k == d1) return;
+    if (d0 == 0) at<int32_t>(b, 0) = k;
+    else if (d1 == 0) at<int32_t>(b, 4) = k;
+    else return;
+    if (at<uint32_t>(b, 0x10) != 0) return;
+    at<int32_t>(b, 8) = KeyTime();
+    at<uint32_t>(b, 0x10) = 1;
+    at<uint32_t>(b, 0x14) = 1;
+}
+
+// IN_KeyUp: a key lets the button (esi) go; typed without a key both slots and active are cleared. When no key holds
+// it any more it stops being active and the time it was held (the up time less the down time, or half the frame
+// time 0x0092f130 without an up time) is added to its milliseconds (+0xc)
+void IN_KeyUp(uint32_t b) {
+    if (title_global<uint32_t>(kCmdArgc) <= 1 || at<uint8_t>(title_global<uint32_t>(kCmdArgv1), 0) == 0) {
+        at<uint32_t>(b, 4) = 0;
+        at<uint32_t>(b, 0) = 0;
+        at<uint32_t>(b, 0x10) = 0;
+        return;
+    }
+    const int32_t k = int32_t(Call(kAtoi, {title_global<uint32_t>(kCmdArgv1)}));
+    const int32_t d0 = at<int32_t>(b, 0);
+    if (d0 == k) {
+        at<uint32_t>(b, 0) = 0;
+    } else if (at<int32_t>(b, 4) == k) {
+        at<uint32_t>(b, 4) = 0;
+        if (d0 != 0) return;
+    } else {
+        return;
+    }
+    if (at<uint32_t>(b, 4) != 0) return;
+    at<uint32_t>(b, 0x10) = 0;
+    const int32_t up = KeyTime();
+    uint32_t msec = at<uint32_t>(b, 0x0C);
+    if (up != 0) msec += uint32_t(up) - at<uint32_t>(b, 8);
+    else msec += title_global<uint32_t>(0x0092F130) >> 1;
+    at<uint32_t>(b, 0x10) = 0;
+    at<uint32_t>(b, 0x0C) = msec;
+}
+
+// +moveup: the up button down; then, the stance commands allowed, crouched (1) stands (0) and prone (2) crouches,
+// standing holds the jump button down too
+void IN_UpDown() {
+    IN_KeyDown(kUp);
+    if (!StanceFree()) return;
+    const int32_t s = StanceValue();
+    if (s > 1) SetCvar(kStance, kOne);
+    else if (s > 0) SetCvar(kStance, kZero);
+    else IN_KeyDown(kJump);
+}
+
+// -moveup (and -gostand): the up and jump buttons up
+void IN_UpUp() {
+    IN_KeyUp(kUp);
+    IN_KeyUp(kJump);
+}
+
+// a hold button for a temporary stance (move down, prone) changed: cl_stanceTemp 1 while either is held, else 0
+void IN_StanceTempKey(uint32_t button, bool down) {
+    if (down) IN_KeyDown(button);
+    else IN_KeyUp(button);
+    SetCvar(kStanceTemp, StanceFree() ? kZero : kOne);
+}
+
+// lowerstance: standing crouches, crouched goes prone
+void CL_LowerStance() {
+    if (!StanceFree()) return;
+    const int32_t s = StanceValue();
+    if (s < 1) SetCvar(kStance, kOne);
+    else if (s < 2) SetCvar(kStance, kTwo);
+}
+
+// raisestance: prone crouches, crouched stands
+void CL_RaiseStance() {
+    if (!StanceFree()) return;
+    const int32_t s = StanceValue();
+    if (s > 1) SetCvar(kStance, kOne);
+    else if (s > 0) SetCvar(kStance, kZero);
+}
+
+// togglecrouch and toggleprone: the stance (1 or 2) or standing when already in it; goprone and gocrouch: that stance
+void CL_ToggleStance(int32_t stance, uint32_t value) {
+    if (!StanceFree()) return;
+    SetCvar(kStance, StanceValue() == stance ? kZero : value);
+}
+
+void CL_GoStance(uint32_t value) {
+    if (StanceFree()) SetCvar(kStance, value);
+}
+
+// +gostand: the up button down; standing already, or a second press within the double press time (the cvar
+// 0x00927ddc; the last press 0x0098ad34, the time now 0x00947710), holds the jump button down and forgets the press;
+// otherwise the press is kept and the stance set to standing (the stance commands allowed)
+void IN_GoStandDown() {
+    IN_KeyDown(kUp);
+    const int32_t window = at<int32_t>(title_global<uint32_t>(0x00927DDC), 0x20);
+    const int32_t now = title_global<int32_t>(0x00947710);
+    bool jump;
+    if (window > 0) jump = int32_t(uint32_t(now) - title_global<uint32_t>(0x0098AD34)) < window;
+    else jump = StanceValue() == 0;
+    if (jump) {
+        IN_KeyDown(kJump);
+        title_global<uint32_t>(0x0098AD34) = 0;
+        return;
+    }
+    title_global<int32_t>(0x0098AD34) = now;
+    if (StanceFree()) SetCvar(kStance, kZero);
+}
+
+// -mlook: the mouse look off (0x009341b0), the view centered unless freelook (0x0093f808) or the look cvar is set
+void IN_MLookUp() {
+    title_global<uint32_t>(0x009341B0) = 0;
+    if (at<uint32_t>(title_global<uint32_t>(0x0093F808), 0x20) != 0) return;
+    if (at<uint32_t>(title_global<uint32_t>(0x00929C28), 0x20) != 0) return;
+    CenterView();
+}
+
+// centerview: as -mlook without the mouse look
+void IN_CenterView() {
+    if (at<uint32_t>(title_global<uint32_t>(0x00929C28), 0x20) == 0) CenterView();
+}
+
+    DECOMP_FUNC(addr) {                \
+        decomp::fn(button);            \
+        decomp::ReturnCdecl(ctx);      \
+    }
+
 KEY_COMMAND(002B4690, 0x00934128, IN_KeyUp)  // IN_ReloadUp
 KEY_COMMAND(002B46A0, 0x00934128, IN_KeyDown)  // IN_ReloadDown
 KEY_COMMAND(002B46B0, 0x00934110, IN_KeyUp)  // IN_Button934110Up
@@ -79,6 +234,11 @@ DECOMP_FUNC(002ABF50) {
     decomp::IN_KeyUp(ctx.esi);
     decomp::ReturnCdecl(ctx);
 }
+
+    DECOMP_FUNC(addr) {             \
+        decomp::__VA_ARGS__;        \
+        decomp::ReturnCdecl(ctx);   \
+    }
 
 CL_COMMAND(002C7DE0, IN_UpDown())                               // +moveup
 CL_COMMAND(002B48F0, IN_UpUp())                                 // -moveup

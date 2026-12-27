@@ -1187,11 +1187,20 @@ DECOMP_FUNC(0032BAB0) {
     ctx.esp += 4 + 8;
 }
 
+uint32_t FE_BonusVehicleReleaseImage(uint32_t menu);
+
+uint32_t FE_BonusConceptReleaseImage(uint32_t menu);
+
+uint32_t FE_BonusWeaponReleaseImage(uint32_t menu);
+
 // the special concept's picture dropped (texture +0x4c cleared, file +0x44, buffer +0x48)
 uint32_t FE_BonusCEReleaseImage(uint32_t menu) {
     Pushed edi(t_ctx->edi);
     return ReleaseImage(menu, 0x4C, 0x44, 0x48, true);
 }
+
+// the bonus materials' picture dropped (texture +0x90 left as it is, file +0x88, buffer +0x8c)
+uint32_t FE_BonusMainReleaseImage(uint32_t menu) { return ReleaseImage(menu, 0x90, 0x88, 0x8C, false); }
 
 // the release helpers: the menu in esi
 DECOMP_FUNC(0030DB00) {
@@ -1820,6 +1829,12 @@ void SetFloatField(X86Context& c, uint32_t off) {
     LoadSS_fe_small(c, 0, c.esp + 4);
     W32_fe_small(c.ecx + off, c.xmm[0].u[0]);
     c.esp += 8;
+}
+
+// a float field on the x87 stack
+void GetFloatField(X86Context& c, uint32_t off) {
+    x87_push(c, double(RF(c.ecx + off)));
+    c.esp += 4;
 }
 
 DECOMP_FUNC(00011270) { ScriptString_InitEmpty(ctx); }

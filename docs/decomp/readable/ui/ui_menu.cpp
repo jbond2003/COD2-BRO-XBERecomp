@@ -107,6 +107,36 @@ uint32_t UIScreenMgr_Init(uint32_t self, uint32_t count, uint32_t arg) {
     return self;
 }
 
+uint32_t ScreenMenu_Construct(uint32_t self, uint32_t owner);
+
+uint32_t CreateProfileMenu_Construct(uint32_t self, uint32_t owner);
+
+// the single-player and main menus (5 items): vtable 0x00829410 or 0x00829b80
+uint32_t MainMenu_Construct(uint32_t self, uint32_t owner, uint32_t vtable) {
+    MenuInit(self, owner, 5);
+    Zero32(self, {0x34, 0x38, 0x3C, 0x48});
+    at<uint8_t>(self, 0x44) = 0;
+    at<uint32_t>(self, 0) = vtable;
+    at<uint8_t>(self, 0x33) = 5;
+    at<float>(self, 0x40) = 0.0f;
+    SetXmm0(0.0f);
+    return self;
+}
+
+uint32_t SpecialMaterialsMenu_Construct(uint32_t self, uint32_t owner);
+
+uint32_t GameplayMenu_Construct(uint32_t self, uint32_t owner);
+
+uint32_t ChapterMenu_Construct(uint32_t self, uint32_t owner);
+
+uint32_t ControllerConfigMenu_Construct(uint32_t self, uint32_t owner);
+
+uint32_t SpecialConceptMenu_Construct(uint32_t self, uint32_t owner);
+
+uint32_t BonusMenu_Construct(uint32_t self, uint32_t owner, const BonusLayout& l);
+
+uint32_t ProfileMenu_Construct(uint32_t self, uint32_t owner);
+
 // DialogMgr_Construct: a screen manager of 2 (vtable 0x0082881c, +0x1a on) with its cleared 0x48-byte state (+0x1c)
 // and two dialogs added
 uint32_t DialogMgr_Construct(uint32_t self) {

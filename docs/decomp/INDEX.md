@@ -5,88 +5,706 @@ each). Names and modules follow SmokeDoggy044's CoD2 BRO custom engine where he 
 placed by their name or by their neighbours in the game's code. Each file keeps, part by part, the notes of the batch
 its functions were done in (`// ---- from <batch>.cpp ----`). Every function's row in PROGRESS.md names its file.
 
-**Done** counts the decompiled functions in a folder. **Left** counts the game's own functions (Ghidra's list of
-default.xbe, without the Xbox libraries and the C runtime) of that system not decompiled yet; functions not yet named
-are placed by their neighbours, so the split of what is left is an estimate. The mission script sections (PROLOGUE to
-DRAGEETH, 5324 functions) are not counted here: none is decompiled yet.
+**Done** counts the decompiled functions of the game's engine in a folder. The 8,036 functions of the mission scripts are in
+`src/decomp/script` too and are counted apart. Not decompiled: the functions this port replaces with its own, Microsoft's
+Xbox and C library code, and the snippets the compiler made to clean up after an exception.
 
-| System | Folder | What it holds | Done | Left |
-|---|---|---|---|---|
-| Server | `src/decomp/server` | the server: snapshots, client slots, the game loop host | 128 | 16 |
-| Client | `src/decomp/client` | the client: input, pads, rumble, Xbox Live glue, connection | 292 | 55 |
-| Server game | `src/decomp/game` | the server game: actors (AI), players, entities, vehicles and turrets, weapons and bullets, player movement | 1250 | 292 |
-| Client game (cgame) | `src/decomp/cgame` | the client game: HUD, view and camera, client entities, weapon feel | 381 | 51 |
-| Script | `src/decomp/script` | the script VM: runtime, strings, the script API functions (GScr_*), script maths | 1077 | 1113 |
-| Renderer | `src/decomp/renderer` | NGL and the renderer: meshes, shaders, scenes, the world and model draw lists | 756 | 208 |
-| Sound | `src/decomp/sound` | sound: voices, groups, streams | 159 | 63 |
-| Anim | `src/decomp/anim` | animation: XAnim, DObj, NAL animation codec and poses, anim scripts | 471 | 27 |
-| Effects | `src/decomp/effects` | effects: FX runtime, effect commands, the effect loader, param sets | 454 | 74 |
-| Collision | `src/decomp/collision` | collision: traces through the world and models, physics and ragdolls | 228 | 211 |
-| UI | `src/decomp/ui` | menus and the front end: screens, options, profiles, bonus materials, movies | 648 | 147 |
-| Common (qcommon) | `src/decomp/qcommon` | common code: commands, cvars, files and paks, zones and streaming, maths, zlib/unzip | 1891 | 1436 |
-| CRT | `src/decomp/crt` | C runtime and Xbox library functions the game links (only the ones a decomp needed) | 151 | - |
-| **All** | | | **7886** | **3693** |
+| System | Folder | What it holds | Done |
+|---|---|---|---|
+| Server | `src/decomp/server` | the server: snapshots, client slots, the game loop host | 144 |
+| Client | `src/decomp/client` | the client: input, pads, rumble, Xbox Live glue, connection | 388 |
+| Server game | `src/decomp/game` | the server game: actors (AI), players, entities, vehicles and turrets, weapons and bullets, player movement | 1681 |
+| Client game (cgame) | `src/decomp/cgame` | the client game: HUD, view and camera, client entities, weapon feel | 460 |
+| Script | `src/decomp/script` | the script VM: runtime, strings, the script API functions (GScr_*), script maths | 2629 |
+| Renderer | `src/decomp/renderer` | NGL and the renderer: meshes, shaders, scenes, the world and model draw lists | 1331 |
+| Sound | `src/decomp/sound` | sound: voices, groups, streams | 313 |
+| Anim | `src/decomp/anim` | animation: XAnim, DObj, NAL animation codec and poses, anim scripts | 611 |
+| Effects | `src/decomp/effects` | effects: FX runtime, effect commands, the effect loader, param sets | 648 |
+| Collision | `src/decomp/collision` | collision: traces through the world and models, physics and ragdolls | 640 |
+| UI | `src/decomp/ui` | menus and the front end: screens, options, profiles, bonus materials, movies | 1115 |
+| Common (qcommon) | `src/decomp/qcommon` | common code: commands, cvars, files and paks, zones and streaming, maths, zlib/unzip | 2955 |
+| CRT | `src/decomp/crt` | C runtime and Xbox library functions the game links | 596 |
+| Mission scripts | `src/decomp/script` | the scripts of the 14 missions | 8036 |
+| **All** | | | **21547** |
 
 ## Files
 
-| File | Done | Left |
-|---|---|---|
-| `server/sv.cpp` | 128 | 16 |
-| `client/cl.cpp` | 292 | 55 |
-| `game/actor.cpp` | 461 | 120 |
-| `game/bg_misc.cpp` | 16 | 3 |
-| `game/bg_pmove.cpp` | 89 | 21 |
-| `game/g_client.cpp` | 21 | 6 |
-| `game/g_main.cpp` | 487 | 77 |
-| `game/g_vehicle.cpp` | 164 | 63 |
-| `game/g_weapon.cpp` | 12 | 2 |
-| `cgame/cg_ents.cpp` | 39 | 3 |
-| `cgame/cg_hud.cpp` | 69 | 11 |
-| `cgame/cg_main.cpp` | 239 | 31 |
-| `cgame/cg_view.cpp` | 34 | 6 |
-| `script/g_scr_math.cpp` | 86 | 11 |
-| `script/g_scr_runtime.cpp` | 269 | 74 |
-| `script/g_script.cpp` | 667 | 1026 |
-| `script/script_string.cpp` | 55 | 2 |
-| `renderer/ngl.cpp` | 273 | 110 |
-| `renderer/ngl_debug.cpp` | 15 | 11 |
-| `renderer/r_init.cpp` | 5 | 8 |
-| `renderer/r_static_init.cpp` | 4 | 27 |
-| `renderer/shaders.cpp` | 237 | 29 |
-| `renderer/tr_main.cpp` | 222 | 23 |
-| `sound/snd.cpp` | 159 | 63 |
-| `anim/anim_script.cpp` | 11 | 2 |
-| `anim/dobj.cpp` | 53 | 5 |
-| `anim/nal_anim.cpp` | 70 | 8 |
-| `anim/nal_codec.cpp` | 192 | 4 |
-| `anim/nal_entropy.cpp` | 44 | 0 |
-| `anim/nal_math.cpp` | 12 | 1 |
-| `anim/nal_pose.cpp` | 1 | 1 |
-| `anim/xanim.cpp` | 88 | 6 |
-| `effects/fx.cpp` | 271 | 36 |
-| `effects/fx_cmd.cpp` | 7 | 0 |
-| `effects/fx_load.cpp` | 160 | 38 |
-| `effects/param_set.cpp` | 16 | 0 |
-| `collision/cm.cpp` | 131 | 37 |
-| `collision/phys.cpp` | 97 | 174 |
-| `ui/fe_bonus.cpp` | 50 | 2 |
-| `ui/fe_main.cpp` | 253 | 57 |
-| `ui/fe_menus.cpp` | 46 | 12 |
-| `ui/fe_options.cpp` | 33 | 13 |
-| `ui/fe_profile.cpp` | 48 | 13 |
-| `ui/fe_setup.cpp` | 17 | 6 |
-| ui/fe_setup_bonus (no file yet) | 0 | 5 |
-| `ui/fe_setup_special.cpp` | 1 | 3 |
-| `ui/fe_special.cpp` | 36 | 4 |
-| `ui/movie.cpp` | 21 | 12 |
-| `ui/movie_vid.cpp` | 38 | 2 |
-| `ui/ui_menu.cpp` | 90 | 16 |
-| `ui/ui_panel.cpp` | 15 | 2 |
-| `qcommon/common.cpp` | 401 | 45 |
-| `qcommon/q_math.cpp` | 60 | 2 |
-| `qcommon/qcommon_core.cpp` | 745 | 498 |
-| `qcommon/qcommon_fs.cpp` | 392 | 706 |
-| `qcommon/stream.cpp` | 243 | 169 |
-| `qcommon/unzip.cpp` | 2 | 9 |
-| `qcommon/zlib.cpp` | 48 | 7 |
-| `crt/crt.cpp` | 151 | - |
+The engine functions, by file.
+
+| File | Done |
+|---|---|
+| `server/sv.cpp` | 61 |
+| `server/sv_a1_x1.cpp` | 4 |
+| `server/sv_a1_x2.cpp` | 24 |
+| `server/sv_a2_r52.cpp` | 1 |
+| `server/sv_a2_r53.cpp` | 1 |
+| `server/sv_a2_r54.cpp` | 1 |
+| `server/sv_a2_x2.cpp` | 2 |
+| `server/sv_a2_x3.cpp` | 1 |
+| `server/sv_a2_x6.cpp` | 7 |
+| `server/sv_a3_r16.cpp` | 1 |
+| `server/sv_a3_r19.cpp` | 1 |
+| `server/sv_a4_x1.cpp` | 38 |
+| `server/sv_sight_trace.cpp` | 1 |
+| `server/sv_spawn_m_x2.cpp` | 1 |
+| `client/cl.cpp` | 111 |
+| `client/cl_a1_r86.cpp` | 6 |
+| `client/cl_a1_r94.cpp` | 1 |
+| `client/cl_a1_r95.cpp` | 1 |
+| `client/cl_a1_x1.cpp` | 15 |
+| `client/cl_a1_x2.cpp` | 63 |
+| `client/cl_a2_r52.cpp` | 1 |
+| `client/cl_a2_x1.cpp` | 1 |
+| `client/cl_a2_x5.cpp` | 5 |
+| `client/cl_a2_x6.cpp` | 10 |
+| `client/cl_a2_x7.cpp` | 1 |
+| `client/cl_a3_r15.cpp` | 1 |
+| `client/cl_a3_r16.cpp` | 6 |
+| `client/cl_a3_r17.cpp` | 3 |
+| `client/cl_a3_r18.cpp` | 11 |
+| `client/cl_a3_r19.cpp` | 2 |
+| `client/cl_a3_r20.cpp` | 1 |
+| `client/cl_a3_r21.cpp` | 2 |
+| `client/cl_a4_x1.cpp` | 79 |
+| `client/cl_m_x1.cpp` | 54 |
+| `client/cl_m_x3.cpp` | 4 |
+| `client/movie_vid_a2_x90.cpp` | 2 |
+| `client/movie_vid_m_x2.cpp` | 6 |
+| `client/movie_vid_m_x3.cpp` | 2 |
+| `game/actor.cpp` | 356 |
+| `game/actor_a1_r86.cpp` | 1 |
+| `game/actor_a1_r94.cpp` | 1 |
+| `game/actor_a1_x1.cpp` | 29 |
+| `game/actor_a1_x2.cpp` | 64 |
+| `game/actor_a2_r52.cpp` | 3 |
+| `game/actor_a2_r53.cpp` | 4 |
+| `game/actor_a2_r54.cpp` | 3 |
+| `game/actor_a2_r57.cpp` | 3 |
+| `game/actor_a2_x12.cpp` | 2 |
+| `game/actor_a2_x13.cpp` | 1 |
+| `game/actor_a3_r15.cpp` | 2 |
+| `game/actor_a3_r16.cpp` | 62 |
+| `game/actor_a3_r17.cpp` | 1 |
+| `game/actor_a3_r18.cpp` | 8 |
+| `game/actor_a3_r19.cpp` | 4 |
+| `game/actor_a3_r21.cpp` | 1 |
+| `game/actor_a4_x1.cpp` | 122 |
+| `game/actor_m_x3.cpp` | 1 |
+| `game/bg_misc.cpp` | 5 |
+| `game/bg_misc_a1_x1.cpp` | 2 |
+| `game/bg_misc_a1_x2.cpp` | 3 |
+| `game/bg_misc_a2_x6.cpp` | 2 |
+| `game/bg_misc_a3_r17.cpp` | 1 |
+| `game/bg_misc_a4_x1.cpp` | 8 |
+| `game/bg_pmove.cpp` | 23 |
+| `game/bg_pmove_a1_r94.cpp` | 2 |
+| `game/bg_pmove_a1_x1.cpp` | 15 |
+| `game/bg_pmove_a1_x2.cpp` | 21 |
+| `game/bg_pmove_a2_r52.cpp` | 1 |
+| `game/bg_pmove_a2_r53.cpp` | 1 |
+| `game/bg_pmove_a2_r54.cpp` | 2 |
+| `game/bg_pmove_a2_x2.cpp` | 3 |
+| `game/bg_pmove_a2_x6.cpp` | 4 |
+| `game/bg_pmove_a2_x7.cpp` | 1 |
+| `game/bg_pmove_a3_r15.cpp` | 1 |
+| `game/bg_pmove_a3_r18.cpp` | 3 |
+| `game/bg_pmove_a4_x1.cpp` | 27 |
+| `game/g_client.cpp` | 15 |
+| `game/g_client_a1_x2.cpp` | 4 |
+| `game/g_client_a2_r52.cpp` | 2 |
+| `game/g_client_a2_x13.cpp` | 1 |
+| `game/g_client_a2_x5.cpp` | 1 |
+| `game/g_client_a4_x1.cpp` | 2 |
+| `game/g_main.cpp` | 372 |
+| `game/g_main_a1_r94.cpp` | 2 |
+| `game/g_main_a1_x1.cpp` | 18 |
+| `game/g_main_a1_x2.cpp` | 75 |
+| `game/g_main_a2_r52.cpp` | 2 |
+| `game/g_main_a2_r53.cpp` | 2 |
+| `game/g_main_a2_r54.cpp` | 1 |
+| `game/g_main_a2_r57.cpp` | 1 |
+| `game/g_main_a2_x1.cpp` | 1 |
+| `game/g_main_a2_x12.cpp` | 1 |
+| `game/g_main_a2_x13.cpp` | 3 |
+| `game/g_main_a2_x2.cpp` | 1 |
+| `game/g_main_a2_x5.cpp` | 14 |
+| `game/g_main_a2_x6.cpp` | 2 |
+| `game/g_main_a3_r16.cpp` | 11 |
+| `game/g_main_a3_r17.cpp` | 1 |
+| `game/g_main_a3_r18.cpp` | 10 |
+| `game/g_main_a3_r19.cpp` | 1 |
+| `game/g_main_a4_x1.cpp` | 96 |
+| `game/g_main_m_x3.cpp` | 3 |
+| `game/g_vehicle.cpp` | 149 |
+| `game/g_vehicle_a1_r94.cpp` | 2 |
+| `game/g_vehicle_a1_r95.cpp` | 1 |
+| `game/g_vehicle_a1_x1.cpp` | 4 |
+| `game/g_vehicle_a1_x2.cpp` | 37 |
+| `game/g_vehicle_a2_x1.cpp` | 3 |
+| `game/g_vehicle_a2_x5.cpp` | 3 |
+| `game/g_vehicle_a3_r18.cpp` | 2 |
+| `game/g_vehicle_a4_x1.cpp` | 18 |
+| `game/g_weapon.cpp` | 22 |
+| `game/g_weapon_a1_r94.cpp` | 1 |
+| `game/g_weapon_a2_x10.cpp` | 1 |
+| `game/g_weapon_a2_x2.cpp` | 1 |
+| `game/mission_end_m_x2.cpp` | 1 |
+| `game/p_view_a3_r15.cpp` | 1 |
+| `cgame/cg_ents.cpp` | 12 |
+| `cgame/cg_ents_a1_x2.cpp` | 2 |
+| `cgame/cg_ents_a2_x1.cpp` | 1 |
+| `cgame/cg_ents_a2_x13.cpp` | 1 |
+| `cgame/cg_ents_a2_x5.cpp` | 3 |
+| `cgame/cg_ents_a2_x6.cpp` | 17 |
+| `cgame/cg_ents_a2_x8.cpp` | 1 |
+| `cgame/cg_ents_a4_x1.cpp` | 4 |
+| `cgame/cg_hud.cpp` | 29 |
+| `cgame/cg_hud_a1_x1.cpp` | 10 |
+| `cgame/cg_hud_a1_x2.cpp` | 5 |
+| `cgame/cg_hud_a2_x6.cpp` | 12 |
+| `cgame/cg_hud_a3_r19.cpp` | 18 |
+| `cgame/cg_hud_a3_r20.cpp` | 10 |
+| `cgame/cg_hud_a3_r22.cpp` | 1 |
+| `cgame/cg_hud_a4_x1.cpp` | 15 |
+| `cgame/cg_hud_m_x1.cpp` | 5 |
+| `cgame/cg_hud_m_x3.cpp` | 2 |
+| `cgame/cg_main.cpp` | 91 |
+| `cgame/cg_main_a1_r95.cpp` | 1 |
+| `cgame/cg_main_a1_x1.cpp` | 4 |
+| `cgame/cg_main_a1_x2.cpp` | 56 |
+| `cgame/cg_main_a2_x1.cpp` | 10 |
+| `cgame/cg_main_a2_x13.cpp` | 1 |
+| `cgame/cg_main_a2_x2.cpp` | 2 |
+| `cgame/cg_main_a2_x5.cpp` | 5 |
+| `cgame/cg_main_a2_x6.cpp` | 10 |
+| `cgame/cg_main_a3_r16.cpp` | 2 |
+| `cgame/cg_main_a3_r18.cpp` | 12 |
+| `cgame/cg_main_a3_r21.cpp` | 1 |
+| `cgame/cg_main_a4_x1.cpp` | 66 |
+| `cgame/cg_main_m_x3.cpp` | 2 |
+| `cgame/cg_view.cpp` | 15 |
+| `cgame/cg_view_a1_x1.cpp` | 1 |
+| `cgame/cg_view_a1_x2.cpp` | 10 |
+| `cgame/cg_view_a2_r53.cpp` | 2 |
+| `cgame/cg_view_a2_r57.cpp` | 1 |
+| `cgame/cg_view_a2_x1.cpp` | 4 |
+| `cgame/cg_view_a2_x5.cpp` | 6 |
+| `cgame/cg_view_a2_x6.cpp` | 3 |
+| `cgame/cg_view_a3_r18.cpp` | 4 |
+| `cgame/cg_view_a4_x1.cpp` | 2 |
+| `cgame/hud_health_m_x2.cpp` | 1 |
+| `script/g_scr_math.cpp` | 63 |
+| `script/g_scr_math_a1_x1.cpp` | 2 |
+| `script/g_scr_math_a1_x2.cpp` | 2 |
+| `script/g_scr_math_a2_x1.cpp` | 4 |
+| `script/g_scr_math_a4_x1.cpp` | 16 |
+| `script/g_scr_runtime.cpp` | 301 |
+| `script/g_scr_runtime_a1_r86.cpp` | 1 |
+| `script/g_scr_runtime_a1_r89.cpp` | 2 |
+| `script/g_scr_runtime_a1_x1.cpp` | 3 |
+| `script/g_scr_runtime_a1_x2.cpp` | 58 |
+| `script/g_scr_runtime_a2_r15.cpp` | 2 |
+| `script/g_scr_runtime_a2_r51.cpp` | 1 |
+| `script/g_scr_runtime_a2_r53.cpp` | 1 |
+| `script/g_scr_runtime_a2_r57.cpp` | 2 |
+| `script/g_scr_runtime_a2_x10.cpp` | 1 |
+| `script/g_scr_runtime_a2_x13.cpp` | 6 |
+| `script/g_scr_runtime_a2_x6.cpp` | 4 |
+| `script/g_scr_runtime_a3_r13.cpp` | 3 |
+| `script/g_scr_runtime_a3_r14.cpp` | 1 |
+| `script/g_scr_runtime_a3_r15.cpp` | 2 |
+| `script/g_scr_runtime_a3_r16.cpp` | 3 |
+| `script/g_scr_runtime_a3_r17.cpp` | 2 |
+| `script/g_scr_runtime_a3_r18.cpp` | 1 |
+| `script/g_scr_runtime_a4_x1.cpp` | 23 |
+| `script/g_scr_runtime_m_x3.cpp` | 3 |
+| `script/g_script.cpp` | 1716 |
+| `script/g_script_a1_r16.cpp` | 1 |
+| `script/g_script_a1_r89.cpp` | 9 |
+| `script/g_script_a1_r90.cpp` | 25 |
+| `script/g_script_a1_r91.cpp` | 24 |
+| `script/g_script_a1_r92.cpp` | 21 |
+| `script/g_script_a1_r93.cpp` | 2 |
+| `script/g_script_a1_x1.cpp` | 4 |
+| `script/g_script_a1_x2.cpp` | 11 |
+| `script/g_script_a2_r15.cpp` | 27 |
+| `script/g_script_a2_r19.cpp` | 2 |
+| `script/g_script_a2_r21.cpp` | 8 |
+| `script/g_script_a2_r22.cpp` | 3 |
+| `script/g_script_a2_r23.cpp` | 7 |
+| `script/g_script_a2_r52.cpp` | 19 |
+| `script/g_script_a2_r53.cpp` | 15 |
+| `script/g_script_a2_r54.cpp` | 13 |
+| `script/g_script_a2_r55.cpp` | 16 |
+| `script/g_script_a2_r56.cpp` | 9 |
+| `script/g_script_a2_r57.cpp` | 2 |
+| `script/g_script_a2_x1.cpp` | 3 |
+| `script/g_script_a2_x10.cpp` | 8 |
+| `script/g_script_a2_x11.cpp` | 3 |
+| `script/g_script_a2_x2.cpp` | 1 |
+| `script/g_script_a2_x6.cpp` | 1 |
+| `script/g_script_a3_r14.cpp` | 2 |
+| `script/g_script_a3_r17.cpp` | 18 |
+| `script/g_script_a3_r19.cpp` | 16 |
+| `script/g_script_a3_r20.cpp` | 18 |
+| `script/g_script_a3_r22.cpp` | 2 |
+| `script/g_script_a4_x1.cpp` | 15 |
+| `script/g_script_m_x3.cpp` | 2 |
+| `script/mg42_spots_m_x2.cpp` | 1 |
+| `script/script_string.cpp` | 48 |
+| `script/script_string_a1_x2.cpp` | 6 |
+| `script/script_string_a4_x1.cpp` | 5 |
+| `script/script_wait_a1_r95.cpp` | 9 |
+| `script/vector_catch_n_x4.cpp` | 30 |
+| `renderer/d3d_state.cpp` | 1 |
+| `renderer/d3d_state_m_x3.cpp` | 3 |
+| `renderer/ngl.cpp` | 373 |
+| `renderer/ngl_a1_r16.cpp` | 3 |
+| `renderer/ngl_a1_r18.cpp` | 3 |
+| `renderer/ngl_a1_r20.cpp` | 9 |
+| `renderer/ngl_a1_r35.cpp` | 20 |
+| `renderer/ngl_a1_r36.cpp` | 2 |
+| `renderer/ngl_a1_r86.cpp` | 6 |
+| `renderer/ngl_a1_r88.cpp` | 3 |
+| `renderer/ngl_a1_r94.cpp` | 2 |
+| `renderer/ngl_a1_r95.cpp` | 6 |
+| `renderer/ngl_a1_x1.cpp` | 4 |
+| `renderer/ngl_a1_x2.cpp` | 26 |
+| `renderer/ngl_a2_r15.cpp` | 9 |
+| `renderer/ngl_a2_r17.cpp` | 65 |
+| `renderer/ngl_a2_r22.cpp` | 4 |
+| `renderer/ngl_a2_r51.cpp` | 7 |
+| `renderer/ngl_a2_x1.cpp` | 9 |
+| `renderer/ngl_a2_x5.cpp` | 13 |
+| `renderer/ngl_a4_x1.cpp` | 34 |
+| `renderer/ngl_debug.cpp` | 17 |
+| `renderer/ngl_debug_a1_r16.cpp` | 1 |
+| `renderer/ngl_debug_a1_r88.cpp` | 2 |
+| `renderer/ngl_debug_a1_x1.cpp` | 2 |
+| `renderer/ngl_debug_a2_x5.cpp` | 1 |
+| `renderer/ngl_debug_a3_r18.cpp` | 1 |
+| `renderer/ngl_debug_a4_x1.cpp` | 3 |
+| `renderer/ngl_hooked_a2_r51.cpp` | 2 |
+| `renderer/ngl_m_x3.cpp` | 17 |
+| `renderer/ocean_n_x4.cpp` | 1 |
+| `renderer/r_init.cpp` | 2 |
+| `renderer/r_init_a1_x2.cpp` | 1 |
+| `renderer/r_init_a2_x1.cpp` | 1 |
+| `renderer/r_init_a4_x1.cpp` | 2 |
+| `renderer/r_static_init.cpp` | 13 |
+| `renderer/r_static_init_a1_x1.cpp` | 1 |
+| `renderer/r_static_init_a1_x2.cpp` | 3 |
+| `renderer/shaders.cpp` | 95 |
+| `renderer/shaders_a1_r15.cpp` | 12 |
+| `renderer/shaders_a1_r19.cpp` | 53 |
+| `renderer/shaders_a1_r88.cpp` | 8 |
+| `renderer/shaders_a1_r95.cpp` | 1 |
+| `renderer/shaders_a1_x1.cpp` | 36 |
+| `renderer/shaders_a1_x2.cpp` | 53 |
+| `renderer/shaders_a2_x5.cpp` | 14 |
+| `renderer/shaders_a2_x91.cpp` | 30 |
+| `renderer/shaders_a4_x1.cpp` | 62 |
+| `renderer/shaders_m_x3.cpp` | 33 |
+| `renderer/shaders_n_x4.cpp` | 1 |
+| `renderer/tr_main.cpp` | 84 |
+| `renderer/tr_main_a1_x1.cpp` | 1 |
+| `renderer/tr_main_a1_x2.cpp` | 60 |
+| `renderer/tr_main_a2_x12.cpp` | 1 |
+| `renderer/tr_main_a2_x5.cpp` | 5 |
+| `renderer/tr_main_a3_r16.cpp` | 9 |
+| `renderer/tr_main_a3_r17.cpp` | 1 |
+| `renderer/tr_main_a3_r18.cpp` | 6 |
+| `renderer/tr_main_a3_r21.cpp` | 2 |
+| `renderer/tr_main_a4_x1.cpp` | 91 |
+| `renderer/tr_main_m_x3.cpp` | 1 |
+| `sound/fx_sound_m_x2.cpp` | 1 |
+| `sound/snd.cpp` | 67 |
+| `sound/snd_a1_r89.cpp` | 2 |
+| `sound/snd_a1_x1.cpp` | 6 |
+| `sound/snd_a1_x2.cpp` | 28 |
+| `sound/snd_a2_r51.cpp` | 8 |
+| `sound/snd_a2_x1.cpp` | 1 |
+| `sound/snd_a2_x10.cpp` | 2 |
+| `sound/snd_a2_x13.cpp` | 1 |
+| `sound/snd_a2_x2.cpp` | 4 |
+| `sound/snd_a2_x4.cpp` | 2 |
+| `sound/snd_a2_x5.cpp` | 29 |
+| `sound/snd_a2_x6.cpp` | 6 |
+| `sound/snd_a3_r17.cpp` | 2 |
+| `sound/snd_a3_r18.cpp` | 8 |
+| `sound/snd_a3_r20.cpp` | 1 |
+| `sound/snd_a3_r21.cpp` | 2 |
+| `sound/snd_a4_x1.cpp` | 19 |
+| `sound/snd_bank_get_n_x4.cpp` | 13 |
+| `sound/snd_m_x3.cpp` | 109 |
+| `sound/snd_voice_m_x2.cpp` | 2 |
+| `anim/anim_script.cpp` | 3 |
+| `anim/anim_script_a1_r89.cpp` | 1 |
+| `anim/anim_script_a1_x1.cpp` | 1 |
+| `anim/anim_script_a2_x1.cpp` | 1 |
+| `anim/anim_script_a2_x5.cpp` | 2 |
+| `anim/anim_script_a4_x1.cpp` | 4 |
+| `anim/dobj.cpp` | 33 |
+| `anim/dobj_a1_x1.cpp` | 4 |
+| `anim/dobj_a1_x2.cpp` | 5 |
+| `anim/dobj_a2_x10.cpp` | 2 |
+| `anim/dobj_a2_x12.cpp` | 2 |
+| `anim/dobj_a2_x5.cpp` | 4 |
+| `anim/dobj_a3_r16.cpp` | 3 |
+| `anim/dobj_a3_r19.cpp` | 1 |
+| `anim/dobj_a4_x1.cpp` | 7 |
+| `anim/nal_a2_r17.cpp` | 20 |
+| `anim/nal_a2_r19.cpp` | 52 |
+| `anim/nal_a2_r20.cpp` | 28 |
+| `anim/nal_a2_r21.cpp` | 2 |
+| `anim/nal_a2_r23.cpp` | 2 |
+| `anim/nal_anim.cpp` | 8 |
+| `anim/nal_anim_a1_r89.cpp` | 2 |
+| `anim/nal_anim_a1_x1.cpp` | 9 |
+| `anim/nal_anim_a1_x2.cpp` | 13 |
+| `anim/nal_anim_a2_x1.cpp` | 16 |
+| `anim/nal_anim_a2_x5.cpp` | 2 |
+| `anim/nal_anim_a3_r18.cpp` | 1 |
+| `anim/nal_anim_a4_x1.cpp` | 24 |
+| `anim/nal_codec.cpp` | 50 |
+| `anim/nal_codec_a1_r89.cpp` | 1 |
+| `anim/nal_codec_a1_r95.cpp` | 1 |
+| `anim/nal_codec_a1_x1.cpp` | 46 |
+| `anim/nal_codec_a2_r15.cpp` | 1 |
+| `anim/nal_codec_a2_x1.cpp` | 3 |
+| `anim/nal_codec_a2_x5.cpp` | 3 |
+| `anim/nal_codec_a2_x8.cpp` | 2 |
+| `anim/nal_codec_a4_x1.cpp` | 67 |
+| `anim/nal_codec_m_x1.cpp` | 24 |
+| `anim/nal_codec_n_x4.cpp` | 1 |
+| `anim/nal_entropy.cpp` | 2 |
+| `anim/nal_entropy_a1_x2.cpp` | 26 |
+| `anim/nal_entropy_a2_x10.cpp` | 5 |
+| `anim/nal_entropy_m_x1.cpp` | 11 |
+| `anim/nal_entropy_n_x4.cpp` | 3 |
+| `anim/nal_float4_n_x4.cpp` | 1 |
+| `anim/nal_m_x3.cpp` | 1 |
+| `anim/nal_math.cpp` | 6 |
+| `anim/nal_math_a1_x1.cpp` | 1 |
+| `anim/nal_math_a1_x2.cpp` | 1 |
+| `anim/nal_math_a2_x1.cpp` | 1 |
+| `anim/nal_math_a2_x5.cpp` | 1 |
+| `anim/nal_math_a4_x1.cpp` | 2 |
+| `anim/nal_pose_a2_x1.cpp` | 1 |
+| `anim/xanim.cpp` | 42 |
+| `anim/xanim_a1_x1.cpp` | 10 |
+| `anim/xanim_a1_x2.cpp` | 12 |
+| `anim/xanim_a2_r53.cpp` | 1 |
+| `anim/xanim_a2_x13.cpp` | 2 |
+| `anim/xanim_a2_x2.cpp` | 4 |
+| `anim/xanim_a2_x6.cpp` | 8 |
+| `anim/xanim_a3_r16.cpp` | 1 |
+| `anim/xanim_a3_r17.cpp` | 1 |
+| `anim/xanim_a3_r18.cpp` | 2 |
+| `anim/xanim_a4_x1.cpp` | 15 |
+| `effects/fx.cpp` | 139 |
+| `effects/fx_a1_r18.cpp` | 3 |
+| `effects/fx_a1_r94.cpp` | 3 |
+| `effects/fx_a1_x1.cpp` | 5 |
+| `effects/fx_a1_x2.cpp` | 22 |
+| `effects/fx_a2_r18.cpp` | 101 |
+| `effects/fx_a2_r19.cpp` | 16 |
+| `effects/fx_a2_r20.cpp` | 1 |
+| `effects/fx_a2_r21.cpp` | 1 |
+| `effects/fx_a2_r57.cpp` | 1 |
+| `effects/fx_a2_x1.cpp` | 10 |
+| `effects/fx_a2_x10.cpp` | 6 |
+| `effects/fx_a2_x12.cpp` | 1 |
+| `effects/fx_a2_x13.cpp` | 4 |
+| `effects/fx_a2_x2.cpp` | 1 |
+| `effects/fx_a2_x5.cpp` | 45 |
+| `effects/fx_a2_x6.cpp` | 9 |
+| `effects/fx_a2_x91.cpp` | 10 |
+| `effects/fx_a3_r16.cpp` | 2 |
+| `effects/fx_a3_r17.cpp` | 3 |
+| `effects/fx_a3_r18.cpp` | 4 |
+| `effects/fx_a4_x1.cpp` | 54 |
+| `effects/fx_cmd.cpp` | 3 |
+| `effects/fx_cmd_a1_x2.cpp` | 3 |
+| `effects/fx_cmd_a4_x1.cpp` | 1 |
+| `effects/fx_load.cpp` | 70 |
+| `effects/fx_load_a1_r15.cpp` | 1 |
+| `effects/fx_load_a1_r88.cpp` | 9 |
+| `effects/fx_load_a1_x2.cpp` | 33 |
+| `effects/fx_load_a2_x1.cpp` | 9 |
+| `effects/fx_load_a2_x10.cpp` | 2 |
+| `effects/fx_load_a2_x5.cpp` | 13 |
+| `effects/fx_load_a2_x6.cpp` | 1 |
+| `effects/fx_load_a4_x1.cpp` | 32 |
+| `effects/fx_load_m_x3.cpp` | 8 |
+| `effects/fx_m_x3.cpp` | 4 |
+| `effects/param_set.cpp` | 3 |
+| `effects/param_set_a1_x1.cpp` | 1 |
+| `effects/param_set_a1_x2.cpp` | 2 |
+| `effects/param_set_a2_x6.cpp` | 2 |
+| `effects/param_set_a4_x1.cpp` | 8 |
+| `effects/param_set_m_x3.cpp` | 2 |
+| `collision/cm.cpp` | 69 |
+| `collision/cm_a1_r87.cpp` | 5 |
+| `collision/cm_a1_r94.cpp` | 1 |
+| `collision/cm_a1_r95.cpp` | 1 |
+| `collision/cm_a1_x1.cpp` | 9 |
+| `collision/cm_a1_x2.cpp` | 17 |
+| `collision/cm_a2_r53.cpp` | 1 |
+| `collision/cm_a2_x1.cpp` | 10 |
+| `collision/cm_a2_x2.cpp` | 6 |
+| `collision/cm_a2_x3.cpp` | 1 |
+| `collision/cm_a2_x5.cpp` | 6 |
+| `collision/cm_a2_x6.cpp` | 18 |
+| `collision/cm_a2_x8.cpp` | 1 |
+| `collision/cm_a3_r17.cpp` | 2 |
+| `collision/cm_a3_r18.cpp` | 1 |
+| `collision/cm_a4_x1.cpp` | 18 |
+| `collision/cm_m_x3.cpp` | 3 |
+| `collision/cm_n_x4.cpp` | 1 |
+| `collision/phys.cpp` | 325 |
+| `collision/phys_a1_r16.cpp` | 1 |
+| `collision/phys_a1_r18.cpp` | 8 |
+| `collision/phys_a1_r87.cpp` | 10 |
+| `collision/phys_a1_r95.cpp` | 1 |
+| `collision/phys_a1_x2.cpp` | 1 |
+| `collision/phys_a2_r15.cpp` | 1 |
+| `collision/phys_a2_r16.cpp` | 78 |
+| `collision/phys_a2_r18.cpp` | 7 |
+| `collision/phys_a2_r19.cpp` | 3 |
+| `collision/phys_a2_r20.cpp` | 3 |
+| `collision/phys_a2_r51.cpp` | 1 |
+| `collision/phys_a2_r52.cpp` | 4 |
+| `collision/phys_a2_r53.cpp` | 1 |
+| `collision/phys_a2_r54.cpp` | 2 |
+| `collision/phys_a2_r57.cpp` | 4 |
+| `collision/phys_a3_r16.cpp` | 4 |
+| `collision/phys_a3_r18.cpp` | 2 |
+| `collision/phys_m_x3.cpp` | 11 |
+| `collision/phys_solve_m_x2.cpp` | 3 |
+| `ui/fe_bonus.cpp` | 5 |
+| `ui/fe_bonus_a1_x1.cpp` | 2 |
+| `ui/fe_bonus_a2_x1.cpp` | 2 |
+| `ui/fe_bonus_a2_x4.cpp` | 4 |
+| `ui/fe_bonus_a2_x91.cpp` | 2 |
+| `ui/fe_bonus_a4_x1.cpp` | 4 |
+| `ui/fe_bonus_m_x1.cpp` | 34 |
+| `ui/fe_last_a2_x90.cpp` | 4 |
+| `ui/fe_main.cpp` | 165 |
+| `ui/fe_main_a1_r17.cpp` | 75 |
+| `ui/fe_main_a1_r18.cpp` | 2 |
+| `ui/fe_main_a1_r86.cpp` | 2 |
+| `ui/fe_main_a1_x1.cpp` | 13 |
+| `ui/fe_main_a1_x2.cpp` | 47 |
+| `ui/fe_main_a2_r52.cpp` | 1 |
+| `ui/fe_main_a2_r54.cpp` | 1 |
+| `ui/fe_main_a2_r57.cpp` | 1 |
+| `ui/fe_main_a2_x10.cpp` | 1 |
+| `ui/fe_main_a2_x2.cpp` | 9 |
+| `ui/fe_main_a2_x4.cpp` | 6 |
+| `ui/fe_main_a2_x5.cpp` | 2 |
+| `ui/fe_main_a2_x91.cpp` | 1 |
+| `ui/fe_main_a3_r17.cpp` | 22 |
+| `ui/fe_main_a3_r18.cpp` | 2 |
+| `ui/fe_main_a3_r19.cpp` | 32 |
+| `ui/fe_main_a3_r20.cpp` | 32 |
+| `ui/fe_main_a3_r21.cpp` | 1 |
+| `ui/fe_main_a3_r22.cpp` | 10 |
+| `ui/fe_main_a4_x1.cpp` | 40 |
+| `ui/fe_main_m_x3.cpp` | 13 |
+| `ui/fe_main_n_x4.cpp` | 1 |
+| `ui/fe_menus.cpp` | 10 |
+| `ui/fe_menus_a1_r95.cpp` | 1 |
+| `ui/fe_menus_a1_x1.cpp` | 11 |
+| `ui/fe_menus_a2_x1.cpp` | 6 |
+| `ui/fe_menus_a2_x4.cpp` | 4 |
+| `ui/fe_menus_a2_x6.cpp` | 6 |
+| `ui/fe_menus_a3_r17.cpp` | 14 |
+| `ui/fe_menus_a3_r18.cpp` | 3 |
+| `ui/fe_menus_a3_r19.cpp` | 5 |
+| `ui/fe_menus_a3_r20.cpp` | 6 |
+| `ui/fe_menus_a3_r22.cpp` | 2 |
+| `ui/fe_menus_a4_x1.cpp` | 6 |
+| `ui/fe_menus_m_x1.cpp` | 5 |
+| `ui/fe_menus_m_x3.cpp` | 6 |
+| `ui/fe_options.cpp` | 19 |
+| `ui/fe_options_a1_x1.cpp` | 12 |
+| `ui/fe_options_a1_x2.cpp` | 1 |
+| `ui/fe_options_a2_r57.cpp` | 2 |
+| `ui/fe_options_a2_x4.cpp` | 4 |
+| `ui/fe_options_a3_r17.cpp` | 11 |
+| `ui/fe_options_a3_r19.cpp` | 10 |
+| `ui/fe_options_a4_x1.cpp` | 1 |
+| `ui/fe_options_m_x1.cpp` | 10 |
+| `ui/fe_options_m_x3.cpp` | 5 |
+| `ui/fe_profile.cpp` | 24 |
+| `ui/fe_profile_a1_r86.cpp` | 4 |
+| `ui/fe_profile_a1_r95.cpp` | 2 |
+| `ui/fe_profile_a1_x1.cpp` | 9 |
+| `ui/fe_profile_a2_r52.cpp` | 1 |
+| `ui/fe_profile_a2_x1.cpp` | 4 |
+| `ui/fe_profile_a3_r17.cpp` | 4 |
+| `ui/fe_profile_a4_x1.cpp` | 13 |
+| `ui/fe_profile_m_x1.cpp` | 7 |
+| `ui/fe_profile_m_x3.cpp` | 21 |
+| `ui/fe_setup.cpp` | 17 |
+| `ui/fe_setup_a1_r94.cpp` | 1 |
+| `ui/fe_setup_a2_r52.cpp` | 1 |
+| `ui/fe_setup_a2_r53.cpp` | 3 |
+| `ui/fe_setup_a2_r54.cpp` | 1 |
+| `ui/fe_setup_a3_r20.cpp` | 2 |
+| `ui/fe_setup_special.cpp` | 1 |
+| `ui/fe_setup_special_a3_r20.cpp` | 2 |
+| `ui/fe_special.cpp` | 10 |
+| `ui/fe_special_a1_x1.cpp` | 6 |
+| `ui/fe_special_a2_x1.cpp` | 4 |
+| `ui/fe_special_a3_r17.cpp` | 1 |
+| `ui/fe_special_a3_r20.cpp` | 1 |
+| `ui/fe_special_a4_x1.cpp` | 1 |
+| `ui/fe_special_m_x1.cpp` | 16 |
+| `ui/fe_special_m_x3.cpp` | 3 |
+| `ui/movie.cpp` | 3 |
+| `ui/movie_a2_r51.cpp` | 3 |
+| `ui/movie_a2_x2.cpp` | 1 |
+| `ui/movie_a3_r17.cpp` | 3 |
+| `ui/movie_a3_r19.cpp` | 6 |
+| `ui/movie_a3_r21.cpp` | 1 |
+| `ui/movie_a4_x1.cpp` | 17 |
+| `ui/movie_m_x3.cpp` | 8 |
+| `ui/movie_vid.cpp` | 1 |
+| `ui/movie_vid_a1_x1.cpp` | 8 |
+| `ui/movie_vid_a2_x9.cpp` | 1 |
+| `ui/movie_vid_a4_x1.cpp` | 28 |
+| `ui/movie_vid_m_x3.cpp` | 3 |
+| `ui/ui_menu.cpp` | 50 |
+| `ui/ui_menu_a1_r94.cpp` | 1 |
+| `ui/ui_menu_a1_x1.cpp` | 12 |
+| `ui/ui_menu_a1_x2.cpp` | 11 |
+| `ui/ui_menu_a2_x1.cpp` | 3 |
+| `ui/ui_menu_a2_x2.cpp` | 5 |
+| `ui/ui_menu_a2_x4.cpp` | 2 |
+| `ui/ui_menu_a2_x5.cpp` | 2 |
+| `ui/ui_menu_a3_r17.cpp` | 7 |
+| `ui/ui_menu_a3_r19.cpp` | 10 |
+| `ui/ui_menu_a3_r20.cpp` | 12 |
+| `ui/ui_menu_a3_r21.cpp` | 3 |
+| `ui/ui_menu_a4_x1.cpp` | 25 |
+| `ui/ui_menu_m_x1.cpp` | 2 |
+| `ui/ui_menu_m_x3.cpp` | 4 |
+| `ui/ui_panel.cpp` | 8 |
+| `ui/ui_panel_a1_x1.cpp` | 1 |
+| `ui/ui_panel_a1_x2.cpp` | 2 |
+| `ui/ui_panel_a2_x2.cpp` | 1 |
+| `ui/ui_panel_a3_r13.cpp` | 1 |
+| `ui/ui_panel_a3_r19.cpp` | 6 |
+| `ui/ui_panel_a3_r20.cpp` | 4 |
+| `ui/ui_panel_a4_x1.cpp` | 4 |
+| `ui/ui_panel_n_x4.cpp` | 1 |
+| `qcommon/cleanup_n_x4.cpp` | 69 |
+| `qcommon/common.cpp` | 244 |
+| `qcommon/common_a1_r86.cpp` | 1 |
+| `qcommon/common_a1_r94.cpp` | 1 |
+| `qcommon/common_a1_r95.cpp` | 7 |
+| `qcommon/common_a1_x1.cpp` | 15 |
+| `qcommon/common_a1_x2.cpp` | 90 |
+| `qcommon/common_a2_r51.cpp` | 2 |
+| `qcommon/common_a2_x2.cpp` | 5 |
+| `qcommon/common_a2_x6.cpp` | 12 |
+| `qcommon/common_a2_x91.cpp` | 1 |
+| `qcommon/common_a3_r16.cpp` | 5 |
+| `qcommon/common_a3_r17.cpp` | 6 |
+| `qcommon/common_a3_r18.cpp` | 20 |
+| `qcommon/common_a3_r19.cpp` | 1 |
+| `qcommon/common_a3_r21.cpp` | 4 |
+| `qcommon/common_a4_x1.cpp` | 52 |
+| `qcommon/common_m_x3.cpp` | 16 |
+| `qcommon/common_n_x4.cpp` | 1 |
+| `qcommon/files_a2_x90.cpp` | 1 |
+| `qcommon/files_m_x2.cpp` | 20 |
+| `qcommon/files_m_x3.cpp` | 12 |
+| `qcommon/freetype_a1_r95.cpp` | 25 |
+| `qcommon/heap_a1_r95.cpp` | 3 |
+| `qcommon/heap_flag_n_x4.cpp` | 1 |
+| `qcommon/heap_m_x3.cpp` | 3 |
+| `qcommon/mem_m_x2.cpp` | 1 |
+| `qcommon/mem_m_x3.cpp` | 1 |
+| `qcommon/q_math.cpp` | 30 |
+| `qcommon/q_math_a1_x2.cpp` | 9 |
+| `qcommon/q_math_a3_r16.cpp` | 1 |
+| `qcommon/q_math_a4_x1.cpp` | 22 |
+| `qcommon/qcommon_a2_r19.cpp` | 5 |
+| `qcommon/qcommon_core.cpp` | 509 |
+| `qcommon/qcommon_core_a1_r15.cpp` | 11 |
+| `qcommon/qcommon_core_a1_r16.cpp` | 7 |
+| `qcommon/qcommon_core_a1_r17.cpp` | 1 |
+| `qcommon/qcommon_core_a1_r18.cpp` | 12 |
+| `qcommon/qcommon_core_a1_r20.cpp` | 10 |
+| `qcommon/qcommon_core_a1_r37.cpp` | 3 |
+| `qcommon/qcommon_core_a1_r87.cpp` | 1 |
+| `qcommon/qcommon_core_a1_r95.cpp` | 5 |
+| `qcommon/qcommon_core_a1_x1.cpp` | 7 |
+| `qcommon/qcommon_core_a1_x2.cpp` | 27 |
+| `qcommon/qcommon_core_a2_x1.cpp` | 5 |
+| `qcommon/qcommon_core_a2_x10.cpp` | 2 |
+| `qcommon/qcommon_core_a2_x5.cpp` | 7 |
+| `qcommon/qcommon_core_a2_x6.cpp` | 1 |
+| `qcommon/qcommon_core_a2_x91.cpp` | 1 |
+| `qcommon/qcommon_core_a4_x1.cpp` | 58 |
+| `qcommon/qcommon_core_m_x1.cpp` | 189 |
+| `qcommon/qcommon_core_m_x3.cpp` | 57 |
+| `qcommon/qcommon_core_n_x4.cpp` | 1 |
+| `qcommon/qcommon_fs.cpp` | 436 |
+| `qcommon/qcommon_fs_a1_x1.cpp` | 31 |
+| `qcommon/qcommon_fs_a1_x2.cpp` | 156 |
+| `qcommon/qcommon_fs_a2_r54.cpp` | 1 |
+| `qcommon/qcommon_fs_a2_r57.cpp` | 1 |
+| `qcommon/qcommon_fs_a2_x1.cpp` | 4 |
+| `qcommon/qcommon_fs_a2_x13.cpp` | 1 |
+| `qcommon/qcommon_fs_a2_x2.cpp` | 9 |
+| `qcommon/qcommon_fs_a2_x3.cpp` | 1 |
+| `qcommon/qcommon_fs_a2_x5.cpp` | 1 |
+| `qcommon/qcommon_fs_a2_x6.cpp` | 7 |
+| `qcommon/qcommon_fs_a3_r16.cpp` | 8 |
+| `qcommon/qcommon_fs_a3_r17.cpp` | 16 |
+| `qcommon/qcommon_fs_a3_r18.cpp` | 8 |
+| `qcommon/qcommon_fs_a3_r19.cpp` | 5 |
+| `qcommon/qcommon_fs_a3_r21.cpp` | 3 |
+| `qcommon/qcommon_fs_a4_x1.cpp` | 192 |
+| `qcommon/qcommon_fs_m_x3.cpp` | 7 |
+| `qcommon/save_device_a2_x90.cpp` | 1 |
+| `qcommon/save_device_m_x2.cpp` | 18 |
+| `qcommon/save_device_m_x3.cpp` | 15 |
+| `qcommon/stream.cpp` | 104 |
+| `qcommon/stream_a1_r18.cpp` | 11 |
+| `qcommon/stream_a1_r20.cpp` | 13 |
+| `qcommon/stream_a1_x1.cpp` | 1 |
+| `qcommon/stream_a1_x2.cpp` | 84 |
+| `qcommon/stream_a2_r57.cpp` | 1 |
+| `qcommon/stream_a2_x5.cpp` | 6 |
+| `qcommon/stream_a2_x6.cpp` | 13 |
+| `qcommon/stream_a3_r16.cpp` | 1 |
+| `qcommon/stream_a3_r17.cpp` | 1 |
+| `qcommon/stream_a3_r18.cpp` | 10 |
+| `qcommon/stream_a3_r19.cpp` | 2 |
+| `qcommon/stream_a3_r21.cpp` | 2 |
+| `qcommon/stream_a4_x1.cpp` | 66 |
+| `qcommon/stream_m_x1.cpp` | 1 |
+| `qcommon/stream_m_x2.cpp` | 2 |
+| `qcommon/string_catch_n_x4.cpp` | 22 |
+| `qcommon/sys_time_m_x2.cpp` | 1 |
+| `qcommon/unzip.cpp` | 7 |
+| `qcommon/unzip_a1_r15.cpp` | 4 |
+| `qcommon/unzip_a1_r16.cpp` | 1 |
+| `qcommon/unzip_a1_r87.cpp` | 1 |
+| `qcommon/unzip_a1_r95.cpp` | 1 |
+| `qcommon/unzip_a1_x1.cpp` | 2 |
+| `qcommon/unzip_a2_x91.cpp` | 1 |
+| `qcommon/unzip_m_x3.cpp` | 6 |
+| `qcommon/zlib.cpp` | 15 |
+| `qcommon/zlib_a1_r87.cpp` | 7 |
+| `qcommon/zlib_a1_r95.cpp` | 1 |
+| `qcommon/zlib_a1_x1.cpp` | 15 |
+| `qcommon/zlib_a2_x1.cpp` | 23 |
+| `qcommon/zlib_m_x3.cpp` | 9 |
+| `crt/crt.cpp` | 227 |
+| `crt/static_init_m_x3.cpp` | 369 |

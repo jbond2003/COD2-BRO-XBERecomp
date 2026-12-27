@@ -1,6 +1,53 @@
 // Reference only, not compiled: the readable versions of functions of src/decomp/ui/fe_menus.cpp. What runs is the exact version,
 // written to the original's registers, under the same address (DECOMP_FUNC) in src/decomp.
 
+// LoadMaubeugeMenu_Construct (no items, vtable 0x008295a0): +0x33, +0x34, +0x38, +0x3c and +0x40 cleared
+uint32_t LoadMaubeugeMenu_Construct(uint32_t self, uint32_t owner) {
+    MenuInit(self, owner, 0);
+    at<uint8_t>(self, 0x33) = 0;
+    at<uint32_t>(self, 0x34) = 0;
+    at<uint8_t>(self, 0x38) = 0;
+    Zero32(self, {0x3C, 0x40});
+    at<uint32_t>(self, 0) = 0x008295A0;
+    return self;
+}
+
+// MissionSuccessFailMenu_Construct (3 items, vtable 0x00828d18): its backdrop quad (+0x60) set up over the whole
+// 640x480 screen, alpha 300 and black
+uint32_t MissionSuccessFailMenu_Construct(uint32_t self, uint32_t owner) {
+    MenuInit(self, owner, 3);
+    const uint32_t quad = self + 0x60;
+    at<uint32_t>(self, 0) = 0x00828D18;
+    at<uint8_t>(self, 0x33) = 0;
+    Zero32(self, {0x34, 0x38, 0x58, 0x3C});
+    Zero8(self, {0x5C, 0x54, 0x5D});
+    at<uint8_t>(self, 0x55) = 1;
+    Call(0x0005DDB0, {quad});
+    Call(0x0005DED0, {quad, 0, 0, 0x44200000, 0x43F00000});
+    Call(0x0005DF20, {quad, 0x43960000});
+    Call(0x0005DEB0, {quad, 0xFF000000});
+    return self;
+}
+
+MENU_CTOR(00223E80, decomp::LiveMenu_Construct(self, owner, 0x0083C8E0, 9, false))
+MENU_CTOR(00330E80, decomp::LoadMaubeugeMenu_Construct(self, owner))
+MENU_CTOR(00330820, decomp::MissionSuccessFailMenu_Construct(self, owner))
+
+// ---- from fe_dialogs.cpp ----
+// The front end's message dialogs, decompiled: the save, load, format and delete messages of the profile and
+// autosave screens, the pause menu's restart and quit questions, the mission end's retry question and the in-game
+// Live questions, the dialog manager's own layout, close, button and update steps, and the bonus materials screen's
+// selection.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// The dialog manager (0x95f900) is a screen manager of two dialogs (+4; the second is current while +0xc is set),
+// +0x1c the shared dialog contents (text panel, title). A dialog: +4 its button items, +0x22 the default button (a
+// short), +0x34 the button count, +0x38 the buttons' callbacks (4 bytes each), +0x58 the button row's mode, +0x5a set
+// when the default button must be selected again. A message is opened with UI_ShowDialog (its title text in eax), its
+// buttons added, then laid out (Dialog_LayoutButtons, the flag in al and the dialog in edi).
+namespace decomp {
+
 uint32_t PauseMenu_ShowRestartDialog() {
     Frame frame({t_ctx->esi, t_ctx->edi});
     return ShowYesNoDialog(0x0082C880, 0x0032DC70, 0x0030E6A0);  // "MEM_RESTART_WARNING"
@@ -187,6 +234,30 @@ DECOMP_FUNC(002226E0) {
     ctx.eax = decomp::LiveMenu_Draw(ctx.ecx, ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
+
+// the pause menu wraps between its first and fifth items
+uint32_t PauseMenu_OnDown(uint32_t menu) { return MoveWrapping(menu, 0xB4, 4, 0); }
+
+uint32_t PauseMenu_OnUp(uint32_t menu) { return MoveWrapping(menu, 0xB0, 0, 4); }
+
+    DECOMP_FUNC(addr) {              \
+        ctx.eax = decomp::call;      \
+        ctx.esp += 4 + 4;            \
+    }
+
+FE_HANDLER(00313C80, PauseMenu_OnDown(ctx.ecx))
+FE_HANDLER(00313CB0, PauseMenu_OnUp(ctx.ecx))
+
+// ---- from fe_menus.cpp ----
+// The front end's menus (pause, loading, options, bonus, profile, special materials and the rest): their destructors,
+// decompiled. Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under
+// GPL-3.0); the code is rebuilt from the game's own code.
+//
+// Every one of these menus is a UIMenu (ui_menu.cpp) with a panel of pictures and texts and up to three child
+// objects of its own. Each destructor (the menu in eax) puts its vtable back, deletes the panel and the children
+// (some of them clearing the pointers as they go), then destroys the menu; each deleting destructor (thiscall, the
+// flags on the stack) calls it and frees the menu on request.
+namespace decomp {
 
 // panel +0x34
 uint32_t PauseMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x008289F8, 0x34, false, {}); }

@@ -1,6 +1,91 @@
 // Reference only, not compiled: the readable versions of functions of src/decomp/ui/fe_options.cpp. What runs is the exact version,
 // written to the original's registers, under the same address (DECOMP_FUNC) in src/decomp.
 
+// AdvancedOptionsMenu_Construct (12 items, vtable 0x0082a388; flags 0x180)
+uint32_t AdvancedOptionsMenu_Construct(uint32_t self, uint32_t owner) {
+    MenuInit(self, owner, 12);
+    at<uint32_t>(self, 0) = 0x0082A388;
+    at<uint32_t>(self, 0xB4) = 0;
+    at<uint16_t>(self, 0x2A) |= 0x180;
+    at<uint8_t>(self, 0x33) = 0;
+    at<uint32_t>(self, 0x34) = 0;
+    at<float>(self, 0xB8) = 0.0f;
+    at<uint32_t>(self, 0xB0) = 0xFFFFFFFF;
+    SetXmm0(0.0f);
+    return self;
+}
+
+// ScreenMenu_Construct (3 items, vtable 0x00828b88; flag 0x40)
+uint32_t ScreenMenu_Construct(uint32_t self, uint32_t owner) {
+    MenuInit(self, owner, 3);
+    at<uint32_t>(self, 0) = 0x00828B88;
+    at<uint32_t>(self, 0x4C) = 0;
+    at<uint8_t>(self, 0x2A) |= 0x40;
+    at<uint8_t>(self, 0x33) = 5;
+    Zero32(self, {0x34, 0x38});
+    at<float>(self, 0x54) = 0.0f;
+    at<uint32_t>(self, 0x58) = 0xFFFFFFFF;
+    at<uint8_t>(self, 0x50) = 1;
+    SetXmm0(0.0f);
+    return self;
+}
+
+// GameplayMenu_Construct (7 items, vtable 0x00828930)
+uint32_t GameplayMenu_Construct(uint32_t self, uint32_t owner) {
+    MenuInit(self, owner, 7);
+    at<uint32_t>(self, 0) = 0x00828930;
+    at<uint32_t>(self, 0x78) = 0;
+    at<uint8_t>(self, 0x7D) = 1;
+    at<uint8_t>(self, 0x7E) = 1;
+    Zero32(self, {0x34, 0x38});
+    Zero8(self, {0x7C, 0x7F, 0x80});
+    at<uint8_t>(self, 0x33) = 5;
+    at<float>(self, 0x84) = 0.0f;
+    at<uint32_t>(self, 0x88) = 0xFFFFFFFF;
+    SetXmm0(0.0f);
+    return self;
+}
+
+// ControllerConfigMenu_Construct (7 items, vtable 0x00829c48; flags 0x180; +0xb8 and +0xbc 25)
+uint32_t ControllerConfigMenu_Construct(uint32_t self, uint32_t owner) {
+    MenuInit(self, owner, 7);
+    at<uint32_t>(self, 0) = 0x00829C48;
+    at<uint32_t>(self, 0xC4) = 0;
+    at<uint16_t>(self, 0x2A) |= 0x180;
+    at<uint32_t>(self, 0xB8) = 0x19;
+    at<uint32_t>(self, 0xBC) = 0x19;
+    Zero32(self, {0x34, 0x38, 0xC0, 0xD4});
+    at<uint8_t>(self, 0xCC) = 0;
+    at<uint8_t>(self, 0x33) = 5;
+    at<float>(self, 0xC8) = 0.0f;
+    at<uint32_t>(self, 0xD0) = 0xFFFFFFFF;
+    at<uint8_t>(self, 0xCD) = 1;
+    SetXmm0(0.0f);
+    return self;
+}
+
+MENU_CTOR(003315E0, decomp::AdvancedOptionsMenu_Construct(self, owner))
+MENU_CTOR(00330FD0, decomp::ScreenMenu_Construct(self, owner))
+MENU_CTOR(00331150, decomp::GameplayMenu_Construct(self, owner))
+MENU_CTOR(003310D0, decomp::ControllerConfigMenu_Construct(self, owner))
+
+// ---- from fe_draw.cpp ----
+// The front end's menus drawn and updated: the menu's items (all, or a scrolling window of them), a panel's pictures
+// and texts, the dialog, the background movie's frame and each screen's own draw (the loading screens, pause, the
+// options screens, bonus characters, the Live menus), decompiled.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// A UIMenu (ui_menu.cpp): +4 its items (an array of pointers), +0x1c a timer, +0x20 its first shown item, +0x22 the
+// selected one, +0x26 the item count, +0x28 how many are shown at once (all 16-bit), +0x2a its flags (bit 0 a
+// scrolling window, bit 1 the window wraps, bit 6 hidden items skipped, bit 7 the timer runs, bit 8 a short timer),
+// +0x32 a byte (0xff: the timer stopped), +0x34 its panel. An item: vtable +0x0c draw, +0x10 update (the time),
+// +0x24 whether hidden (al). A panel: +0 its pictures, +8 their count, +0xc its texts, +0x14 their count, +0x18 a
+// picture not drawn, +0x1c texts hidden. UI objects: vtable +0x3c draw, +0x44 draw (a text; al whether it drew
+// nothing), +0x58 set layer, +0x6c set label, +0x7c set alpha. Every method is thiscall; the vtable goes to the
+// callee in the register the game's code loads it into.
+namespace decomp {
+
 // the advanced options: the texts +0x98, +0x9c (from row 10 on) and +0xa0, the panel, the items
 uint32_t AdvancedOptionsMenu_Draw(uint32_t menu) {
     uint32_t eax;
@@ -56,6 +141,33 @@ DECOMP_FUNC(0031EC10) {
     decomp::ReturnCdecl(ctx);
 }
 
+// the gameplay screen moved up or down, its option texts refreshed (0x30e390, the menu in ebx)
+uint32_t GameplayMenu_Move(uint32_t menu, uint32_t slot) {
+    Pushed ebx(t_ctx->ebx);
+    const uint32_t eax = Method_fe_input(menu, slot);
+    return CallRegs(0x0030E390, {{kEbx, menu}, {kEax, eax}}, {});
+}
+
+// the controller screen moved up or down, its label colors refreshed (ControllerConfigMenu_UpdateLabelColors)
+uint32_t ControllerConfigMenu_Move(uint32_t menu, uint32_t slot) {
+    Pushed esi(t_ctx->esi);
+    const uint32_t eax = Method_fe_input(menu, slot);
+    return HelperEsi(0x0030E080, menu, eax);
+}
+
+uint32_t GameplayMenu_OnUp(uint32_t menu) { return GameplayMenu_Move(menu, 0xB0); }
+
+uint32_t GameplayMenu_OnDown(uint32_t menu) { return GameplayMenu_Move(menu, 0xB4); }
+
+uint32_t ControllerConfigMenu_OnUp(uint32_t menu) { return ControllerConfigMenu_Move(menu, 0xB0); }
+
+uint32_t ControllerConfigMenu_OnDown(uint32_t menu) { return ControllerConfigMenu_Move(menu, 0xB4); }
+
+// the advanced options wrap between their first and twelfth items, then their values are shown (0x30e4c0, esi)
+uint32_t AdvancedOptionsMenu_OnDown(uint32_t menu) { return MoveWrapping(menu, 0xB4, 0x0B, 0, 0x0030E4C0); }
+
+uint32_t AdvancedOptionsMenu_OnUp(uint32_t menu) { return MoveWrapping(menu, 0xB0, 0, 0x0B, 0x0030E4C0); }
+
 // the advanced options shown again: the selection restored, a sound flag (0x56720 on the sound object from 0x55e40,
 // with [0x8dcf18] and 14) cleared, the settings read back (AdvancedOptionsMenu_LoadSettings) and shown (0x30e4c0)
 uint32_t AdvancedOptionsMenu_RestoreSelection(uint32_t menu) {
@@ -67,6 +179,11 @@ uint32_t AdvancedOptionsMenu_RestoreSelection(uint32_t menu) {
     eax = HelperEsi(0x003291A0, menu, eax);
     return HelperEsi(0x0030E4C0, menu, eax);
 }
+
+    DECOMP_FUNC(addr) {              \
+        ctx.eax = decomp::call;      \
+        ctx.esp += 4 + 4;            \
+    }
 
 FE_HANDLER(000126B0, GameplayMenu_OnUp(ctx.ecx))
 FE_HANDLER(000126D0, GameplayMenu_OnDown(ctx.ecx))
