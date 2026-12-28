@@ -2,7 +2,7 @@
 //
 // The console draws a 640 by 480 frame for a 4:3 or a 16:9 TV, and the port showed it as a 16:9 picture: on a wider
 // window black was left at both sides, on a 16:10 one above and below. In a level the frame is now drawn for the
-// picture's shape, from 16:10 to 32:9, and shown as a picture of it (the toolkit's app::g_frame_shape):
+// picture's shape, from 16:10 to 32:9, and shown as a picture of it (GameInfo::frame_aspect, WideShape):
 //  - the view sees more at the sides on a wider picture and less on a narrower one, as much above and below as ever.
 //    CG_CalcFov's fov_x, just before it is kept (0x284A26, xmm0 in degrees; what is in view is told by it), and the
 //    shape the renderer makes the view's projection with: R_RenderView hands it 16:9 or 4:3 (nglSetAspectRatio 0x61CC0
@@ -88,9 +88,10 @@ float WideFactor() {
     return since <= 1 ? g_factor.load(std::memory_order_relaxed) : 1.0f;
 }
 
-void UpdateWideFrame() {
+float WideShape() {
     float factor = WideFactor();
-    app::g_frame_shape.store(factor != 1 ? factor * kWide : 0.0f, std::memory_order_relaxed);
+    if (factor != 1) return factor * kWide;
+    return app::Widescreen() ? kWide : 4.0f / 3.0f;
 }
 
 void WideScene() {

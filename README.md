@@ -77,7 +77,7 @@ Made from the "World" disc (title ID 41560051, version 1). Other builds are not 
 <summary>Secrets (spoilers)</summary>
 
 - **Cheats:** press F10, open the Cheats tab and type `brooklyn`. They can break missions.
-- **Console:** the `~` key. Type `help`. Cheat commands need `sv_cheats 1` first.
+- **Console:** the `~` key. Type `help`. Cheat commands need `sv_cheats 1` first. `give mp44` puts a weapon in your hands in any mission, `give all` gives every one, and `give` lists the names.
 - **Every mission unlocked:** name a profile `thereisacow1337`.
 
 </details>

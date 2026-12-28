@@ -87,11 +87,8 @@ void ProfileSettings(const std::string& profile) {
     s.display_mode = before.display_mode;
     s.width = before.width;
     s.height = before.height;
-    // and so is the display the HDR settings were made for
-    s.hdr = before.hdr;
-    s.hdr_peak = before.hdr_peak;
-    s.hdr_paper = before.hdr_paper;
-    s.hdr_black = before.hdr_black;
+    // and so is the display HDR was chosen for
+    s.hdr_output = before.hdr_output;
     // and the graphics card's renderer and the speakers
     s.renderer = before.renderer;
     s.audio_output = before.audio_output;
