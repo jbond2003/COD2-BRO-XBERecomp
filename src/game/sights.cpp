@@ -28,6 +28,7 @@ namespace {
 using kernel::G;
 using kernel::R32;
 
+constexpr uint32_t kWeaponCount = 0x95F4D4;
 constexpr uint32_t kWeaponDefs = 0x95F4D8;  // the loaded weapons' definitions, by index
 constexpr uint32_t kWeaponInHand = 0x9725D0;
 constexpr uint32_t kAimed = 0x9725D8;       // 0 from the hip to 1 down the sights
@@ -68,7 +69,10 @@ float Yaw() {
     static uint32_t known = 0;
     static float yaw = 0;
     uint32_t defs = R32(kWeaponDefs);
-    uint32_t def = defs ? R32(defs + R32(kWeaponInHand) * 4) : 0;
+    // while a mission loads the table and the number in hand can be of different missions
+    const uint32_t in_hand = R32(kWeaponInHand);
+    uint32_t def = defs && in_hand <= R32(kWeaponCount) ? R32(defs + in_hand * 4) : 0;
+    if (def && !mem::IsCommitted(def)) def = 0;
     if (def == known) return yaw;
     known = def;
     yaw = 0;

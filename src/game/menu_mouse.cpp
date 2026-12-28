@@ -492,7 +492,7 @@ Pointer TakePointer() {
         x = (view.u + (p.x - view.x) / view.w * view.uw) * 640.0f;
         y = (view.v + (p.y - view.y) / view.h * view.vh) * 480.0f;
     } else {
-        if (!game::menu::MapPointer(p.x, p.y, p.width, p.height, 640, 480, app::ShownShape(), x, y)) return out;
+        if (!game::menu::MapPointer(p.x, p.y, p.width, p.height, 640, 480, game::WideShape(), x, y)) return out;
         // (a level's frame drawn for a picture of another shape than 16:9 has its flat things, a menu among them, in
         // a 16:9 block in its middle: src/game/ultrawide.cpp)
         x = 320.0f + (x - 320.0f) * game::WideFactor();
@@ -2328,7 +2328,6 @@ void MenuPointer(X86Context& ctx, uint32_t manager) {
 namespace game {
 
 void UpdateFrameBand() {
-    UpdateWideFrame();
     constexpr int64_t kLately = 250;  // ms: a movie or a level's load polls no screen, and has the whole frame
     bool front_end = NowMs() - g_front_end_ms.load(std::memory_order_relaxed) <= kLately;
     // and the front end has a screen up now: on the frame it hands over to a mission's map it was polled a moment

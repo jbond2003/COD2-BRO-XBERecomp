@@ -8,8 +8,8 @@ namespace game {
 void WideNextFrame();
 // how much wider than 16:9 the frame being drawn is (less than 1: narrower): 1 out of a level and on a 16:9 picture
 float WideFactor();
-// each picture shown: the toolkit is told the frame's shape
-void UpdateWideFrame();
+// the shape the frame is shown at (GameInfo::frame_aspect in src/common/game_info.cpp)
+float WideShape();
 // the scene being set up is one of the level's view (the world's, the gun's): its shape is the frame's
 void WideScene();
 // a run of flat quads just written to the push buffer (from start to end; text or pictures): its x scaled about the middle

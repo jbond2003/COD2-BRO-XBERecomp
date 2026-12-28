@@ -35,6 +35,7 @@ float app::g_zoom = 1.0f;
 #include "common/paper_page.h"
 #include "common/update_check.h"
 #include "common/menu_state.h"
+#include "gpu/backend_common.h"
 
 namespace app {
 
@@ -54,10 +55,6 @@ constexpr uint32_t kViewDistances[] = {1, 4, 8};
 const char* const kViewDistanceNames[] = {"LOW (ORIGINAL)", "MEDIUM", "HIGH"};
 constexpr int DetailLevel(uint32_t times) { return times <= 1 ? 0 : times <= 5 ? 1 : 2; }
 const char* const kDumpFormatNames[] = {"PNG", "DDS"};
-// HDR: nits to pick from; the first, 0, is Auto (the display's own peak, Windows' SDR content brightness)
-constexpr uint32_t kHdrPeaks[] = {0, 400, 500, 600, 700, 800, 1000, 1200, 1400, 1500, 1600, 2000, 2500, 3000, 4000};
-constexpr uint32_t kHdrPapers[] = {0, 80, 100, 120, 150, 180, 200, 220, 250, 300, 350, 400, 500};
-constexpr int kHdrBlackMiddle = int(app::kHdrBlackLevels) / 2;  // Settings::hdr_black that leaves the shadows be
 // 30 keeps the game's own limiter
 constexpr uint32_t kFpsCaps[] = {30, 60, 120, 144, 240, 0};  // 0: no limit
 
@@ -65,20 +62,6 @@ int StepIndex(int index, int step, int count) {
     if (count <= 0) return 0;
     index = (index + step) % count;
     return index < 0 ? index + count : index;
-}
-
-// StepTable for a table whose first value, 0, is Auto: a value that is not 0 is the nearest of the others
-template <size_t N>
-int StepNits(const uint32_t (&values)[N], uint32_t& value, int step) {
-    int at = 0;
-    auto away = [&](int i) { return values[i] > value ? values[i] - value : value - values[i]; };
-    for (int i = 1; value && i < int(N); i++)
-        if (!at || away(i) < away(at)) at = i;
-    if (step) {
-        at = StepIndex(at, step, int(N));
-        value = values[at];
-    }
-    return at;
 }
 
 // the index of the value nearest value, stepped first
@@ -134,7 +117,7 @@ enum RowId { kSection, kDisplayMode, kResolution, kRenderResolution, kFov, kMaxF
              kBrightness, kAimAssist, kHints, kHideHud, kViewDistance, kKeepBodies, kCutsceneBars, kLeanToggle,
              kMusicVolume, kMenuMusicVolume, kEffectsVolume, kVoiceVolume, kMsaa, kSmaa, kAmbientOcclusion, kAdsDof, kGunBlur, kAimToggle, kPreset, kShadows, kReflections, kSky, kCloudShadows, kAspect,
              kGunFov, kAdsFov,
-             kHdr, kHdrPeak, kHdrPaper, kHdrBlack, kRenderer,
+             kHdr, kRenderer,
              // the game's own options (options.h's GameOption, src/game/game_options.cpp)
              kGSubtitles, kGCrosshair, kGTags, kGTank, kGAdsToggle, kGInvert, kGVibration, kGVolume, kGLayout,
              kGSensX, kGSensY };
@@ -162,9 +145,6 @@ constexpr Row kRows[] = {
     {kBrightness, "BRIGHTNESS"},
     {kAspect, "ASPECT RATIO"},
     {kHdr, "HDR"},
-    {kHdrPeak, "HDR PEAK BRIGHTNESS"},
-    {kHdrPaper, "HDR PAPER WHITE"},
-    {kHdrBlack, "HDR BLACK LEVEL"},
     {kRenderer, "GRAPHICS API"},
     {kCutsceneBars, "CUTSCENE BLACK BARS"},
     {kSection, "GRAPHICS"},
@@ -420,8 +400,8 @@ std::string RowText(RowId id, int step, Settings& s) {
             return kShapes[std::min<uint32_t>(O().aspect, count - 1)];
         }
         case kHdr:
-            if (step) s.hdr = !s.hdr;
-            return OnOff(s.hdr);
+            if (step) s.hdr_output = !s.hdr_output;
+            return OnOff(s.hdr_output);
         case kRenderer: {
             // in the order they are offered: the one the port was made on first
             static constexpr Renderer kOrder[] = {Renderer::D3D12, Renderer::D3D11, Renderer::Vulkan};
@@ -431,30 +411,6 @@ std::string RowText(RowId id, int step, Settings& s) {
                 if (kOrder[i] == s.renderer) at = i;
             if (step) s.renderer = kOrder[at = StepIndex(at, step, int(std::size(kOrder)))];
             return kNames[at];
-        }
-        case kHdrPeak: {
-            // Auto tells what it is taken as, once the display has told
-            uint32_t nits = kHdrPeaks[StepNits(kHdrPeaks, s.hdr_peak, step)];
-            float own = app::g_hdr_display_peak.load(std::memory_order_relaxed);
-            if (nits) std::snprintf(text, sizeof(text), "%u NITS", nits);
-            else if (own > 0 && app::g_hdr_display.load(std::memory_order_relaxed)) std::snprintf(text, sizeof(text), "AUTO (%.0f NITS)", own);
-            else std::snprintf(text, sizeof(text), "AUTO");
-            break;
-        }
-        case kHdrPaper: {
-            uint32_t nits = kHdrPapers[StepNits(kHdrPapers, s.hdr_paper, step)];
-            float own = app::g_hdr_sdr_white.load(std::memory_order_relaxed);
-            if (nits) std::snprintf(text, sizeof(text), "%u NITS", nits);
-            else if (own > 0 && app::g_hdr_display.load(std::memory_order_relaxed)) std::snprintf(text, sizeof(text), "AUTO (%.0f NITS)", own);
-            else std::snprintf(text, sizeof(text), "AUTO");
-            break;
-        }
-        case kHdrBlack: {
-            int level = int(std::min(s.hdr_black, app::kHdrBlackLevels));
-            if (step) s.hdr_black = uint32_t(level = StepRange(level, 0, int(app::kHdrBlackLevels), 1, step));
-            if (level == kHdrBlackMiddle) std::snprintf(text, sizeof(text), "0 (DEFAULT)");
-            else std::snprintf(text, sizeof(text), "%+d", level - kHdrBlackMiddle);
-            break;
         }
         case kAniso:
             std::snprintf(text, sizeof(text), "%s", kAnisoNames[StepTable(kAnisoValues, s.aniso, step)]);
@@ -555,10 +511,7 @@ void SetDefaults(Settings& s, game::Options& o, int parts) {
         o.brightness = 100;
         o.cutscene_bars = true;
         o.aspect = 0;
-        s.hdr = d.hdr;
-        s.hdr_peak = d.hdr_peak;
-        s.hdr_paper = d.hdr_paper;
-        s.hdr_black = d.hdr_black;
+        s.hdr_output = d.hdr_output;
     }
     if (parts & kGameplayPart) {
         o.aim_assist = true;
@@ -622,10 +575,7 @@ void CopyRows(Settings& s, game::Options& o, const Settings& from, const game::O
     s.custom_textures = from.custom_textures;
     s.dump_textures = from.dump_textures;
     s.texture_dump_format = from.texture_dump_format;
-    s.hdr = from.hdr;
-    s.hdr_peak = from.hdr_peak;
-    s.hdr_paper = from.hdr_paper;
-    s.hdr_black = from.hdr_black;
+    s.hdr_output = from.hdr_output;
     s.renderer = from.renderer;
     o.fps_counter = from_o.fps_counter;
     o.fov = from_o.fov;
@@ -670,8 +620,7 @@ void CopyRows(Settings& s, game::Options& o, const Settings& from, const game::O
 bool RowsDiffer(const Settings& a, const game::Options& c, const Settings& b, const game::Options& d) {
     return a.display_mode != b.display_mode || a.width != b.width || a.height != b.height ||
            a.render_percent != b.render_percent || a.fps_cap != b.fps_cap || a.vsync != b.vsync || a.aniso != b.aniso ||
-           a.msaa != b.msaa || a.smaa != b.smaa || a.hdr != b.hdr || a.hdr_peak != b.hdr_peak ||
-           a.hdr_paper != b.hdr_paper || a.hdr_black != b.hdr_black || a.renderer != b.renderer ||
+           a.msaa != b.msaa || a.smaa != b.smaa || a.hdr_output != b.hdr_output || a.renderer != b.renderer ||
            a.custom_textures != b.custom_textures || a.dump_textures != b.dump_textures ||
            a.texture_dump_format != b.texture_dump_format || c.fps_counter != d.fps_counter || c.fov != d.fov ||
            c.gun_fov != d.gun_fov || c.ads_fov_scaled != d.ads_fov_scaled ||
@@ -1074,9 +1023,6 @@ constexpr TabRow kTabRows[] = {
     {kDisplayTab, kFpsCounter, "FPS Counter", "Shows the frame rate in the top right.", "cg_drawFPS"},
     {kDisplayTab, kSection, "HDR", "", ""},
     {kDisplayTab, kHdr, "HDR", "Brighter highlights on an HDR display. Needs HDR turned on in Windows.", "r_hdr"},
-    {kDisplayTab, kHdrPeak, "Peak Brightness", "The brightest your display can go, in nits. Auto uses what the display reports.", "r_hdrPeak"},
-    {kDisplayTab, kHdrPaper, "Paper White", "How bright white is, in nits. Auto follows the SDR content brightness slider in Windows.", "r_hdrPaperWhite"},
-    {kDisplayTab, kHdrBlack, "Black Level", "Makes dark areas darker or lighter. 0 leaves them unchanged.", "r_hdrBlackLevel"},
     {kGraphicsTab, kSection, "Preset", "", ""},
     {kGraphicsTab, kPreset, "Graphics Preset", "Original is the game as it shipped. Remastered turns on the new effects. Custom is your own mix.", ""},
     {kGraphicsTab, kSection, "Quality", "", ""},
@@ -1184,7 +1130,6 @@ bool Slider(RowId id, SliderRange& r) {
         case kGunFov: r = {float(game::kMinFov), float(game::kMaxGunFov), 1}; return true;
         case kBrightness: r = {50, 200, 1}; return true;
         case kRenderResolution: r = {20, 200, 1}; return true;
-        case kHdrBlack: r = {0, float(app::kHdrBlackLevels), 1}; return true;
         case kMouseX:
         case kMouseY: r = {10, 500, 1}; return true;
         case kMusicVolume:
@@ -1203,7 +1148,6 @@ float SliderValue(RowId id, const Settings& s, const game::Options& o) {
         case kGunFov: return float(o.gun_fov);
         case kBrightness: return float(o.brightness);
         case kRenderResolution: return float(s.render_percent);
-        case kHdrBlack: return float(std::min(s.hdr_black, app::kHdrBlackLevels));
         case kMouseX: return o.mouse_sensitivity * 100.0f;
         case kMouseY: return o.mouse_vertical_sensitivity * 100.0f;
         case kMusicVolume: return float(o.music_volume);
@@ -1236,7 +1180,6 @@ void DragSlider(RowId id, float place) {
         case kGunFov: o.gun_fov = whole; break;
         case kBrightness: o.brightness = whole; break;
         case kRenderResolution: s.render_percent = whole; break;
-        case kHdrBlack: s.hdr_black = whole; break;
         case kMouseX: o.mouse_sensitivity = float(whole) / 100.0f; break;
         case kMouseY: o.mouse_vertical_sensitivity = float(whole) / 100.0f; break;
         case kMusicVolume: o.music_volume = whole; break;
@@ -1339,11 +1282,7 @@ void BuildModern(ui::modern::Page& page, std::vector<ModernRow>& rows) {
             heading(t.label);
             continue;
         }
-        // HDR's own settings are there only while HDR is set to On (his ask), the held setting counting as it is shown:
-        // they come as the row above them is switched, before Apply
-        bool of_hdr = t.id == kHdrPeak || t.id == kHdrPaper || t.id == kHdrBlack;
-        if (of_hdr && !(g_panel_pending ? g_panel_settings : Get()).hdr) continue;
-        // and the clouds' shadows only with the new sky, the same way
+        // the clouds' shadows are there only with the new sky, the held setting counting as it is shown
         if (t.id == kCloudShadows && !(g_panel_pending ? g_panel_options : game::Opt()).sky) continue;
         Row r;
         r.label = t.label;
@@ -1362,14 +1301,12 @@ void BuildModern(ui::modern::Page& page, std::vector<ModernRow>& rows) {
             r.value = Sentence(text);
             const Settings& shown = g_panel_pending ? g_panel_settings : Get();
             r.fixed = t.id == kResolution && shown.display_mode == DisplayMode::Borderless;
-            // the HDR numbers have nothing to change on a display that shows no HDR
-            if (t.id == kHdrPeak || t.id == kHdrPaper) r.fixed = !app::g_hdr_display.load(std::memory_order_relaxed);
         }
         ModernRow m;
         m.kind = ModernRow::kSetting;
         m.row = t.id;
         m.note = t.note;
-        if (t.id == kHdr && !app::g_hdr_display.load(std::memory_order_relaxed)) m.note = kHdrOffNote;
+        if (t.id == kHdr && Get().hdr_output && !gpu::HdrOn()) m.note = kHdrOffNote;
         m.variable = t.variable;
         add(r, m);
     }

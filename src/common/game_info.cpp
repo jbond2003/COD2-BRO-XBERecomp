@@ -25,6 +25,7 @@
 #include "common/software_cursor.h"
 #include "core/input.h"
 #include "core/log.h"
+#include "game/ultrawide.h"
 #include "gpu/backend.h"
 
 namespace game {
@@ -325,4 +326,5 @@ const app::GameInfo app::kGame = {
     .ui = game::Ui,  // ImGui drawing each frame: the F10 panel, FPS counter and the menus' pointer
     .pad = game::Pad,  // changes a polled pad
     .rumble = game::Rumble,  // changes a rumble before it is set
+    .frame_aspect = game::WideShape,  // the shape each frame is shown at
 };
